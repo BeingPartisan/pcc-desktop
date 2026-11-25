@@ -283,7 +283,7 @@ pcc-desktop/
 - **Chat history syncs** between your own devices (the last 300 messages), so a newly linked device has your conversations. Each message keeps the relay's own id, so nothing appears twice.
 - **Read on one, read on all**: reading a chat on one device clears it on the others. Chatting on your PC no longer buzzes your phone, and a phone notification goes away once you've read the chat on the PC.
 - **Fixed**: after a restart, the PC could stop syncing until you joined again (it read the saved sync code before Windows was ready to unlock it).
-- **PCC for Android 0.2.0**: all of the above, plus More > Notifications: chats, nudges and each chat on or off, and quiet hours. Fixed a crash in Today's mail card. Android's back button works now: it closes a chat, goes back a page, and on Today puts PCC away.
+- **PCC for Android 0.2.0**: all of the above, plus More > Notifications: chats, nudges and each chat on or off, and quiet hours. Fixed a crash in Today's mail card. Android's back button works now: it closes a chat, goes to Today from any page, and on Today puts PCC away.
 
 ### 2.9.0
 - **PCC got a personality**: greetings, empty screens, pop-ups, settings and the island now talk like a friend: cheeky, a bit sarcastic, quick to roast you when you slack and to hype you up when you deliver. Information always comes first. Prefer it plain? Settings > Appearance > Keep it simple.

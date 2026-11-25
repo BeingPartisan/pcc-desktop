@@ -2,7 +2,11 @@
 
 let page = 'today';
 
-function go(next){
+// The pages you came through, for Android's back button (newest last).
+const pageHistory = [];
+
+function go(next, back){
+  if(!back && next !== page){ pageHistory.push(page); if(pageHistory.length > 20) pageHistory.shift(); }
   page = next;
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.dataset.page === page));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
@@ -288,3 +292,18 @@ else { Store.set('__islandAsked', true); islandAskPermission(); }
 // Keep countdowns and "now / next" fresh, and pick up changes when the app comes back to the front.
 setInterval(() => { if(document.visibilityState === 'visible') render(); }, 30000);
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ if(sync.code){ syncListen(); syncFlush(); } msgListen(); campusMaybeSync(); mailMaybeRefresh(); islandCollectDone().then(() => islandUpdate(true)).then(render); render(); } });
+
+/* ----- Android's back button ----- */
+// Back closes an open chat, then goes to the page you came from (Today at the
+// end), and on Today puts PCC away like any other app (it keeps running).
+(function backButton(){
+  const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if(!app || !app.addListener) return;
+  app.addListener('backButton', () => {
+    if(page === 'messages' && messages.open){ messages.open = null; render(true); return; }
+    while(pageHistory.length && pageHistory[pageHistory.length - 1] === page) pageHistory.pop();
+    if(pageHistory.length){ go(pageHistory.pop(), true); return; }
+    if(page !== 'today'){ go('today', true); return; }
+    app.minimizeApp();
+  });
+})();

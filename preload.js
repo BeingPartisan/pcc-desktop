@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('pcc', {
   messagesConfigure: (config) => ipcRenderer.invoke('messages-configure', config),
   messagesSend: (message) => ipcRenderer.invoke('messages-send', message),
   messagesBroadcast: (text) => ipcRenderer.invoke('messages-broadcast', text),
+  messagesRead: (marks) => ipcRenderer.invoke('messages-read', marks),
   onMessage: (callback) => ipcRenderer.on('message-received', (event, message) => callback(message)),
 
   // Feedback to the developer

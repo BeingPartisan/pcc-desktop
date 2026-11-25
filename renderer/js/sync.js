@@ -28,6 +28,9 @@ const SYNC_COLLECTIONS = {
   notes:      { kind: 'list', store: 'notes',       get: () => state.notes,       set: v => { state.notes = v; },       redraw: () => renderNotes(), newFirst: true },
   countdowns: { kind: 'list', store: 'countdowns',  get: () => moments.countdowns, set: v => { moments.countdowns = v; }, redraw: () => { renderCountdowns(); pushIsland(); } },
   channels:   { kind: 'list', store: 'msgChannels', get: () => msg.channels,      set: v => { msg.channels = v; },      redraw: () => { configureMessages(); pushIsland(); } },
+  // Chat history (the last 300 messages; announcements stay on each device).
+  chats:      { kind: 'list', store: 'msgLog',      get: () => msg.log.filter(m => !m.broadcast).slice(0, 300), set: v => { msg.log = mergeChatLog(v, msg.log.filter(m => m.broadcast)); },
+                redraw: () => { if(typeof refreshChats === 'function') refreshChats(true); renderMessagesSettings(); pushIsland(); }, newFirst: true },
   evaluations:{ kind: 'map',  store: 'evaluations', get: () => evaluations,       set: v => { evaluations = v; },       redraw: () => { renderEvaluation(); renderAgenda(); } },
   profile:    { kind: 'one',  store: 'settings',
     get: () => ({ name: state.settings.name || '', weatherCity: state.settings.weatherCity || '', accent: prefs().accent, accentFromWindows: !!prefs().accentFromWindows }),
@@ -43,6 +46,21 @@ const SYNC_COLLECTIONS = {
       pushIsland();
     } },
 };
+// Chat history arriving from another device: newest first, each message once. A message
+// both devices logged under different ids (from before message ids were shared) counts once,
+// keeping your own copy of it.
+function mergeChatLog(items, extra = []){
+  const names = Object.fromEntries(msg.channels.map(c => [c.id, c.name]));
+  const all = [...items, ...extra].map(m => ({ ...m, channel: m.channel || names[m.channelId] || '' }))
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0) || (b.mine ? 1 : 0) - (a.mine ? 1 : 0));
+  const kept = [];
+  for(const m of all){
+    if(kept.some(k => k.id === m.id || (k.channelId === m.channelId && k.text === m.text && Math.abs((k.ts || 0) - (m.ts || 0)) < 90000))) continue;
+    kept.push(m);
+  }
+  return kept.slice(0, MSG_LOG_LIMIT);
+}
+
 const SYNC_STORE_KEYS = new Set(Object.values(SYNC_COLLECTIONS).map(c => c.store));
 
 let syncState = { paired: false, devices: [], deviceId: '', deviceName: '', lastSent: 0, lastReceived: 0 };
@@ -234,6 +252,7 @@ async function syncCreate(){
   const result = await window.pcc.syncCreate();
   Object.assign(syncState, result);
   renderSyncSettings(result.code);
+  configureMessages();   // your shared profile id and read channel come from the code
 }
 
 // Join with a code from another device. What's already here is kept and merged,
@@ -247,6 +266,7 @@ async function syncJoin(){
   if(!result.ok){ status.textContent = result.error; status.className = 'mail-test bad'; return; }
   input.value = '';
   Object.assign(syncState, result);
+  configureMessages();
   showToast(sayAny('Syncing. Your other devices will send what they have in a moment.', 'Syncing. Your other devices will send what they have in a moment. Family reunion loading…', 'You’re in. Your other devices will send their stuff over in a moment.'));
   renderSyncSettings();
 }
@@ -256,6 +276,7 @@ async function syncLeave(){
   Object.assign(syncState, await window.pcc.syncLeave());
   Store.set(SYNC_META_KEY, {}); Store.set(SYNC_PENDING_KEY, []);
   renderSyncSettings();
+  configureMessages();
 }
 
 async function syncNow(){

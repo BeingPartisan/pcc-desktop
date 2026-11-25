@@ -18,6 +18,8 @@ const SYNC_COLLECTIONS = {
   notes:       { kind: 'list', key: 'notes', newFirst: true },
   countdowns:  { kind: 'list', key: 'countdowns' },
   channels:    { kind: 'list', key: 'msgChannels' },
+  // Chat history (the last 300 messages), merged by messages.js so each message appears once.
+  chats:       { kind: 'list', key: 'msgLog', get: () => messages.log.slice(0, 300), set: v => { messages.log = msgMergeLog(v); } },
   evaluations: { kind: 'map',  key: 'evaluations' },
   profile:     { kind: 'one',  key: 'settings' },
 };
@@ -44,11 +46,16 @@ const inflate = (bytes) => bytesFrom(new Blob([bytes]).stream().pipeThrough(new 
 
 async function useCode(code){
   sync.code = code;
-  if(!code){ sync.key = null; sync.topic = null; return; }
+  if(!code){ sync.key = null; sync.topic = null; sync.profileId = ''; sync.readTopic = ''; return; }
   const ikm = await crypto.subtle.importKey('raw', enc.encode(code), 'HKDF', false, ['deriveKey']);
   sync.key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('pcc-sync-salt'), info: enc.encode('pcc-sync-key') }, ikm, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(code + '|topic')));
   sync.topic = 'pccsync' + Array.from(digest, b => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
+  // Shared by all your devices (as on the computer): your profile id marks messages as yours,
+  // and the read channel says how far you've read each chat.
+  const hex = async (label) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(code + label))), b => b.toString(16).padStart(2, '0')).join('');
+  sync.profileId = (await hex('|profile')).slice(0, 20);
+  sync.readTopic = 'pccread' + (await hex('|read')).slice(0, 24);
 }
 
 async function seal(obj){
@@ -131,7 +138,7 @@ function profileOf(){ const s = data.settings; return { name: s.name || '', weat
 
 function syncItems(name){
   const col = SYNC_COLLECTIONS[name];
-  if(col.kind === 'list') return new Map((data[col.key] || []).filter(x => x && x.id).map(x => [x.id, x]));
+  if(col.kind === 'list') return new Map(((col.get ? col.get() : data[col.key]) || []).filter(x => x && x.id).map(x => [x.id, x]));
   if(col.kind === 'map') return new Map(Object.entries(data[col.key] || {}));
   return new Map([['me', profileOf()]]);
 }
@@ -145,11 +152,13 @@ function syncWrite(name, items){
     data.settings.prefs.accentFromWindows = !!v.accentFromWindows;
   } else if(col.kind === 'map') data[col.key] = Object.fromEntries(items);
   else {
-    const before = data[col.key] || [];
+    const before = (col.get ? col.get() : data[col.key]) || [];
     const kept = before.filter(x => items.has(x.id)).map(x => items.get(x.id));
     const known = new Set(kept.map(x => x.id));
     const added = [...items.values()].filter(x => !known.has(x.id));
-    data[col.key] = col.newFirst ? [...added, ...kept] : [...kept, ...added];
+    const list = col.newFirst ? [...added, ...kept] : [...kept, ...added];
+    if(col.set){ col.set(list); Store.set(col.key, messages.log); return; }
+    data[col.key] = list;
   }
   Store.set(col.key, data[col.key]);
 }
@@ -255,6 +264,7 @@ async function syncJoin(code){
   Store.set('__syncMeta', {}); syncDetect(1);           // what's on the phone counts as older than the group's
   Store.set('__syncCode', clean); Store.set('__syncSince', 0); sync.lastEventTime = 0; sync.devices = {}; Store.set('__syncDevices', {});
   await useCode(clean);
+  msgRestart();   // your profile id and read channel come from the code
   syncListen();
   await syncSend({ type: 'hello' });
   return '';
@@ -263,6 +273,7 @@ async function syncJoin(code){
 async function syncLeave(){
   if(sync.stream) sync.stream.abort();
   await useCode('');
+  msgRestart();
   ['__syncCode', '__syncMeta', '__syncPending', '__syncSince', '__syncDevices'].forEach(k => localStorage.removeItem(k));
   sync.devices = {}; sync.lastEventTime = 0;
 }
@@ -270,6 +281,7 @@ async function syncLeave(){
 async function initSync(){
   if(!sync.code) return;
   await useCode(sync.code);
+  msgRestart();
   syncListen();
   syncFlush();
   syncSend({ type: 'hello' });

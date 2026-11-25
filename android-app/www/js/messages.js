@@ -5,12 +5,16 @@
 // has the code can read and send on it. Each message on the relay is
 //   { v: 1, d: <device id>, f: <sender's name>, t: <text>, k: <kind>, x: <data> }
 // with kind '' (a message), 'nudge', 'status' (focus timer) or 'countdowns'.
-// Channels sync between your own devices; the chat history stays per device.
+// Channels and the chat history sync between your own devices (sync.js). Messages sent
+// from another of your devices carry your shared profile id (p) and show as yours; how
+// far you've read each chat goes to your other devices on the read channel, so nothing
+// you've read on the computer buzzes here.
 
 const MSG_TOPIC = /^pcc[a-z2-7]{16}$/;
 const MSG_LOG_LIMIT = 400;
 const NUDGES = ['Thinking of you', "Call me when you're free", 'Studying, talk later', 'Good night', 'On my way'];
 
+if(!localStorage.getItem('__msgSeen')) localStorage.setItem('__msgSeen', JSON.stringify(Store.get('msgLog', []).map(m => m.id).slice(0, 400)));
 const messages = {
   log: Store.get('msgLog', []),           // newest first: { id, channelId, from, text, ts, mine, nudge }
   unread: Store.get('msgUnread', []),     // ids of messages not yet seen
@@ -36,12 +40,92 @@ function newChannelTopic(){
 async function msgPublish(topic, payload){
   const res = await fetch(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic, message: JSON.stringify(payload) }) });
   if(!res.ok) throw new Error('relay ' + res.status);
+  try { return await res.json(); } catch(e){ return {}; }   // the relay's record: { id, time }
+}
+
+/* ----- Read on one device, read on all ----- */
+const READ_KEY = '__chatRead';           // { <hashed channel>: relay time in seconds }
+const topicHashes = {};
+let readSendTimer = null;
+
+async function msgHashTopics(){
+  for(const c of data.msgChannels){
+    if(topicHashes[c.topic]) continue;
+    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(c.topic)));
+    topicHashes[c.topic] = Array.from(d, b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  }
+}
+
+// You've read a chat up to its newest message: tell your other devices, and take away its notifications.
+function msgMarkRead(channelId){
+  const c = data.msgChannels.find(x => x.id === channelId);
+  if(!c) return;
+  msgClearNotifications(c.topic);
+  const h = topicHashes[c.topic];
+  const t = Math.ceil(messages.log.filter(m => m.channelId === channelId).reduce((x, m) => Math.max(x, m.ts || 0), 0) / 1000);
+  const marks = Store.get(READ_KEY, {});
+  if(!h || !t || (marks[h] || 0) >= t) return;
+  marks[h] = t; Store.set(READ_KEY, marks);
+  clearTimeout(readSendTimer);
+  readSendTimer = setTimeout(() => {
+    if(sync.readTopic) msgPublish(sync.readTopic, { v: 1, d: msgDeviceId(), r: Store.get(READ_KEY, {}) }).catch(() => {});
+  }, 1500);
+}
+
+// Another of your devices read up to these points.
+function msgApplyReadMarks(marks){
+  const local = Store.get(READ_KEY, {});
+  let changed = false;
+  for(const c of data.msgChannels){
+    const h = topicHashes[c.topic], t = h && Number(marks[h]);
+    if(!t || (local[h] || 0) >= t) continue;
+    local[h] = t; changed = true;
+    const read = new Set(messages.log.filter(m => m.channelId === c.id && (m.ts || 0) <= t * 1000 + 999).map(m => m.id));
+    messages.unread = messages.unread.filter(id => !read.has(id));
+    if(!messages.log.some(m => m.channelId === c.id && messages.unread.includes(m.id))) msgClearNotifications(c.topic);
+  }
+  if(!changed) return;
+  Store.set(READ_KEY, local); Store.set('msgUnread', messages.unread);
+  render();
+}
+const msgIsRead = (channel, ts) => (Store.get(READ_KEY, {})[topicHashes[channel.topic]] || 0) * 1000 + 999 >= ts;
+
+function msgClearNotifications(topic){
+  const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Messages;
+  if(p && p.clearChannel) p.clearChannel({ topic }).catch(() => {});
+}
+
+// Chat history from another device: newest first, each message once (a message both devices
+// logged under different ids before ids were shared counts once, keeping your own copy).
+function msgMergeLog(items){
+  const all = [...items].sort((a, b) => (b.ts || 0) - (a.ts || 0) || (b.mine ? 1 : 0) - (a.mine ? 1 : 0));
+  const kept = [];
+  for(const m of all){
+    if(kept.some(k => k.id === m.id || (k.channelId === m.channelId && k.text === m.text && Math.abs((k.ts || 0) - (m.ts || 0)) < 90000))) continue;
+    kept.push({ id: m.id, channelId: m.channelId, from: m.mine ? 'You' : m.from, text: m.text, ts: m.ts, mine: !!m.mine, nudge: !!m.nudge });
+  }
+  return kept.slice(0, MSG_LOG_LIMIT);
+}
+
+/* ----- Notification settings (More > Notifications) ----- */
+const notifyPrefs = () => ({ chats: true, nudges: true, quiet: false, muted: [], ...Store.get('__notify', {}) });
+function setNotifyPref(key, value){ Store.set('__notify', { ...notifyPrefs(), [key]: value }); msgTellNative(); render(); }
+function toggleChannelMute(id){
+  const p = notifyPrefs();
+  setNotifyPref('muted', p.muted.includes(id) ? p.muted.filter(x => x !== id) : [...p.muted, id]);
+}
+const quietNow = () => { if(!notifyPrefs().quiet) return false; const h = new Date().getHours(); return h >= 23 || h < 7; };
+function wantsNotification(channel, entry){
+  const p = notifyPrefs();
+  return p.chats && !p.muted.includes(channel.id) && !(entry.nudge && !p.nudges);
 }
 
 async function msgListen(){
   if(messages.stream) messages.stream.abort();
   const topics = data.msgChannels.map(c => c.topic).filter(t => MSG_TOPIC.test(t));
   if(!topics.length) return;
+  await msgHashTopics();
+  if(typeof sync !== 'undefined' && sync.readTopic) topics.push(sync.readTopic);   // "read up to here" from your other devices
   const mine = messages.stream = new AbortController();
   const since = messages.since || '12h';
   try {
@@ -59,13 +143,31 @@ async function msgListen(){
   if(!mine.signal.aborted) setTimeout(msgListen, 5000);
 }
 
+// Relay messages already handled here, so each one notifies at most once.
+const msgSeenIds = new Set(Store.get('__msgSeen', []));
+function msgSeen(id){
+  if(msgSeenIds.has(id)) return true;
+  msgSeenIds.add(id);
+  Store.set('__msgSeen', [...msgSeenIds].slice(-400));
+  return false;
+}
+
 function msgEvent(event){
   if(event.event !== 'message') return;
+  if(typeof sync !== 'undefined' && sync.readTopic && event.topic === sync.readTopic){
+    let r; try { r = JSON.parse(event.message); } catch(e){ return; }
+    if(r && r.v === 1 && r.d !== msgDeviceId() && r.r && typeof r.r === 'object') msgApplyReadMarks(r.r);
+    return;
+  }
   if(event.time){ messages.since = Math.max(messages.since, event.time); Store.set('__msgSince', messages.since); msgTellNative(); }
   const channel = data.msgChannels.find(c => c.topic === event.topic);
-  if(!channel || messages.log.some(m => m.id === event.id)) return;
+  if(!channel || msgSeen(event.id)) return;
+  // The history may already have it (synced from your computer, which got it first);
+  // it still counts here as new: unread, and a notification if it should have one.
+  const inLog = messages.log.some(m => m.id === event.id);
   let p; try { p = JSON.parse(event.message); } catch(e){ return; }
   if(!p || p.v !== 1 || p.d === msgDeviceId()) return;
+  const mine = !!(typeof sync !== 'undefined' && sync.profileId && p.p === sync.profileId);   // sent from another of your devices
   const from = String(p.f || 'Someone').slice(0, 40);
   if(p.k === 'status'){
     const key = channel.id + '|' + p.d, until = Number(p.x && p.x.until) || 0;
@@ -75,19 +177,27 @@ function msgEvent(event){
   }
   if(p.k === 'countdowns') msgReceiveCountdowns(channel, p.x);
   if(typeof p.t !== 'string' || !p.t) return;
-  const entry = { id: event.id, channelId: channel.id, from, text: p.t.slice(0, 500), ts: (event.time || 0) * 1000 || Date.now(), nudge: p.k === 'nudge' };
-  messages.log.unshift(entry); messages.log = messages.log.slice(0, MSG_LOG_LIMIT); Store.set('msgLog', messages.log);
-  if(!(page === 'messages' && messages.open === channel.id)){ messages.unread.push(entry.id); Store.set('msgUnread', messages.unread); }
-  if(document.visibilityState === 'visible'){ toast(`${from}: ${entry.text}`); try { window.Capacitor.Plugins.Haptics.impact({ style: 'LIGHT' }); } catch(e){} }
-  else msgNotify(entry, channel);   // the app is in the background but still connected: it has to show the notification itself
+  const entry = { id: event.id, channelId: channel.id, from: mine ? 'You' : from, text: p.t.slice(0, 500), ts: (event.time || 0) * 1000 || Date.now(), nudge: p.k === 'nudge', ...(mine ? { mine: true } : {}) };
+  if(!inLog){ messages.log.unshift(entry); messages.log = messages.log.slice(0, MSG_LOG_LIMIT); Store.set('msgLog', messages.log); }
+  if(mine){ msgMarkRead(channel.id); render(); return; }   // yours: no badge, no buzz
+  const looking = page === 'messages' && messages.open === channel.id && document.visibilityState === 'visible';
+  if(looking){ msgMarkRead(channel.id); render(); return; }
+  if(msgIsRead(channel, entry.ts)){ render(); return; }     // already read on another device
+  messages.unread.push(entry.id); Store.set('msgUnread', messages.unread);
+  if(document.visibilityState === 'visible'){
+    if(wantsNotification(channel, entry)){ toast(`${from}: ${entry.text}`); try { window.Capacitor.Plugins.Haptics.impact({ style: 'LIGHT' }); } catch(e){} }
+  } else {
+    // In the background but still connected: show it ourselves. Android waits a few seconds
+    // first and drops it if the chat is read on your computer meanwhile (you're chatting there).
+    if(wantsNotification(channel, entry)) msgNotify(entry, channel);
+  }
   render();
 }
 
 function msgNotify(entry, channel){
-  const ln = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
-  if(!ln) return;
-  let id = 0; for(const ch of entry.id) id = (id * 31 + ch.charCodeAt(0)) | 0;
-  ln.schedule({ notifications: [{ id: Math.abs(id) || 1, title: `${entry.from} · ${channel.name}`, body: entry.text, smallIcon: 'ic_message' }] }).catch(() => {});
+  const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Messages;
+  if(!p || !p.showMessage) return;
+  p.showMessage({ id: entry.id, from: entry.from, channel: channel.name, text: entry.text, topic: channel.topic, nudge: !!entry.nudge, quiet: quietNow(), time: Math.floor(entry.ts / 1000) }).catch(() => {});
 }
 
 // Countdowns shared on a channel: keep the newer version of each (as on the computer).
@@ -111,10 +221,13 @@ async function msgSend(channelId, text, kind){
   const channel = data.msgChannels.find(c => c.id === channelId);
   const body = String(text || '').trim().slice(0, 500);
   if(!channel || !body) return false;
-  try { await msgPublish(channel.topic, { v: 1, d: msgDeviceId(), f: data.settings.name || 'Someone', t: body, ...(kind ? { k: kind } : {}) }); }
+  let sent;
+  try { sent = await msgPublish(channel.topic, { v: 1, d: msgDeviceId(), f: data.settings.name || 'Someone', t: body, ...(kind ? { k: kind } : {}), ...(sync.profileId ? { p: sync.profileId } : {}) }); }
   catch(e){ toast("Couldn't send. Check your connection."); return false; }
-  messages.log.unshift({ id: uid(), channelId, from: 'You', text: body, ts: Date.now(), mine: true, nudge: kind === 'nudge' });
+  // The relay's id and time: the same on every device that gets it, so chat history lines up.
+  messages.log.unshift({ id: (sent && sent.id) || uid(), channelId, from: 'You', text: body, ts: sent && sent.time ? sent.time * 1000 : Date.now(), mine: true, nudge: kind === 'nudge' });
   Store.set('msgLog', messages.log);
+  msgMarkRead(channelId);
   render();
   return true;
 }
@@ -155,7 +268,12 @@ function msgRestart(){ msgListen(); msgTellNative(); }
 function msgTellNative(){
   const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Messages;
   if(!p) return;
-  p.setChannels({ channels: data.msgChannels.map(c => ({ topic: c.topic, name: c.name })), deviceId: msgDeviceId(), since: String(messages.since || 0) }).catch(() => {});
+  const n = notifyPrefs();
+  p.setChannels({ channels: data.msgChannels.map(c => ({ topic: c.topic, name: c.name, muted: n.muted.includes(c.id) })), deviceId: msgDeviceId(),
+    profileId: (typeof sync !== 'undefined' && sync.profileId) || '', readTopic: (typeof sync !== 'undefined' && sync.readTopic) || '',
+    settings: { chats: n.chats, nudges: n.nudges, quiet: n.quiet }, since: String(messages.since || 0) }).catch(() => {});
+  // What the background check learned about chats read elsewhere while the app was closed.
+  if(p.readMarks) p.readMarks().then(r => { if(r && r.marks) msgHashTopics().then(() => msgApplyReadMarks(r.marks)); }).catch(() => {});
 }
 
 /* ----- The page ----- */
@@ -167,6 +285,7 @@ function openChannel(id){
   messages.open = id;
   const ids = new Set(messages.log.filter(m => m.channelId === id).map(m => m.id));
   messages.unread = messages.unread.filter(x => !ids.has(x)); Store.set('msgUnread', messages.unread);
+  msgMarkRead(id);
   render(true);
   setTimeout(() => { const t = document.getElementById('thread'); if(t) t.scrollTop = t.scrollHeight; }, 30);
 }
@@ -219,4 +338,18 @@ function renderMessagesBadge(){
   let badge = tab.querySelector('.badge-dot');
   if(!badge){ badge = document.createElement('span'); badge.className = 'badge-dot'; tab.appendChild(badge); }
   badge.textContent = n > 9 ? '9+' : n; badge.hidden = !n;
+}
+
+/* ----- More > Notifications ----- */
+function renderNotifyCard(){
+  const el = document.getElementById('notify-card');
+  if(!el) return;
+  const p = notifyPrefs();
+  const row = (title, note, on, action) => `<div class="switch-row"><div><b>${title}</b><div class="note">${note}</div></div>
+    <button class="toggle ${on ? 'on' : ''}" aria-label="${title}" onclick="${action}"><i></i></button></div>`;
+  el.innerHTML = row('Chats', 'New messages from your channels.', p.chats, `setNotifyPref('chats', ${!p.chats})`)
+    + (p.chats ? row('Nudges', 'One-tap ones like "Thinking of you".', p.nudges, `setNotifyPref('nudges', ${!p.nudges})`)
+      + data.msgChannels.map(c => row(esc(c.name), p.muted.includes(c.id) ? 'Muted: no notifications from this chat.' : 'Notifies you.', !p.muted.includes(c.id), `toggleChannelMute('${c.id}')`)).join('') : '')
+    + row('Quiet hours', '11 PM to 7 AM, notifications arrive without a sound.', p.quiet, `setNotifyPref('quiet', ${!p.quiet})`)
+    + '<div class="note">Anything you\'ve already read on your computer doesn\'t notify here, and its notification goes away once you read it there.</div>';
 }

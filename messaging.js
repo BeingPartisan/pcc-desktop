@@ -52,6 +52,8 @@ module.exports = function registerMessaging({ logEvent, getMainWindow }) {
   const seen = new Set();    // event ids already delivered
   const extras = [];         // more channels on the same connection, handled elsewhere (feedback.js, sync.js)
   let configured = false;    // the renderer has said which channels to listen on
+  let profileId = '';        // the same on all your linked devices: messages carrying it are yours (sync.js)
+  let readTopic = '';        // where your devices share how far you've read each chat
 
   const deliver = (message) => {
     const main = getMainWindow();
@@ -88,11 +90,16 @@ module.exports = function registerMessaging({ logEvent, getMainWindow }) {
     if (event.topic === BROADCAST_TOPIC) {
       if (!text || !verifyBroadcast(payload)) { logEvent('warn', 'Ignored a broadcast with a missing or wrong signature'); return; }
       deliver({ id: event.id, topic: event.topic, broadcast: true, from: 'PCC', text, ts: payload.ts });
+    } else if (readTopic && event.topic === readTopic) {
+      // Another of your devices read up to here: { r: { <hashed channel>: relay time } }
+      if (payload.d === deviceId || !payload.r || typeof payload.r !== 'object') return;
+      deliver({ readMarks: payload.r });
     } else if (topics.includes(event.topic)) {
       if (payload.d && payload.d === deviceId) return; // our own message coming back
+      const mine = !!(profileId && payload.p === profileId);   // sent from another of your devices
       const data = kind && payload.x && typeof payload.x === 'object' ? payload.x : null;
       deliver({ id: event.id, topic: event.topic, broadcast: false, from: String(payload.f || 'Someone').slice(0, 40), text, ts: (event.time || 0) * 1000,
-        kind, data, device: String(payload.d || '').slice(0, 40) });
+        kind, data, device: String(payload.d || '').slice(0, 40), mine });
     }
   }
 
@@ -101,7 +108,7 @@ module.exports = function registerMessaging({ logEvent, getMainWindow }) {
   // waiting a little longer each time, and resumes where it left off.
   async function listen() {
     stopListening();
-    const all = [BROADCAST_TOPIC, ...topics, ...extras.flatMap((x) => x.topics())];
+    const all = [BROADCAST_TOPIC, ...topics, ...(readTopic ? [readTopic] : []), ...extras.flatMap((x) => x.topics())];
     const since = lastEventTime ? lastEventTime : Math.floor(Date.now() / 1000) - CATCH_UP_SECONDS;
     controller = new AbortController();
     const mine = controller;
@@ -146,6 +153,7 @@ module.exports = function registerMessaging({ logEvent, getMainWindow }) {
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) throw new Error(`Relay answered ${res.status}`);
+    try { return await res.json(); } catch (e) { return {}; }   // the relay's own record: { id, time, ... }
   }
 
   // --- IPC ---
@@ -153,10 +161,14 @@ module.exports = function registerMessaging({ logEvent, getMainWindow }) {
   // From the renderer: which channels to listen on, and this device's id.
   ipcMain.handle('messages-configure', (event, config) => {
     const next = (Array.isArray(config.topics) ? config.topics : []).filter((t) => TOPIC_PATTERN.test(t));
-    const changed = next.join(',') !== topics.join(',') || !controller;
+    const nextProfile = /^[0-9a-f]{20}$/.test(config.profileId || '') ? config.profileId : '';
+    const nextRead = /^pccread[0-9a-f]{24}$/.test(config.readTopic || '') ? config.readTopic : '';
+    const changed = next.join(',') !== topics.join(',') || nextRead !== readTopic || !controller;
     topics = next;
     configured = true;
     deviceId = String(config.deviceId || '');
+    profileId = nextProfile;
+    readTopic = nextRead;
     if (changed) listen();
     return { ok: true, canBroadcast: fs.existsSync(KEY_FILE) };
   });
@@ -166,6 +178,7 @@ module.exports = function registerMessaging({ logEvent, getMainWindow }) {
     const k = KINDS.includes(kind) ? kind : '';
     if (!TOPIC_PATTERN.test(topic) || (!body && !k)) return { ok: false, error: 'Nothing to send' };
     const payload = { v: 1, d: deviceId, f: String(from || '').slice(0, 40) };
+    if (profileId) payload.p = profileId;
     if (body) payload.t = body;
     if (k) {
       payload.k = k;
@@ -175,12 +188,21 @@ module.exports = function registerMessaging({ logEvent, getMainWindow }) {
       }
     }
     try {
-      await publish(topic, payload);
-      return { ok: true };
+      const sent = await publish(topic, payload);
+      // The relay's id and time: the same on every device that receives it, so chat history lines up.
+      return { ok: true, id: typeof sent.id === 'string' ? sent.id : '', ts: sent.time ? sent.time * 1000 : Date.now() };
     } catch (e) {
       logEvent('warn', 'Messages: could not send', String(e.message || e));
       return { ok: false, error: 'Could not reach the relay. Check your connection.' };
     }
+  });
+
+  // How far you've read each chat, for your other devices: { <hashed channel>: relay time }.
+  ipcMain.handle('messages-read', async (event, marks) => {
+    if (!readTopic || !marks || typeof marks !== 'object') return { ok: false };
+    const r = {};
+    for (const [k, v] of Object.entries(marks).slice(0, 60)) if (/^[0-9a-f]{16}$/.test(k) && Number.isFinite(v)) r[k] = Math.floor(v);
+    try { await publish(readTopic, { v: 1, d: deviceId, r }); return { ok: true }; } catch (e) { return { ok: false }; }
   });
 
   // Developer only: works when the private key file is present on this computer.

@@ -10,6 +10,13 @@
 
 const RELEASE_NOTES = [
   {
+    version: '2.9.1',
+    items: [
+      { icon: 'stack', title: 'Your messages, everywhere', text: 'What you send from your PC shows as You on your phone, chat history follows you between devices, and reading a chat on one clears it on the other. Chatting on your PC? Your phone stays quiet now, no more double buzzing.' },
+      { icon: 'star', title: 'Sync stays on after a restart', text: 'Fixed: your PC could quietly stop syncing after a restart. Get PCC for Android 0.2.0 too, for the same chat fixes and its own notification settings.' },
+    ],
+  },
+  {
     version: '2.9.0',
     items: [
       { icon: 'star', title: 'PCC got a personality', text: 'It talks like your friend now: roasts when you slack, hype when you deliver. Too much? Keep it simple in Appearance turns the jokes off, you boring human.', go: { label: 'Keep it simple', run: () => openSettingsAt('appearance') } },

@@ -51,6 +51,55 @@ function dismissUnread({ id, channelId } = {}){
     : channelId ? msg.unread.filter(m => m.channelId !== channelId)
     : [];
   if(msg.unread.length !== before){ Store.set('msgUnread', msg.unread); pushIsland(); }
+  // Whatever was dismissed has been read: tell your other devices.
+  for(const c of msg.channels) if(!channelId || c.id === channelId) markChannelRead(c.id);
+}
+
+/* ----- Read on one device, read on all ----- */
+// Each of your devices keeps how far you've read each chat, as the relay time of the
+// last message read. Changes go to your other devices on the read channel, keyed by a
+// hash of the chat's code (the code itself never goes there).
+const READ_KEY = '__chatRead';   // { <hashed channel>: relay time in seconds }
+const topicHashes = {};          // channel topic -> its hash
+let readSendTimer = null;
+
+async function hashChannelTopics(){
+  for(const c of msg.channels){
+    if(topicHashes[c.topic]) continue;
+    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(c.topic)));
+    topicHashes[c.topic] = Array.from(d, b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  }
+}
+
+function markChannelRead(channelId){
+  const c = msg.channels.find(x => x.id === channelId);
+  const h = c && topicHashes[c.topic];
+  if(!h) return;
+  const latest = msg.log.filter(m => m.channelId === channelId).reduce((t, m) => Math.max(t, m.ts || 0), 0);
+  const t = Math.ceil(latest / 1000);
+  const marks = Store.get(READ_KEY, {});
+  if(!t || (marks[h] || 0) >= t) return;
+  marks[h] = t; Store.set(READ_KEY, marks);
+  clearTimeout(readSendTimer);
+  readSendTimer = setTimeout(() => { if(window.pcc.messagesRead) window.pcc.messagesRead(Store.get(READ_KEY, {})); }, 1500);
+}
+
+// Another of your devices read up to these points: what's older isn't unread here either.
+function applyReadMarks(marks){
+  const local = Store.get(READ_KEY, {});
+  let changed = false;
+  for(const c of msg.channels){
+    const h = topicHashes[c.topic], t = h && Number(marks[h]);
+    if(!t || (local[h] || 0) >= t) continue;
+    local[h] = t; changed = true;
+    const before = msg.unread.length;
+    msg.unread = msg.unread.filter(m => !(m.channelId === c.id && (m.ts || 0) <= t * 1000 + 999));
+    if(msg.unread.length !== before) Store.set('msgUnread', msg.unread);
+  }
+  if(!changed) return;
+  Store.set(READ_KEY, local);
+  pushIsland();
+  if(typeof refreshChats === 'function') refreshChats(true);
 }
 
 // The last few messages of each channel, both ways, for the island's reply box.
@@ -72,7 +121,11 @@ function saveMessages(){
 async function configureMessages(){
   if(!window.pcc || !window.pcc.messagesConfigure) return;
   try {
-    const result = await window.pcc.messagesConfigure({ topics: msg.channels.map(c => c.topic), deviceId: deviceId() });
+    // Your linked devices share a profile id (so they show each other's messages as yours) and a
+    // channel for "read up to here" (so a chat read on one isn't nagging on another); see sync.js.
+    const sync = window.pcc.syncStatus ? await window.pcc.syncStatus() : {};
+    await hashChannelTopics();
+    const result = await window.pcc.messagesConfigure({ topics: msg.channels.map(c => c.topic), deviceId: deviceId(), profileId: sync.profileId || '', readTopic: sync.readTopic || '' });
     msg.canBroadcast = !!(result && result.canBroadcast);
   } catch(e){ console.error('Messages setup failed', e); }
   renderMessagesSettings();
@@ -129,7 +182,7 @@ async function sendMessage(channelId, text, kind){
   if(!channel || !body) return false;
   const result = await window.pcc.messagesSend({ topic: channel.topic, text: body, from: state.settings.name || 'Someone', kind: kind === 'nudge' ? 'nudge' : '' });
   if(!result.ok){ showToast(result.error || sayAny('Could not send', 'Could not send. The message got lost on the way, try again.')); return false; }
-  logMessage({ id: uid(), channelId: channel.id, channel: channel.name, from: 'You', text: body, ts: Date.now(), mine: true });
+  logMessage({ id: result.id || uid(), channelId: channel.id, channel: channel.name, from: 'You', text: body, ts: result.ts || Date.now(), mine: true, nudge: kind === 'nudge' });
   dismissUnread({ channelId: channel.id }); // replying answers what was waiting from that channel
   pushIsland();
   return true;
@@ -149,11 +202,23 @@ async function sendBroadcast(){
   else showToast(result.error || sayAny('Could not send the broadcast', 'Could not send the broadcast. The megaphone’s broken, try again.'));
 }
 
+// Relay messages already handled here, so each one is shown at most once.
+if(!localStorage.getItem('__msgSeen')) localStorage.setItem('__msgSeen', JSON.stringify(msg.log.map(m => m.id).slice(0, 400)));
+const msgSeenIds = new Set(Store.get('__msgSeen', []));
+function msgSeen(id){
+  if(msgSeenIds.has(id)) return true;
+  msgSeenIds.add(id);
+  Store.set('__msgSeen', [...msgSeenIds].slice(-400));
+  return false;
+}
+
 // A message arrived from the relay (already checked by the main process).
 function receiveMessage(message){
+  if(message.readMarks) return applyReadMarks(message.readMarks);
   const channel = msg.channels.find(c => c.topic === message.topic);
   if(!message.broadcast && !channel) return;
-  if(msg.log.some(m => m.id === message.id)) return; // seen before a restart
+  if(msgSeen(message.id)) return;   // handled already (before a restart, say)
+  const inLog = msg.log.some(m => m.id === message.id);   // the history may have it already, synced from another device
   // Status and countdown lists update things quietly (moments.js); a countdown
   // list that comes with text ("New countdown: ...") is also shown as a message.
   if(message.kind === 'status') return receiveStatus(channel, message);
@@ -163,7 +228,21 @@ function receiveMessage(message){
     from: message.from, text: message.text, ts: message.ts || Date.now(), broadcast: !!message.broadcast,
     nudge: message.kind === 'nudge',
   };
-  logMessage(entry);
+  // Sent from another of your devices: it's yours, so no badge, toast or sound.
+  if(message.mine){
+    if(!inLog) logMessage({ ...entry, from: 'You', mine: true });
+    markChannelRead(entry.channelId);
+    if(typeof refreshChats === 'function') refreshChats(true);
+    pushIsland();
+    return;
+  }
+  if(!inLog) logMessage(entry);
+  // Arriving in the chat you have open in front of you: that's read already.
+  if(channel && typeof openChat !== 'undefined' && openChat === channel.id && document.hasFocus() && document.querySelector('.page.active[data-page="messages"]')){
+    markChannelRead(channel.id);
+    if(typeof refreshChats === 'function') refreshChats(true);
+    return;
+  }
   addUnread(entry);
   showToast(`${entry.from}: ${entry.text}`);
   soundEvent('message', `${entry.from}: ${entry.text}`);

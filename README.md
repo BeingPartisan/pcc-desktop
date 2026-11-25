@@ -2,7 +2,7 @@
 
 A desktop dashboard for running student life from one window. It covers your classes, mail, deadlines, grades, money, habits, focus time, apps and games. It also puts a small **floating island** at the top of your screen with your timer, next class, music and messages. It's built with Electron and is developed and tested on Windows. Your data stays on your own computer; the only things that leave it are the ones you switch on (see [What uses the internet](#what-uses-the-internet)).
 
-**Current version:** 2.9.0 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.1.2 is on the same release page (see [PCC for Android](#pcc-for-android)).
+**Current version:** 2.9.1 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.2.0 is on the same release page (see [PCC for Android](#pcc-for-android)).
 
 ---
 
@@ -277,6 +277,13 @@ pcc-desktop/
 ---
 
 ## Changelog
+
+### 2.9.1
+- **Your messages are yours everywhere**: something you send from your PC shows as You on your phone (and the other way round), with no badge or notification. Your linked devices work out a shared, private "it's me" id from the sync code.
+- **Chat history syncs** between your own devices (the last 300 messages), so a newly linked device has your conversations. Each message keeps the relay's own id, so nothing appears twice.
+- **Read on one, read on all**: reading a chat on one device clears it on the others. Chatting on your PC no longer buzzes your phone, and a phone notification goes away once you've read the chat on the PC.
+- **Fixed**: after a restart, the PC could stop syncing until you joined again (it read the saved sync code before Windows was ready to unlock it).
+- **PCC for Android 0.2.0**: all of the above, plus More > Notifications: chats, nudges and each chat on or off, and quiet hours. Fixed a crash in Today's mail card.
 
 ### 2.9.0
 - **PCC got a personality**: greetings, empty screens, pop-ups, settings and the island now talk like a friend: cheeky, a bit sarcastic, quick to roast you when you slack and to hype you up when you deliver. Information always comes first. Prefer it plain? Settings > Appearance > Keep it simple.

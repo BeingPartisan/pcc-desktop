@@ -224,6 +224,7 @@ function renderMore(){
   document.getElementById('swatches').innerHTML = ACCENTS.map(([name, hex]) =>
     `<button style="--c:${hex}" class="${hex.toLowerCase() === String(data.settings.prefs.accent).toLowerCase() ? 'on' : ''}" aria-label="${name}" onclick="setAccent('${hex}')"></button>`).join('');
   renderIslandCard();
+  renderNotifyCard();
   document.getElementById('more-mail-note').textContent = mail.status && mail.status.configured ? `Signed in as ${mail.status.email}` : 'Not set up: read your mail here, read-only.';
   renderCampusCard();
   renderSyncCard();

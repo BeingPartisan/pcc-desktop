@@ -35,20 +35,30 @@ const CODE_PATTERN = /^SYNC(-[A-HJ-NP-Z2-9]{4}){6}$/;
 
 module.exports = function registerSync({ logEvent, getMainWindow, messaging }) {
   const FILE = path.join(app.getPath('userData'), 'sync.json');
+  let lockedCode = '';      // the saved code, still encrypted, until the app is ready (see load)
   let saved = load();          // { code, deviceId, deviceName, devices: { id: { name, seen } } }
   let key = null, topic = null;
   const pieces = new Map();    // message id -> { n, got: [], at }
   const done = new Set();      // message ids already delivered
   let started = false;
 
+  // The code is decrypted by Windows, which only works once the app is ready; this runs
+  // earlier, so until then the encrypted code is kept as it is (and written back as it is).
   function load() {
     let data = {};
     try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) {}
-    if (data.codeSecret && safeStorage.isEncryptionAvailable()) {
-      try { data.code = safeStorage.decryptString(Buffer.from(data.codeSecret, 'base64')); } catch (e) { data.code = ''; }
+    if (data.codeSecret) {
+      if (safeStorage.isEncryptionAvailable()) {
+        try { data.code = safeStorage.decryptString(Buffer.from(data.codeSecret, 'base64')); } catch (e) { data.code = ''; }
+      } else lockedCode = data.codeSecret;
     }
     return { code: data.code || '', deviceId: data.deviceId || crypto.randomUUID(), deviceName: data.deviceName || os.hostname(), devices: data.devices || {} };
   }
+  app.whenReady().then(() => {
+    if (!lockedCode || saved.code) return;
+    try { saved.code = safeStorage.decryptString(Buffer.from(lockedCode, 'base64')); lockedCode = ''; useCode(saved.code); messaging.refresh(); }
+    catch (e) { logEvent('warn', 'Sync: the saved sync code could not be read'); }
+  });
 
   function save() {
     // The code is the key to everything synced, so it's stored encrypted by Windows.
@@ -56,7 +66,7 @@ module.exports = function registerSync({ logEvent, getMainWindow, messaging }) {
     if (saved.code) {
       if (safeStorage.isEncryptionAvailable()) out.codeSecret = safeStorage.encryptString(saved.code).toString('base64');
       else out.code = saved.code;
-    }
+    } else if (lockedCode) out.codeSecret = lockedCode;   // not read yet: keep it as it was
     try { fs.writeFileSync(FILE, JSON.stringify(out, null, 2)); } catch (e) { logEvent('warn', 'Sync: could not save its settings', String(e)); }
   }
 
@@ -64,7 +74,13 @@ module.exports = function registerSync({ logEvent, getMainWindow, messaging }) {
     key = code ? crypto.hkdfSync('sha256', code, 'pcc-sync-salt', 'pcc-sync-key', 32) : null;
     key = key ? Buffer.from(key) : null;
     topic = code ? 'pccsync' + crypto.createHash('sha256').update(code + '|topic').digest('hex').slice(0, 24) : null;
+    // Shared by all your devices, worked out from the code (one-way, so it never reveals it):
+    //   profileId  marks messages as yours, so every device of yours shows them as "You"
+    //   readTopic  where your devices say how far you've read each chat (messaging.js)
+    profileId = code ? crypto.createHash('sha256').update(code + '|profile').digest('hex').slice(0, 20) : '';
+    readTopic = code ? 'pccread' + crypto.createHash('sha256').update(code + '|read').digest('hex').slice(0, 24) : '';
   }
+  let profileId = '', readTopic = '';
   useCode(saved.code);
 
   const toRenderer = (channel, payload) => { const w = getMainWindow(); if (w && !w.isDestroyed()) w.webContents.send(channel, payload); };
@@ -146,7 +162,7 @@ module.exports = function registerSync({ logEvent, getMainWindow, messaging }) {
     return 'SYNC-' + chars.match(/.{4}/g).join('-');
   }
 
-  const status = () => ({ paired: !!saved.code, deviceId: saved.deviceId, deviceName: saved.deviceName, devices: deviceList() });
+  const status = () => ({ paired: !!saved.code, deviceId: saved.deviceId, deviceName: saved.deviceName, devices: deviceList(), profileId, readTopic });
 
   // --- From the app ---
 

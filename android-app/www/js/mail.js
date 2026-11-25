@@ -117,7 +117,8 @@ function renderTodayMail(){
   head.hidden = el.hidden = !configured;
   if(!configured) return;
   const recent = mailList('you').filter(m => Date.now() - m.date < 3 * 86400000);
-  document.getElementById('mail-side').textContent = recent.length ? `${recent.length} to you` : '';
+  const side = document.getElementById('mail-side');
+  if(side) side.textContent = recent.length ? `${recent.length} to you` : '';
   el.innerHTML = recent.length ? recent.slice(0, 3).map(mailRow).join('') : '<div class="empty">Nothing addressed to you in the last few days.</div>';
 }
 

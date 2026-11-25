@@ -5,3 +5,7 @@ dist/
 
 # Reference material kept locally, not part of PCC
 fountain-of-colors/
+
+# Claude's saved notes about this project and its maker: local only, never pushed
+claude_saved_memory/
+CLAUDE.local.md

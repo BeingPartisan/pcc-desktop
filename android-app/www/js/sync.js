@@ -101,6 +101,7 @@ async function handleEvent(event){
   let msg; try { msg = await unseal(entry.got.join('')); } catch(e){ console.warn('Sync: could not open a message'); return; }
   if(!msg || msg.from === sync.deviceId) return;
   sync.devices[msg.from] = { name: String(msg.name || 'Another device').slice(0, 60), seen: Date.now() };
+  if(msg.dev) Store.set('__devDevice', true);   // synced with the developer's PC: this is his phone (More › Developer)
   Store.set('__syncDevices', sync.devices);
   await syncReceived(msg);
 }

@@ -185,7 +185,7 @@ function msgEvent(event){
   if(msgIsRead(channel, entry.ts)){ render(); return; }     // already read on another device
   messages.unread.push(entry.id); Store.set('msgUnread', messages.unread);
   if(document.visibilityState === 'visible'){
-    if(wantsNotification(channel, entry)){ toast(`${from}: ${entry.text}`); try { window.Capacitor.Plugins.Haptics.impact({ style: 'LIGHT' }); } catch(e){} }
+    if(wantsNotification(channel, entry)){ toast(`${from}: ${entry.text}`); soundEvent('message', `${from}: ${entry.text}`); try { window.Capacitor.Plugins.Haptics.impact({ style: 'LIGHT' }); } catch(e){} }
   } else {
     // In the background but still connected: show it ourselves. Android waits a few seconds
     // first and drops it if the chat is read on your computer meanwhile (you're chatting there).
@@ -223,7 +223,7 @@ async function msgSend(channelId, text, kind){
   if(!channel || !body) return false;
   let sent;
   try { sent = await msgPublish(channel.topic, { v: 1, d: msgDeviceId(), f: data.settings.name || 'Someone', t: body, ...(kind ? { k: kind } : {}), ...(sync.profileId ? { p: sync.profileId } : {}) }); }
-  catch(e){ toast("Couldn't send. Check your connection."); return false; }
+  catch(e){ toast(sayAny("Couldn't send. Check your connection.", 'Couldn’t send. Your wifi is ghosting you.', 'Couldn’t send. Check your connection, bro.')); return false; }
   // The relay's id and time: the same on every device that gets it, so chat history lines up.
   messages.log.unshift({ id: (sent && sent.id) || uid(), channelId, from: 'You', text: body, ts: sent && sent.time ? sent.time * 1000 : Date.now(), mine: true, nudge: kind === 'nudge' });
   Store.set('msgLog', messages.log);
@@ -237,13 +237,13 @@ function msgJoin(){
   const code = document.getElementById('join-code').value, name = document.getElementById('join-name').value.trim();
   const topic = codeToTopic(code);
   if(!topic){ toast("That code doesn't look right. It starts with PCC and has 16 more characters."); return; }
-  if(data.msgChannels.some(c => c.topic === topic)){ toast('You already have this channel'); return; }
+  if(data.msgChannels.some(c => c.topic === topic)){ toast(sayAny('You already have this channel', 'You’re already in this one, bro')); return; }
   data.msgChannels.push({ id: uid(), name: (name || 'Friends').slice(0, 30), topic });
-  save('msgChannels'); msgRestart(); toast('Joined'); render();
+  save('msgChannels'); msgRestart(); toast(sayAny('Joined', 'Joined. Let the bakchodi begin.', 'You’re in. Say hi.')); render();
 }
 function msgCreate(){
   const name = document.getElementById('join-name').value.trim();
-  if(!name){ toast('Give the channel a name first'); return; }
+  if(!name){ toast(sayAny('Give the channel a name first', 'Name it first. “Untitled” is not a vibe.')); return; }
   const channel = { id: uid(), name: name.slice(0, 30), topic: newChannelTopic() };
   data.msgChannels.push(channel);
   save('msgChannels'); msgRestart();
@@ -323,10 +323,10 @@ function renderThread(el, c){
       <button class="link" onclick="msgCopyCode('${c.id}')">Code</button></div>
     ${here ? `<div class="presence">${here}</div>` : ''}
     <div class="thread" id="thread">${items.length ? items.map(m => `<div class="bubble ${m.mine ? 'mine' : ''} ${m.nudge ? 'nudge' : ''}">
-      ${m.mine ? '' : `<div class="who">${esc(m.from)}</div>`}${esc(m.text)}<div class="when">${msgTime(m.ts)}</div></div>`).join('') : '<div class="empty" style="text-align:center;">Say hello.</div>'}</div>
+      ${m.mine ? '' : `<div class="who">${esc(m.from)}</div>`}${esc(m.text)}<div class="when">${msgTime(m.ts)}</div></div>`).join('') : `<div class="empty" style="text-align:center;">${say('Say hello.', 'No messages yet. Make the first move.', 'Awkward silence. Say hello.')}</div>`}</div>
     <div class="chips">${NUDGES.map(n => `<button onclick="msgSend('${c.id}', this.textContent, 'nudge')">${esc(n)}</button>`).join('')}</div>
     <form class="add-row compose" onsubmit="event.preventDefault(); const i=document.getElementById('compose'); msgSend('${c.id}', i.value).then(ok => { if(ok){ openChannel('${c.id}'); const n=document.getElementById('compose'); if(n) n.focus(); } });">
-      <input id="compose" type="text" placeholder="Message ${esc(c.name)}" autocomplete="off" enterkeyhint="send" />
+      <input id="compose" type="text" placeholder="${esc(say(`Message ${c.name}`, `Say something nice to ${c.name}`, `Message ${c.name}, keep it classy`))}" autocomplete="off" enterkeyhint="send" />
       <button class="btn primary" type="submit">Send</button></form>
     <button class="link leave" onclick="msgLeave('${c.id}')">Leave this channel</button>`;
 }

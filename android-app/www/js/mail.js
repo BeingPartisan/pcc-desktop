@@ -33,7 +33,7 @@ async function mailRefresh(manual){
   try {
     const { messages } = await p.fetch({ daysBack: 14, limit: 80 });
     Store.set('mailCache', { fetchedAt: Date.now(), messages });
-    if(manual) toast('Mail updated');
+    if(manual) toast(sayAny('Mail updated', 'Mail updated. Brace yourself.', 'Mail updated. Nothing’s on fire. Probably.'));
   } catch(e){ mail.error = (e && e.message) || "Couldn't reach your mail."; }
   finally { mail.busy = false; render(); }
 }
@@ -119,7 +119,7 @@ function renderTodayMail(){
   const recent = mailList('you').filter(m => Date.now() - m.date < 3 * 86400000);
   const side = document.getElementById('mail-side');
   if(side) side.textContent = recent.length ? `${recent.length} to you` : '';
-  el.innerHTML = recent.length ? recent.slice(0, 3).map(mailRow).join('') : '<div class="empty">Nothing addressed to you in the last few days.</div>';
+  el.innerHTML = recent.length ? recent.slice(0, 3).map(mailRow).join('') : `<div class="empty">${say('Nothing addressed to you in the last few days.', 'Nothing addressed to you lately. Nobody needs you, enjoy it.', 'Nothing for you in the last few days. Peace.')}</div>`;
 }
 
 function renderMail(){
@@ -150,7 +150,7 @@ function renderMail(){
   el.innerHTML = `
     <div class="seg mail-seg">${[['you', 'To you'], ['courses', 'Courses'], ['all', 'All']].map(([v, l]) => `<button class="${mail.view === v ? 'on' : ''}" onclick="mail.view='${v}'; render()">${l} <small>${counts[v]}</small></button>`).join('')}</div>
     <div class="campus-status ${mail.error ? 'bad' : ''}"><span>${mail.busy ? 'Checking your mail…' : mail.error ? esc(mail.error) : `Updated ${ago(mailCache().fetchedAt)}`}</span><button class="link" onclick="mailRefresh(true)">Refresh</button></div>
-    <div class="card">${list.length ? list.map(mailRow).join('') : `<div class="empty">${!mail.showRead && mailList(mail.view, true).length ? 'All read. Nice.' : mail.view === 'you' ? 'Nothing addressed to you personally in the last two weeks.' : mail.view === 'courses' ? 'No mail mentioning your courses.' : 'No mail in the last two weeks.'}</div>`}</div>
+    <div class="card">${list.length ? list.map(mailRow).join('') : `<div class="empty">${!mail.showRead && mailList(mail.view, true).length ? say('All read. Nice.', 'All read. Inbox zero energy.', 'All read. Damn bro.') : mail.view === 'you' ? 'Nothing addressed to you personally in the last two weeks.' : mail.view === 'courses' ? 'No mail mentioning your courses.' : 'No mail in the last two weeks.'}</div>`}</div>
     <div class="switch-row" style="margin:10px 4px;"><span class="note">Show mail you've already read</span>
       <button class="toggle ${mail.showRead ? 'on' : ''}" aria-label="Show read mail" onclick="mail.showRead=!mail.showRead; render()"><i></i></button></div>
     <div class="note" style="margin:12px 4px;">Read in Gmail, opened here, or ticked: it's cleared from PCC only; Gmail stays as it is.</div>

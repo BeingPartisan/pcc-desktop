@@ -23,10 +23,9 @@ let renderPending = false;
 document.addEventListener('focusout', () => setTimeout(() => { if(renderPending && !typing()) render(); }, 150));
 
 function render(force){
-  const accent = data.settings.prefs.accent || '#C9F26C';
-  document.documentElement.style.setProperty('--accent', accent);
-  document.documentElement.style.setProperty('--accent-ink', inkFor(accent));
+  applyLook();
   renderHeader();
+  applyVoice();
   islandSoon();   // the island picks up new or finished deadlines and tasks
   if(!force && typing()){
     renderPending = true;
@@ -50,10 +49,11 @@ let lastTopics = null;
 
 function renderHeader(){
   const h = new Date().getHours();
-  const g = h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 21 ? 'Good evening' : 'Good night';
+  const g = greetingLead(h);
   const name = data.settings.name;
-  document.getElementById('greeting').innerHTML = esc(g) + (name ? `, <em>${esc(name)}</em>` : '');
+  document.getElementById('greeting').innerHTML = esc(g) + (name ? `, <em>${esc(name)}</em>${champToday() ? ' 👑' : ''}` : '');
   document.getElementById('date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  try { document.getElementById('hero-quip').textContent = heroQuip(); } catch(e){}
 }
 
 /* ----- Today ----- */
@@ -61,7 +61,8 @@ function deadlineRow(a){
   const n = daysAway(a.date);
   const badge = n < 0 ? `<b>${-n}</b><small>LATE</small>` : n === 0 ? '<b>!</b><small>TODAY</small>' : `<b>${n}</b><small>${n === 1 ? 'DAY' : 'DAYS'}</small>`;
   const cls = n < 0 ? 'late' : n === 0 ? 'today' : n <= 2 ? 'soon' : '';
-  const when = n < 0 ? `Was due ${n === -1 ? 'yesterday' : `${-n} days ago`}` : n === 0 ? 'Today' : n === 1 ? 'Tomorrow'
+  const was = `Was due ${n === -1 ? 'yesterday' : `${-n} days ago`}`;
+  const when = n < 0 ? say(was, `${was}, oops`, `${was}, we don’t talk about it`) : n === 0 ? 'Today' : n === 1 ? 'Tomorrow'
     : parseLocalDate(a.date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
   return `<div class="row"><div class="badge ${cls}">${badge}</div>
     <div class="txt"><div class="title">${esc(a.title)}</div><div class="sub ${n < 0 ? 'late' : ''}">${when}</div></div>
@@ -82,12 +83,12 @@ function renderNext(){
   let html = '';
   if(cls && now >= cls.start){
     const pct = Math.round((now - cls.start) / (cls.end - cls.start) * 100);
-    html = `<div class="k"><i></i>Now</div><div class="t">${esc(cls.subject)}</div><div class="s">${minsText(Math.round((cls.end - now) / 60000))} left${cls.room ? ' · ' + esc(cls.room) : ''}</div><div class="bar"><i style="width:${pct}%"></i></div>`;
+    html = `<div class="k"><i></i>${say('Now', 'Now (pay attention)', 'Happening now')}</div><div class="t">${esc(cls.subject)}</div><div class="s">${minsText(Math.round((cls.end - now) / 60000))} ${say('left', 'left, hang in there', 'to go, almost free')}${cls.room ? ' · ' + esc(cls.room) : ''}</div><div class="bar"><i style="width:${pct}%"></i></div>`;
   } else if(cls){
-    html = `<div class="k"><i></i>Next class</div><div class="t">${esc(cls.subject)}</div><div class="s">in ${minsText(Math.round((cls.start - now) / 60000))} · ${timeText(cls.start)}${cls.room ? ' · ' + esc(cls.room) : ''}</div>`;
+    html = `<div class="k"><i></i>${say('Next class', 'Next up', 'Next class, don’t be late')}</div><div class="t">${esc(cls.subject)}</div><div class="s">in ${minsText(Math.round((cls.start - now) / 60000))} · ${timeText(cls.start)}${cls.room ? ' · ' + esc(cls.room) : ''}</div>`;
   } else {
     const d = openDeadlines().find(x => daysAway(x.date) >= 0);
-    if(d){ const n = daysAway(d.date); html = `<div class="k"><i></i>Next deadline</div><div class="t">${esc(d.title)}</div><div class="s">${n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `In ${n} days`}</div>`; }
+    if(d){ const n = daysAway(d.date); html = `<div class="k"><i></i>${say('Next deadline', 'Next deadline, tick tock', 'Next deadline')}</div><div class="t">${esc(d.title)}</div><div class="s">${n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `In ${n} days`}</div>`; }
   }
   el.hidden = !html; el.innerHTML = html;
 }
@@ -98,11 +99,11 @@ function renderToday(){
   renderTodayMail();
   const deadlines = openDeadlines();
   const late = deadlines.filter(a => daysAway(a.date) < 0).length;
-  document.getElementById('deadline-side').textContent = late ? `${late} overdue` : '';
-  document.getElementById('today-deadlines').innerHTML = deadlines.length ? deadlines.slice(0, 5).map(deadlineRow).join('') : '<div class="empty">Nothing due. Enjoy it.</div>';
+  document.getElementById('deadline-side').textContent = late ? say(`${late} overdue`, `${late} overdue, yikes`, `${late} overdue, bro…`) : '';
+  document.getElementById('today-deadlines').innerHTML = deadlines.length ? deadlines.slice(0, 5).map(deadlineRow).join('') : `<div class="empty">${say('Nothing due. Enjoy it.', 'No deadlines. Professors must be on vacation.', 'Zero deadlines. Enjoy the peace before the storm.', 'Nothing due. Don’t jinx it.')}</div>`;
   const rank = { high: 0, med: 1, low: 2 };
   const open = data.tasks.filter(t => !t.done).sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1));
-  document.getElementById('today-tasks').innerHTML = open.length ? open.slice(0, 5).map(taskRow).join('') : '<div class="empty">All clear.</div>';
+  document.getElementById('today-tasks').innerHTML = open.length ? open.slice(0, 5).map(taskRow).join('') : `<div class="empty">${data.tasks.length ? say('All clear.', 'Zero tasks open. Damn bro, look at you.', 'Nothing left to do. Suspicious, but okay.', 'All done. Go touch some grass.') : say('No tasks yet.', 'No tasks. Either you’re a legend or you forgot to add them.', 'Task list empty. Either a genius or in denial.')}</div>`;
   const cds = visibleCountdowns().slice(0, 4);
   document.getElementById('countdowns-head').hidden = !cds.length;
   document.getElementById('today-countdowns').innerHTML = cds.map(c => `<div class="tile ${c.days <= 7 ? 'soon' : ''}">
@@ -139,12 +140,12 @@ function renderAttendance(){
   if(!att) return;
   document.getElementById('attendance-side').textContent = `${att.present} of ${att.total} attended`;
   const bar = (pct) => `<div class="att-bar"><i class="${pct < ATTENDANCE_TARGET ? 'below' : ''}" style="width:${Math.min(100, pct)}%"></i></div>`;
-  document.getElementById('attendance').innerHTML = `<div class="att-overall"><b class="${att.percentage < ATTENDANCE_TARGET ? 'below-text' : ''}">${att.percentage.toFixed(1)}%</b><span class="muted">overall · ${att.absent} missed</span></div>`
+  document.getElementById('attendance').innerHTML = `<div class="att-overall"><b class="${att.percentage < ATTENDANCE_TARGET ? 'below-text' : ''}">${att.percentage.toFixed(1)}%</b><span class="muted">overall · ${att.absent} missed${att.percentage < ATTENDANCE_TARGET ? '' : say('', ', not bad', ', you actually show up')}</span></div>`
     + att.courses.map(c => {
       const canMiss = c.percentage >= ATTENDANCE_TARGET ? Math.floor(c.present / (ATTENDANCE_TARGET / 100) - c.total + 1e-9) : 0;
       const need = c.percentage < ATTENDANCE_TARGET ? Math.ceil((ATTENDANCE_TARGET / 100 * c.total - c.present) / (1 - ATTENDANCE_TARGET / 100) - 1e-9) : 0;
       return `<div class="att-row"><div class="att-top"><span>${esc(c.name)}</span><span class="${c.percentage < ATTENDANCE_TARGET ? 'below-text' : ''}">${Math.round(c.percentage)}%</span></div>${bar(c.percentage)}
-        <div class="att-sub">${c.present} of ${c.total} · ${need ? `attend the next ${need} to reach ${ATTENDANCE_TARGET}%` : canMiss > 0 ? `you can miss ${canMiss} more` : 'no room to miss one'}</div></div>`;
+        <div class="att-sub">${c.present} of ${c.total} · ${need ? say(`attend the next ${need} to reach ${ATTENDANCE_TARGET}%`, `attend the next ${need} to reach ${ATTENDANCE_TARGET}%. Bed can wait, bro`, `attend the next ${need} to reach ${ATTENDANCE_TARGET}%. No bunking, bish`) : canMiss > 0 ? say(`you can miss ${canMiss} more`, `you can miss ${canMiss} more. Spend them wisely`, `you can miss ${canMiss} more. Bunk budget unlocked`) : say('no room to miss one', 'no room to miss one. Don’t even think about bunking', 'no room to miss one. Walking the tightrope, bhai')}</div></div>`;
     }).join('');
 }
 
@@ -163,7 +164,7 @@ function renderClasses(){
   const todayEvents = eventsOn(todayStr()).map(e => `<div class="day-event">${esc(e.name)}</div>`).join('');
   if(!today.length && campus.busy && !Store.get('campus', null)){ document.getElementById('classes-today').innerHTML = skeletonRows(3); document.getElementById('classes-week').innerHTML = ''; return; }
   document.getElementById('classes-today').innerHTML = todayEvents + (today.length ? today.map(row).join('')
-    : `<div class="empty">${connected ? 'No classes today.' : 'Connect Digiicampus above to see your classes.'}</div>`);
+    : `<div class="empty">${connected ? say('No classes today.', 'No classes today. Holiday energy.', 'Zero classes. Don’t waste it all on reels.', 'No classes. The bed is calling, but so are your deadlines.') : say('Connect Digiicampus above to see your classes.', 'Connect Digiicampus above to see your classes. Can’t show what I can’t see, bro.')}</div>`);
   const week = [];
   for(let i = 1; i <= 6; i++){
     const d = new Date(); d.setDate(d.getDate() + i);
@@ -180,12 +181,17 @@ function addTask(e){
   const input = document.getElementById('task-input');
   const text = input.value.trim();
   if(!text) return;
+  if(eggTaskText(text)){ input.value = ''; return; }
   data.tasks.unshift({ id: uid(), text, done: false, priority: 'med' });
   save('tasks'); input.value = ''; render();
 }
 function toggleTask(id){
   const t = data.tasks.find(x => x.id === id); if(!t) return;
-  t.done = !t.done; save('tasks'); render();
+  t.done = !t.done; save('tasks');
+  if(t.done) data.tasks.some(x => !x.done) ? soundEvent('task-done', `Done: ${t.text}`) : soundEvent('all-tasks-done', 'All tasks done');
+  if(t.done && !keepSimple() && !data.tasks.some(x => !x.done)) toast(sayAny('', 'Last one done. Damn bro, who even are you?', 'Task list cleared. Legend behaviour.', 'All done. Go touch some grass, you earned it.'));
+  if(t.done) eggTaskDone();
+  render();
 }
 function cyclePriority(id){
   const t = data.tasks.find(x => x.id === id); if(!t) return;
@@ -194,7 +200,7 @@ function cyclePriority(id){
 function addDeadline(e){
   e.preventDefault();
   const title = document.getElementById('deadline-input').value.trim(), date = document.getElementById('deadline-date').value;
-  if(!title || !date){ toast('Add a title and a date'); return; }
+  if(!title || !date){ toast(sayAny('Add a title and a date', 'A deadline needs a title and a date, bro', 'Title and date please. I’m good, not psychic.')); return; }
   data.agenda.push({ id: uid(), title, date });
   save('agenda'); document.getElementById('deadline-input').value = ''; document.getElementById('deadline-date').value = ''; render();
 }
@@ -202,10 +208,10 @@ function renderTasks(){
   const rank = { high: 0, med: 1, low: 2 };
   const open = data.tasks.filter(t => !t.done).sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1));
   const done = data.tasks.filter(t => t.done).slice(0, 8);
-  document.getElementById('tasks-list').innerHTML = [...open, ...done].map(taskRow).join('') || '<div class="empty">No tasks yet. Add one above.</div>';
+  document.getElementById('tasks-list').innerHTML = [...open, ...done].map(taskRow).join('') || `<div class="empty">${say('No tasks yet. Add one above.', 'No tasks yet. Suspiciously free, bro.', 'Nothing to do? Add one above, or go touch some grass.')}</div>`;
   const d = openDeadlines();
   const doneDl = doneDeadlines().slice(0, 30);
-  document.getElementById('deadlines-list').innerHTML = (d.length ? d.map(deadlineRow).join('') : '<div class="empty">No deadlines.</div>')
+  document.getElementById('deadlines-list').innerHTML = (d.length ? d.map(deadlineRow).join('') : `<div class="empty">${say('No deadlines.', 'No deadlines. Professors must be on vacation.', 'Zero deadlines. Enjoy the peace before the storm.')}</div>`)
     + (showDoneDeadlines ? doneDl.map(a => `<div class="row done"><div class="txt"><div class="title">${esc(a.title)}</div>
         <div class="sub">Due ${parseLocalDate(a.date).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</div></div>
         <button class="btn" style="padding:7px 12px; font-size:13px;" data-key="${esc(a.key)}" onclick="restoreDeadline(this.dataset.key)">Restore</button></div>`).join('') : '')
@@ -223,12 +229,17 @@ function renderMore(){
   document.getElementById('set-city').value = data.settings.weatherCity || '';
   document.getElementById('swatches').innerHTML = ACCENTS.map(([name, hex]) =>
     `<button style="--c:${hex}" class="${hex.toLowerCase() === String(data.settings.prefs.accent).toLowerCase() ? 'on' : ''}" aria-label="${name}" onclick="setAccent('${hex}')"></button>`).join('');
+  renderThemePicker();
+  document.getElementById('keep-simple-toggle').classList.toggle('on', keepSimple());
+  document.getElementById('keep-simple-note').textContent = keepSimple() ? 'Plain words, no jokes.' : 'Turn on for plain words. Right now PCC talks like your sarcastic friend.';
   renderIslandCard();
   renderNotifyCard();
+  renderSoundsCard();
   document.getElementById('more-mail-note').textContent = mail.status && mail.status.configured ? `Signed in as ${mail.status.email}` : 'Not set up: read your mail here, read-only.';
   renderCampusCard();
   renderSyncCard();
   document.getElementById('app-version').textContent = appVersion ? 'Version ' + appVersion : '';
+  renderEggsMore();
 }
 
 function renderCampusCard(){

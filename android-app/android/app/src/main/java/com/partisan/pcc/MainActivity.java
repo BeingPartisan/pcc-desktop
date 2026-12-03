@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(IslandPlugin.class);
         registerPlugin(MessagesPlugin.class);
         registerPlugin(MailPlugin.class);
+        registerPlugin(SoundsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

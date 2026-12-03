@@ -107,7 +107,9 @@ module.exports = function registerSync({ logEvent, getMainWindow, messaging }) {
 
   async function send(obj) {
     if (!key) return { ok: false, error: 'Not syncing' };
-    const sealed = seal({ ...obj, from: saved.deviceId, name: saved.deviceName });
+    // dev: this PC is the developer's (it has the announcement key). His phones see it and show their own Developer list.
+    const dev = fs.existsSync(path.join(app.getPath('userData'), 'pcc-broadcast-key.pem')) || undefined;
+    const sealed = seal({ ...obj, from: saved.deviceId, name: saved.deviceName, dev });
     const id = crypto.randomBytes(6).toString('hex');
     const n = Math.ceil(sealed.length / PIECE_CHARS);
     try {

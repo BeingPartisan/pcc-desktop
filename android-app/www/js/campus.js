@@ -94,7 +94,7 @@ async function campusSync(manual){
       events: (Array.isArray(events) ? events : []).map(toEvent).filter(e => e && e.ends >= fromStr && e.starts <= toStr),
       attendance,
     });
-    if(manual) toast('Timetable updated');
+    if(manual) toast(sayAny('Timetable updated', 'Timetable updated. Your week, now in 4K.', 'Timetable updated. No surprises. Hopefully.'));
     if(typeof islandUpdate === 'function') islandUpdate();
   } catch(e){
     if(e instanceof CampusSignIn){ localStorage.removeItem(CAMPUS_TOKEN_KEY); campus.error = 'Your Digiicampus sign-in has expired. Sign in again.'; }
@@ -108,7 +108,7 @@ async function campusConnect(){
   try {
     const { token } = await p.Campus.signIn();
     Store.set(CAMPUS_TOKEN_KEY, token);
-    toast('Connected to Digiicampus');
+    toast(sayAny('Connected to Digiicampus', 'Connected to Digiicampus. Let’s see the damage.'));
     await campusSync(true);
   } catch(e){ /* cancelled */ }
 }

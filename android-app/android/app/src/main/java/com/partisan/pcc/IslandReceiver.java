@@ -20,5 +20,7 @@ public class IslandReceiver extends BroadcastReceiver {
             Island.hide(context, Island.prefs(context).getInt("hideHours", 3));
         }
         Island.refresh(context);
+        // After a restart or an update: the charger watcher again, if a rule needs it.
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) PowerService.sync(context);
     }
 }

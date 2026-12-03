@@ -14,6 +14,9 @@ const Store = {
   set(key, value){ try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch(e){ return false; } },
 };
 
+// A brand-new install (nothing saved yet): some things start differently, e.g. the Partisan theme.
+const FIRST_RUN = localStorage.getItem('settings') == null && localStorage.getItem('tasks') == null;
+
 const data = {
   tasks: Store.get('tasks', []),
   agenda: Store.get('agenda', []),
@@ -26,6 +29,7 @@ const data = {
 if(!data.settings.prefs) data.settings.prefs = { accent: '#C9F26C' };
 
 function save(key){ Store.set(key, data[key]); }
+if(FIRST_RUN) save('settings');
 
 const uid = () => 'id' + Math.random().toString(36).slice(2, 10);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,11 +64,11 @@ function completeDeadline(key){
   const [kind, ...rest] = String(key).split(':');
   if(kind === 'a'){
     const item = data.agenda.find(a => a.id === rest[0]);
-    if(item){ item.done = true; item.doneAt = Date.now(); save('agenda'); toast(`Done: ${item.title}`); }
+    if(item){ item.done = true; item.doneAt = Date.now(); save('agenda'); soundEvent('deadline-done', `Done: ${item.title}`); toast(sayAny(`Done: ${item.title}`, `Done: ${item.title}. Look at you go.`, `Done: ${item.title}. One less thing to cry about.`, `Done: ${item.title}. Damn bro.`)); }
   } else if(kind === 'e'){
     const course = decodeURIComponent(rest[0]);
     const comp = ((data.evaluations[course] || {}).components || []).find(c => c.id === rest[1]);
-    if(comp){ comp.done = true; comp.doneAt = Date.now(); save('evaluations'); toast(`Done: ${comp.name}`); }
+    if(comp){ comp.done = true; comp.doneAt = Date.now(); save('evaluations'); soundEvent('deadline-done', `Done: ${comp.name}`); toast(sayAny(`Done: ${comp.name}`, `Done: ${comp.name}. Look at you go.`, `Done: ${comp.name}. One less thing to cry about.`)); }
   }
   render();
 }

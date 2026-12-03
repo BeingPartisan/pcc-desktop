@@ -24,7 +24,7 @@ async function checkForUpdate(force){
     update = { version: asset ? asset.m[1] : '', url: asset ? asset.a.browser_download_url : '', checkedAt: Date.now() };
     Store.set('__update', update);
     render();
-    if(force) toast(asset && newer(asset.m[1], appVersion) ? `PCC for Android ${asset.m[1]} is ready` : "You're on the latest version");
+    if(force) toast(asset && newer(asset.m[1], appVersion) ? `PCC for Android ${asset.m[1]} is ready` : sayAny("You're on the latest version", 'You’re on the latest version. Fresh out the oven.', 'Already the latest. Nothing to see here.'));
   } catch(e){ /* offline: try again later */ }
 }
 

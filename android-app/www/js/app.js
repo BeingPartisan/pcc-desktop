@@ -258,7 +258,8 @@ function renderSyncCard(){
   const el = document.getElementById('sync-card');
   if(!el) return;
   if(!sync.code){
-    el.innerHTML = `<div class="note">On your computer, open PCC › Settings › Sync, press <b>Start syncing</b> (or Copy, if it's already syncing), and enter the code here. Everything is end-to-end encrypted with that code.</div>
+    el.innerHTML = `<div class="note">On your computer, open PCC › Settings › Sync devices (press <b>Start syncing</b> there first if it isn't syncing yet). Then scan the code under <b>Link a phone</b>, or type the code here. Everything is end-to-end encrypted with that code.</div>
+      <button class="btn primary" onclick="scanToJoin()">Scan the code</button>
       <input id="sync-code-input" type="text" placeholder="SYNC-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" />
       <button class="btn primary" onclick="joinSync()">Join</button><div class="note bad" id="sync-error"></div>`;
     return;
@@ -275,6 +276,22 @@ async function joinSync(){
   const err = await syncJoin(document.getElementById('sync-code-input').value);
   if(err){ document.getElementById('sync-error').textContent = err; return; }
   toast('Syncing. Your computer will send what it has in a moment.');
+  render();
+}
+// Link a phone: scan the QR on the computer, check it's a sync code, and ask before joining.
+async function scanToJoin(){
+  const scanner = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Scanner;
+  if(!scanner){ toast('Scanning works in the installed app'); return; }
+  let r;
+  try { r = await scanner.scan(); }
+  catch(e){ toast('The scanner isn\'t ready yet (Google Play services may still be setting it up). Try again in a minute, or type the code.'); return; }
+  if(!r || r.canceled) return;
+  const code = String(r.text || '').toUpperCase().replace(/\s+/g, '');
+  if(!CODE_PATTERN.test(code)){ toast('That QR code isn\'t a PCC sync code. Scan the one under Settings › Sync devices › Link a phone.'); return; }
+  if(!confirm('Join this sync group?\n\nThis phone will share your tasks, deadlines, evaluations, countdowns, channels, notes and your name, city and colour with every device using this code. Only do this with your own computer.')) return;
+  const err = await syncJoin(code);
+  if(err){ toast(err); return; }
+  toast(sayAny('Linked. Your computer will send what it has in a moment.', 'Linked. Your phone and PC are officially a thing now.'));
   render();
 }
 async function syncNowTap(){ await syncFlush(); await syncSend({ type: 'hello' }); toast('Asked your computer for its latest'); setTimeout(render, 4000); }

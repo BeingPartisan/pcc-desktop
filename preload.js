@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld('pcc', {
   syncJoin: (code) => ipcRenderer.invoke('sync-join', code),
   syncLeave: () => ipcRenderer.invoke('sync-leave'),
   syncShowCode: () => ipcRenderer.invoke('sync-show-code'),
+  syncQr: (real) => ipcRenderer.invoke('sync-qr', !!real),
   syncRename: (name) => ipcRenderer.invoke('sync-rename', name),
   onSyncReceived: (callback) => ipcRenderer.on('sync-received', (event, message) => callback(message)),
   onSyncDevices: (callback) => ipcRenderer.on('sync-devices', (event, devices) => callback(devices)),

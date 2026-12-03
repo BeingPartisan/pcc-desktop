@@ -172,6 +172,14 @@ module.exports = function registerSync({ logEvent, getMainWindow, messaging }) {
   ipcMain.handle('sync-start', async () => { await start(); return status(); });
   ipcMain.handle('sync-send', (event, obj) => send(obj && typeof obj === 'object' ? obj : {}));
   ipcMain.handle('sync-show-code', () => saved.code);
+  // "Link a phone": the sync code as a QR code (an SVG), drawn right here. real = false gives a
+  // stand-in pattern for the blurred preview, so the code itself isn't on screen until you press Show.
+  ipcMain.handle('sync-qr', async (e, real) => {
+    if (real && !saved.code) return '';
+    const text = real ? saved.code : 'SYNC-PCC0-PCC0-PCC0-PCC0-PCC0-PCC0';
+    try { return await require('qrcode').toString(text, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#000000', light: '#ffffff' } }); }
+    catch (err) { return ''; }
+  });
 
   ipcMain.handle('sync-create', async () => {
     saved.code = newCode(); saved.devices = {};

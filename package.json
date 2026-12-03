@@ -20,6 +20,7 @@
     "fflate": "^0.8.3",
     "imapflow": "^1.0.171",
     "mailparser": "^3.7.1",
+    "qrcode": "^1.5.4",
     "systeminformation": "^5.22.11"
   },
   "build": {

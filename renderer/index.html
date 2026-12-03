@@ -999,6 +999,15 @@
             <div class="sync-code-row"><code id="sync-code"></code><button class="btn" onclick="syncRevealCode(false)">Show</button><button class="btn" onclick="syncRevealCode(true)">Copy</button></div>
             <div class="field-note" id="sync-new-note" hidden data-fun="Syncing has started here. Now open Settings &amp;gt; Sync on your other device and enter this code. Go go go.">Syncing has started here. Now open Settings &gt; Sync on your other device and enter this code.</div>
           </div>
+          <div class="setting-block">
+            <div class="setting-name">Link a phone</div>
+            <div class="setting-desc" data-fun="On your phone: PCC › More › Sync with your computer › Scan the code. It's your sync code as a picture, so the same rule: only your own phone. Shoulder-surfers, look away.">On your phone: PCC › More › Sync with your computer › Scan the code. It's your sync code as a picture, so only scan it with your own phone.</div>
+            <div class="sync-qr-wrap">
+              <div class="sync-qr" id="sync-qr"></div>
+              <button class="btn btn-primary sync-qr-show" id="sync-qr-show" onclick="syncShowQr()">Show</button>
+            </div>
+            <div class="field-note" id="sync-qr-note"></div>
+          </div>
           <div class="setting-row">
             <div class="setting-text">
               <label class="setting-name" for="sync-device-name">This device</label>

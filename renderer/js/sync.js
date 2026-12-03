@@ -292,6 +292,29 @@ async function syncRevealCode(copy){
   else document.getElementById('sync-code').textContent = code;
 }
 
+// Link a phone: a blurred stand-in until Show, then the real code for a minute.
+let syncQrTimer = null;
+async function syncQrPlaceholder(){
+  const el = document.getElementById('sync-qr');
+  if(!el || !window.pcc.syncQr) return;
+  clearTimeout(syncQrTimer);
+  el.classList.add('blurred');   // straight away, before the stand-in arrives
+  document.getElementById('sync-qr-show').hidden = false;
+  document.getElementById('sync-qr-note').textContent = '';
+  el.innerHTML = await window.pcc.syncQr(false);
+}
+async function syncShowQr(){
+  const svg = await window.pcc.syncQr(true);
+  if(!svg) return;
+  const el = document.getElementById('sync-qr');
+  el.innerHTML = svg;
+  el.classList.remove('blurred');
+  document.getElementById('sync-qr-show').hidden = true;
+  document.getElementById('sync-qr-note').textContent = say('Hides again in a minute.', 'Hides again in a minute. Scan fast, bro.');
+  clearTimeout(syncQrTimer);
+  syncQrTimer = setTimeout(syncQrPlaceholder, 60000);
+}
+
 async function syncRenameDevice(name){
   Object.assign(syncState, await window.pcc.syncRename(name));
   renderSyncSettings();
@@ -316,6 +339,7 @@ function renderSyncSettings(newCode){
   document.getElementById('sync-device-name').value = syncState.deviceName || '';
   document.getElementById('sync-code').textContent = newCode || 'SYNC-••••-••••-••••-••••-••••-••••';
   document.getElementById('sync-new-note').hidden = !newCode;
+  if(!document.getElementById('sync-qr').innerHTML) syncQrPlaceholder();   // Link a phone starts blurred
   const devices = syncState.devices || [];
   document.getElementById('sync-devices').innerHTML = devices.length
     ? devices.map(d => `<div class="sync-device"><span>${esc(d.name)}</span><span>seen ${syncAgo(d.seen)}</span></div>`).join('')

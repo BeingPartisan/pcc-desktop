@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MessagesPlugin.class);
         registerPlugin(MailPlugin.class);
         registerPlugin(SoundsPlugin.class);
+        registerPlugin(ScannerPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

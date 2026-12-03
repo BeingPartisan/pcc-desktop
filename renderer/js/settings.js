@@ -88,6 +88,9 @@ function showSettingsTab(tab){
   document.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.settings-pane').forEach(p => p.classList.toggle('active', p.dataset.tab === tab));
   if(tab === 'performance') renderPerfUsage();
+  // Leaving Sync devices hides the phone-link QR again.
+  const qr = document.getElementById('sync-qr');
+  if(qr && (tab === 'sync' ? !qr.innerHTML : !qr.classList.contains('blurred'))) syncQrPlaceholder();
 }
 function openSettingsAt(tab){ openSettings(); showSettingsTab(tab); }
 

@@ -174,6 +174,7 @@ function renderChatBadge(){
   const n = msg.unread.filter(u => u.channelId || u.broadcast).length;
   badge.textContent = n > 9 ? '9+' : n;
   badge.style.display = n ? '' : 'none';
+  if(typeof renderPageTabs === 'function') renderPageTabs();   // the count on the Chats tab
 }
 
 // Keep the page and the badge current. pushIsland() runs whenever anything

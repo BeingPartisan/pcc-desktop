@@ -1177,3 +1177,17 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(.7);}
 /* The line under the date on Today (voice.js) */
 #hero-quip{font-size:14px; color:var(--ink-dim); margin-top:4px; font-style:italic;}
 #hero-quip:empty{display:none;}
+
+/* ---------- Page tabs (nav.js) ---------- */
+#page-tabs{display:flex; gap:2px; padding:3px; margin-left:14px; border-radius:11px; background:rgba(var(--tint),.05); border:1px solid var(--line);}
+#page-tabs:empty{display:none;}
+#page-tabs button{border:none; background:transparent; color:var(--ink-dim); font-size:12.5px; font-weight:500; padding:5px 12px; border-radius:8px; display:flex; align-items:center; gap:6px; transition:background .15s, color .15s;}
+#page-tabs button:hover{color:var(--ink);}
+#page-tabs button.active{background:var(--accent); color:var(--accent-ink);}
+#page-tabs .tab-badge{min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--red); color:#fff; font-size:10.5px; display:inline-grid; place-items:center;}
+#page-tabs button.active .tab-badge{background:var(--accent-ink); color:var(--accent);}
+/* A tab that shows some of a view's cards: hide the others, and let the rest use the full width */
+.page .tab-hidden{display:none !important;}
+.page.tab-subset > main{grid-template-columns:1fr !important;}
+.page.tab-subset > main > *{grid-column:1 / -1 !important;}
+#page-tabs{margin-right:auto; -webkit-app-region:no-drag;}

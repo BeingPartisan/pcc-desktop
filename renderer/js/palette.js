@@ -7,6 +7,8 @@ let filteredCommands = [];
 function paletteCommands(){
   return [
     ...PAGE_ORDER.map((page, i) => ({ id: 'go-' + page, title: PAGES[page], hint: `Ctrl ${i + 1}`, cat: 'Go to', action: () => navigate(page) })),
+    // Straight to a tab, e.g. 'Uni › Attendance'.
+    ...PAGE_ORDER.flatMap(page => visibleTabs(page).length > 1 ? visibleTabs(page).map(t => ({ id: 'go-' + page + '-' + t.id, title: `${PAGES[page]} › ${t.name}`, cat: 'Go to', action: () => navigate(page, t.id) })) : []),
     ...PALETTE_ACTIONS,
   ];
 }
@@ -14,8 +16,8 @@ function paletteCommands(){
 const PALETTE_ACTIONS = [
   { id: 'focus', title: 'Start focus timer', cat: 'Actions', action: () => { navigate('focus'); if(!pomo.running) pomoToggle(); } },
   { id: 'tasks', title: 'Add task', cat: 'Actions', action: () => { navigate('focus'); document.getElementById('task-input').focus(); } },
-  { id: 'notes', title: 'New note', cat: 'Actions', action: () => { navigate('study'); addNote(); } },
-  { id: 'flashcard', title: 'Add flashcard', cat: 'Actions', action: () => { navigate('study'); document.getElementById('fc-new-term').focus(); } },
+  { id: 'notes', title: 'New note', cat: 'Actions', action: () => { navigate('planner', 'notes'); addNote(); } },
+  { id: 'flashcard', title: 'Add flashcard', cat: 'Actions', action: () => { navigate('planner', 'flashcards'); document.getElementById('fc-new-term').focus(); } },
   { id: 'finance', title: 'Add expense', cat: 'Actions', action: () => { navigate('money'); document.getElementById('fin-name').focus(); } },
   { id: 'console', title: 'Open console', cat: 'Actions', action: () => openConsole() },
   { id: 'settings', title: 'Open settings', cat: 'Actions', action: () => openSettings() },

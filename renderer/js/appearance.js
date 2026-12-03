@@ -45,6 +45,8 @@ const PREF_DEFAULTS = {
   appName: 'Personal Command Center',
   clock24: false,
   startPage: 'today',
+  rememberTab: false,         // pages open on their first tab unless this is on (nav.js)
+  hiddenTabs: [],             // 'page/tab' ids hidden in Settings > Pages and cards
   showStatusChips: true,
   focusMinutes: 25,
   breakMinutes: 5,
@@ -102,8 +104,14 @@ function initPrefs(){
   const saved = state.settings.prefs || {};
   const p = { ...PREF_DEFAULTS, ...saved };
   p.todayCards = reconcileOrder(saved.todayCards, Object.keys(TODAY_CARDS));
-  p.pages = reconcileOrder(saved.pages, Object.keys(PAGES));
-  p.pages.find(item => item.id === 'today').visible = true; // Today is home; it can't be hidden
+  // Before 2.10 there were ten pages; now six with tabs. An old saved order starts over in the
+  // new default order, keeping a page hidden if it was hidden before.
+  const OLD_IDS = ['messages', 'focus', 'study', 'academics', 'money', 'system'];
+  const savedPages = Array.isArray(saved.pages) && saved.pages.some(item => item && OLD_IDS.includes(item.id))
+    ? Object.keys(PAGES).map(id => ({ id, visible: (saved.pages.find(item => item.id === id) || { visible: true }).visible !== false }))
+    : saved.pages;
+  p.pages = reconcileOrder(savedPages, Object.keys(PAGES));
+  for(const id of LOCKED_PAGES) p.pages.find(item => item.id === id).visible = true; // Today, Inbox and Uni can't be hidden
   // The logo used to default to the letter P; that default is now the PCC icon itself.
   if(saved.logoText === 'P') p.logoText = '';
   // Before the three-way islandHide there was an on/off switch.
@@ -275,6 +283,26 @@ function togglePrefItem(key, index, visible){
   setPref(key, list);
 }
 
+// Settings > Pages and cards > Tabs: a switch for every tab of every page on the rail.
+function toggleTab(key, on){
+  const hidden = new Set(prefs().hiddenTabs || []);
+  if(on) hidden.delete(key); else hidden.add(key);
+  const [page] = key.split('/');
+  if(PAGE_TABS[page].every(t => hidden.has(page + '/' + t.id))){ showToast(say('Each page keeps at least one tab', 'Nope, a page needs at least one tab. Rules are rules.')); renderTabsList(); return; }
+  setPref('hiddenTabs', [...hidden]);
+  if(currentSection === page) navigate(page, currentTab); else renderPageTabs();
+}
+function renderTabsList(){
+  const el = document.getElementById('tabs-order');
+  if(!el) return;
+  const hidden = prefs().hiddenTabs || [];
+  el.innerHTML = Object.keys(PAGES).filter(p => PAGE_TABS[p].length > 1).map(p => PAGE_TABS[p].map(t => {
+    const key = p + '/' + t.id, on = !hidden.includes(key);
+    return `<div class="order-item ${on ? '' : 'off'}"><span class="order-name">${esc(PAGES[p])} › ${esc(t.name)}</span>
+      <input type="checkbox" class="switch" ${on ? 'checked' : ''} onchange="toggleTab('${key}', this.checked)" aria-label="Show ${esc(PAGES[p])} ${esc(t.name)}" /></div>`;
+  }).join('')).join('');
+}
+
 function renderOrderList(elId, key, labels, lockedId){
   const list = prefs()[key];
   document.getElementById(elId).innerHTML = list.map((item, i) => `
@@ -282,7 +310,7 @@ function renderOrderList(elId, key, labels, lockedId){
       <span class="order-name">${esc(labels[item.id])}</span>
       <button class="order-move" onclick="movePrefItem('${key}', ${i}, -1)" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(labels[item.id])} up">&uarr;</button>
       <button class="order-move" onclick="movePrefItem('${key}', ${i}, 1)" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(labels[item.id])} down">&darr;</button>
-      <input type="checkbox" class="switch" ${item.visible ? 'checked' : ''} ${item.id === lockedId ? 'disabled' : ''}
+      <input type="checkbox" class="switch" ${item.visible ? 'checked' : ''} ${[].concat(lockedId || []).includes(item.id) ? 'disabled' : ''}
         onchange="togglePrefItem('${key}', ${i}, this.checked)" aria-label="Show ${esc(labels[item.id])}" />
     </div>`).join('');
 }
@@ -322,5 +350,6 @@ function renderAppearanceSettings(){
   start.innerHTML = PAGE_ORDER.map(id => `<option value="${id}" ${id === p.startPage ? 'selected' : ''}>${esc(PAGES[id])}</option>`).join('');
 
   renderOrderList('today-cards-order', 'todayCards', Object.fromEntries(Object.entries(TODAY_CARDS).map(([id, c]) => [id, c.label])), null);
-  renderOrderList('pages-order', 'pages', PAGES, 'today');
+  renderOrderList('pages-order', 'pages', PAGES, LOCKED_PAGES);
+  renderTabsList();
 }

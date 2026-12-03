@@ -112,7 +112,7 @@ function renderTodayTasks(){
       <span class="txt">${esc(t.text)}</span>
       <span class="pill ${t.priority} interactive" onclick="cycleTaskPriority('${t.id}')" title="Click to change priority">${t.priority}</span>
     </div>`).join('')
-    + (more > 0 ? `<a href="#" class="more-link" onclick="navigate('focus'); return false;">+ ${more} more on the Focus page</a>` : '');
+    + (more > 0 ? `<a href="#" class="more-link" onclick="navigate('focus'); return false;">+ ${more} more in the Planner</a>` : '');
 }
 
 function describeDaysAway(dateStr){
@@ -165,17 +165,17 @@ function renderTodayStatus(){
   const habitsDone = habits.filter(h => log[h.id]).length;
 
   const chips = [
-    { page: 'money', label: 'Budget', value: `${pct}% used`, cls: budgetCls },
-    { page: 'life',  label: 'Habits', value: habits.length ? `${habitsDone} / ${habits.length} today` : 'none tracked', cls: '' },
-    { page: 'study', label: 'Flashcards', value: `${state.flashcards.length} cards`, cls: '' },
+    { page: 'life', tab: 'money', label: 'Budget', value: `${pct}% used`, cls: budgetCls },
+    { page: 'life', tab: 'habits', label: 'Habits', value: habits.length ? `${habitsDone} / ${habits.length} today` : 'none tracked', cls: '' },
+    { page: 'planner', tab: 'flashcards', label: 'Flashcards', value: `${state.flashcards.length} cards`, cls: '' },
   ];
   // Attendance appears once it has been synced from Digiicampus.
   const att = campus.data && campus.data.attendance;
   if(att && att.total){
-    chips.unshift({ page: 'academics', label: 'Attendance', value: `${Math.round(att.percentage)}%`, cls: att.percentage < attendanceTarget() ? 'warn' : '' });
+    chips.unshift({ page: 'uni', tab: 'attendance', label: 'Attendance', value: `${Math.round(att.percentage)}%`, cls: att.percentage < attendanceTarget() ? 'warn' : '' });
   }
   document.getElementById('today-status').innerHTML = chips.map(c => `
-    <button class="status-chip ${c.cls}" onclick="navigate('${c.page}')">
+    <button class="status-chip ${c.cls}" onclick="navigate('${c.page}', '${c.tab}')">
       <span>${c.label}</span><b>${esc(c.value)}</b>
     </button>`).join('');
 }

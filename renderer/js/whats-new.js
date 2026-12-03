@@ -106,7 +106,7 @@ const RELEASE_NOTES = [
   {
     version: '2.4.0',
     items: [
-      { icon: 'heart', title: 'One-tap messages and shared countdowns', text: 'Send "Thinking of you" with one click from the island, share when you\'re focusing, and count down to dates together on the Life page.' },
+      { icon: 'heart', title: 'One-tap messages and shared countdowns', text: 'Send "Thinking of you" with one click from the island, share when you\'re focusing, and count down to dates together in Life.' },
     ],
   },
 ];

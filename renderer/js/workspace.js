@@ -75,7 +75,7 @@ function completeDeadline(key){
     if(!comp) return;
     comp.done = true; comp.doneAt = Date.now();
     saveEvaluations();
-    showToast(sayAny(`Done: ${comp.name}. Add the marks on the Academics page when they're out.`, `Done: ${comp.name}. Survived it! Add the marks on the Academics page when they're out.`, `Done: ${comp.name}. Now we pray. Add the marks on the Academics page when they're out.`));
+    showToast(sayAny(`Done: ${comp.name}. Add the marks in Uni › Evaluation when they're out.`, `Done: ${comp.name}. Survived it! Add the marks in Uni › Evaluation when they're out.`, `Done: ${comp.name}. Now we pray. Add the marks in Uni › Evaluation when they're out.`));
     soundEvent('deadline-done', `Done: ${comp.name}`);
   }
   renderAgenda();
@@ -139,7 +139,7 @@ function renderAgenda(){
       <span class="txt">${esc(a.title)}</span>
       ${deadlineDoneButton(a)}
       ${a.fromEvaluation
-        ? `<button class="btn" style="padding:4px 10px; font-size:12px;" onclick="navigate('academics')" title="Set on the Academics page">Evaluation</button>`
+        ? `<button class="btn" style="padding:4px 10px; font-size:12px;" onclick="navigate('academics')" title="Set in Uni › Evaluation">Evaluation</button>`
         : `<button class="btn btn-icon btn-danger" onclick="state.agenda=state.agenda.filter(x=>x.id!=='${a.id}'); Store.set('agenda', state.agenda); renderAgenda();">&times;</button>`}
     </div>
   `).join('') + doneDeadlinesHtml();

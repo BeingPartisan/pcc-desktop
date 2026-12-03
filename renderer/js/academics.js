@@ -89,7 +89,7 @@ function shortTermName(name){
 
 function academicsEmptyState(what){
   if(!campus.loaded && window.pcc && window.pcc.campusStatus) return skeletonRows(3);   // still reading the saved data
-  if(campusActive()) return `<div class="empty">${say(`No ${what} from Digiicampus yet. Try Sync on the Study page.`, `No ${what} from Digiicampus yet. Try Sync on the Study page; the uni is taking its sweet time.`, `No ${what} from Digiicampus yet. Try Sync on the Study page and give it a nudge.`)}</div>`;
+  if(campusActive()) return `<div class="empty">${say(`No ${what} from Digiicampus yet. Try Sync in Uni › Timetable.`, `No ${what} from Digiicampus yet. Try Sync in Uni › Timetable; the uni is taking its sweet time.`, `No ${what} from Digiicampus yet. Try Sync in Uni › Timetable and give it a nudge.`)}</div>`;
   return `<div class="empty">${say(`Connect Digiicampus to see your ${what} here.`, `Connect Digiicampus to see your ${what} here. Can't show what I can't see, bro.`, `Connect Digiicampus to see your ${what} here. Brace yourself.`)}</div>
     <div><button class="btn btn-primary" onclick="openSettingsAt('timetable')">Connect Digiicampus</button></div>`;
 }

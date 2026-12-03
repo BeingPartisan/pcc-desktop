@@ -24,11 +24,11 @@ const ACCENT_PRESETS = [
 
 // The cards on Today that can be hidden and reordered.
 const TODAY_CARDS = {
-  classes:   { label: "Today's classes", el: 'card-today-classes' },
-  timer:     { label: 'Focus timer',     el: 'card-today-timer' },
-  tasks:     { label: 'Tasks',           el: 'card-today-tasks' },
-  deadlines: { label: 'Deadlines',       el: 'card-today-deadlines' },
-  mail:      { label: 'Mail',            el: 'card-today-mail' },
+  classes:   { label: "Today's classes", el: 'card-today-classes',   needs: ['uni', 'timetable'] },
+  timer:     { label: 'Focus timer',     el: 'card-today-timer',     needs: ['planner', 'tasks'] },
+  tasks:     { label: 'Tasks',           el: 'card-today-tasks',     needs: ['planner', 'tasks'] },
+  deadlines: { label: 'Deadlines',       el: 'card-today-deadlines', needs: ['planner', 'tasks'] },
+  mail:      { label: 'Mail',            el: 'card-today-mail',      needs: ['inbox', 'mail'] },
 };
 
 const PREF_DEFAULTS = {
@@ -203,8 +203,10 @@ function applyTodayLayout(){
   p.todayCards.forEach((item, i) => {
     const el = document.getElementById(TODAY_CARDS[item.id].el);
     el.style.order = i;
-    el.style.display = item.visible ? '' : 'none';
+    el.style.display = item.visible && shown(...TODAY_CARDS[item.id].needs) ? '' : 'none';
   });
+  if(typeof renderTodayStatus === 'function') try { renderTodayStatus(); } catch(e){}   // chips follow hidden tabs
+  try { pushDesktop(); pushIsland(); } catch(e){}   // and so do Desktop mode and the island
   document.getElementById('today-status').style.display = p.showStatusChips ? '' : 'none';
 }
 

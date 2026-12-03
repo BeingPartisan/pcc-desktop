@@ -174,7 +174,7 @@ function renderTodayStatus(){
   if(att && att.total){
     chips.unshift({ page: 'uni', tab: 'attendance', label: 'Attendance', value: `${Math.round(att.percentage)}%`, cls: att.percentage < attendanceTarget() ? 'warn' : '' });
   }
-  document.getElementById('today-status').innerHTML = chips.map(c => `
+  document.getElementById('today-status').innerHTML = chips.filter(c => shown(c.page, c.tab)).map(c => `
     <button class="status-chip ${c.cls}" onclick="navigate('${c.page}', '${c.tab}')">
       <span>${c.label}</span><b>${esc(c.value)}</b>
     </button>`).join('');

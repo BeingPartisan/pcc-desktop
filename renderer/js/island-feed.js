@@ -25,25 +25,26 @@ function islandClasses(){
 function islandSnapshot(){
   const important = inbox.messages.filter(m => !m.done && mailCategory(m).category === 'important');
   const accent = currentAccent();
+  const mailOn = shown('inbox', 'mail'), chatsOn = shown('inbox', 'chats');
   return {
     accent, accentInk: inkForAccent(accent), clock24: use24Hour(),
-    timer: { running: pomo.running, mode: pomo.mode, endsAt: pomo.endsAt, remaining: pomo.remaining, total: pomo.total },
-    classes: islandClasses(),
-    mail: { count: important.length, latest: important[0] ? { subject: important[0].subject, from: important[0].fromName || important[0].fromAddress } : null },
+    timer: !shown('planner', 'tasks') ? { running: false } : { running: pomo.running, mode: pomo.mode, endsAt: pomo.endsAt, remaining: pomo.remaining, total: pomo.total },
+    classes: shown('uni', 'timetable') ? islandClasses() : [],
+    mail: { count: mailOn ? important.length : 0, latest: mailOn && important[0] ? { subject: important[0].subject, from: important[0].fromName || important[0].fromAddress } : null },
     quote: currentWidgetQuote, quoteAuthor: currentWidgetAuthor,
     keepSimple: !!prefs().keepSimple,
     capture: !!prefs().islandCapture,
     musicBars: !!prefs().musicBars,
     musicLook: prefs().islandMusicLookOn ? (prefs().islandMusicLook || 'wave') : 'off',   // the island moving with the music (island/look.js)
     musicColors: prefs().islandMusicColors || 'album',
-    channels: msg.channels.map(c => ({ id: c.id, name: c.name })),
-    messages: msg.unread.slice(0, 8),
-    unreadCount: msg.unread.length,
-    threads: channelThreads(),
-    workspaces: islandWorkspaces(),
+    channels: chatsOn ? msg.channels.map(c => ({ id: c.id, name: c.name })) : [],
+    messages: chatsOn ? msg.unread.slice(0, 8) : [],
+    unreadCount: chatsOn ? msg.unread.length : 0,
+    threads: chatsOn ? channelThreads() : {},
+    workspaces: shown('launch', 'apps') ? islandWorkspaces() : [],
     nudges: nudgePhrases(),
-    presence: activePresence().map(p => ({ channelId: p.channelId, from: p.from, state: p.state, until: p.until })),
-    countdowns: islandCountdowns(),
+    presence: (chatsOn ? activePresence() : []).map(p => ({ channelId: p.channelId, from: p.from, state: p.state, until: p.until })),
+    countdowns: shown('life', 'countdowns') ? islandCountdowns() : [],
     visualizer: prefs().visualizer, visualizerLayer: prefs().visualizerLayer,
   };
 }

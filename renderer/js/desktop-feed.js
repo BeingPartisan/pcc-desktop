@@ -49,24 +49,28 @@ function desktopSnapshot(){
   const habits = state.habits.list;
   const log = state.habits.log[today] || {};
   const streak = habits.reduce((best, h) => Math.max(best, habitStreaks(h.id).current), 0);
+  const on = { tasks: shown('planner', 'tasks'), classes: shown('uni', 'timetable'), mail: shown('inbox', 'mail'), chats: shown('inbox', 'chats'),
+               countdowns: shown('life', 'countdowns'), attendance: shown('uni', 'attendance'), money: shown('life', 'money'),
+               habits: shown('life', 'habits'), weather: shown('life', 'weather'), pc: shown('launch', 'pc') };
   return {
+    systemStats: on.pc,
     accent: currentAccent(), accentInk: inkForAccent(currentAccent()), clock24: use24Hour(), name: state.settings.name || '',
     keepSimple: !!prefs().keepSimple,
-    timer: { running: pomo.running, mode: pomo.mode, endsAt: pomo.endsAt },
-    classes: islandClasses(),
-    tasks: open.slice(0, 6).map(t => ({ text: t.text, priority: t.priority })), taskCount: open.length,
-    deadlines: deadlines.slice(0, 14).map(a => ({ title: a.title, date: a.date })),
-    mail: important.slice(0, 2).map(m => ({ subject: m.subject, from: m.fromName || m.fromAddress, toYou: m.audience === 'direct' })),
-    mailCount: important.length,
-    messages: msg.unread.slice(0, 3).map(m => ({ from: m.from, text: m.text, channel: m.channel, at: m.at })),
-    unread: msg.unread.length,
-    presence: activePresence().map(p => ({ from: p.from, state: p.state, until: p.until })),
-    countdowns: islandCountdowns(),
-    quote: currentWidgetQuote, quoteAuthor: currentWidgetAuthor,
-    attendance: att && att.total ? { pct: att.percentage, target: attendanceTarget() } : null,
-    budget: state.settings.budget ? { left: Math.round(state.settings.budget - spent) } : null,
-    habits: { done: habits.filter(h => log[h.id]).length, total: habits.length, streak },
-    weather: desktopWeather && desktopWeather.city === state.settings.weatherCity ? desktopWeather : null,
+    timer: on.tasks ? { running: pomo.running, mode: pomo.mode, endsAt: pomo.endsAt } : { running: false },
+    classes: on.classes ? islandClasses() : [],
+    tasks: on.tasks ? open.slice(0, 6).map(t => ({ text: t.text, priority: t.priority })) : [], taskCount: on.tasks ? open.length : 0,
+    deadlines: (on.tasks ? deadlines : []).slice(0, 14).map(a => ({ title: a.title, date: a.date })),
+    mail: (on.mail ? important : []).slice(0, 2).map(m => ({ subject: m.subject, from: m.fromName || m.fromAddress, toYou: m.audience === 'direct' })),
+    mailCount: on.mail ? important.length : 0,
+    messages: (on.chats ? msg.unread : []).slice(0, 3).map(m => ({ from: m.from, text: m.text, channel: m.channel, at: m.at })),
+    unread: on.chats ? msg.unread.length : 0,
+    presence: (on.chats ? activePresence() : []).map(p => ({ from: p.from, state: p.state, until: p.until })),
+    countdowns: on.countdowns ? islandCountdowns() : [],
+    quote: on.weather ? currentWidgetQuote : '', quoteAuthor: currentWidgetAuthor,
+    attendance: on.attendance && att && att.total ? { pct: att.percentage, target: attendanceTarget() } : null,
+    budget: on.money && state.settings.budget ? { left: Math.round(state.settings.budget - spent) } : null,
+    habits: !on.habits ? null : { done: habits.filter(h => log[h.id]).length, total: habits.length, streak },
+    weather: on.weather && desktopWeather && desktopWeather.city === state.settings.weatherCity ? desktopWeather : null,
   };
 }
 

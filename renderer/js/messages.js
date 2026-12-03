@@ -244,10 +244,10 @@ function receiveMessage(message){
     return;
   }
   addUnread(entry);
-  showToast(`${entry.from}: ${entry.text}`);
+  if(shown('inbox', 'chats')) showToast(`${entry.from}: ${entry.text}`);   // quiet when Chats is hidden
   soundEvent('message', `${entry.from}: ${entry.text}`);
   // With the island off there's nothing on screen while PCC is hidden, so use a Windows notification.
-  if(prefs().msgNotify && !prefs().islandEnabled){
+  if(prefs().msgNotify && !prefs().islandEnabled && shown('inbox', 'chats')){
     try { new Notification(`${entry.from} · ${entry.channel}`, { body: entry.text }); } catch(e){ /* notifications unavailable */ }
   }
   pushIsland();

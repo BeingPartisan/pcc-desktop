@@ -9,16 +9,16 @@ function paletteCommands(){
     ...PAGE_ORDER.map((page, i) => ({ id: 'go-' + page, title: PAGES[page], hint: `Ctrl ${i + 1}`, cat: 'Go to', action: () => navigate(page) })),
     // Straight to a tab, e.g. 'Uni › Attendance'.
     ...PAGE_ORDER.flatMap(page => visibleTabs(page).length > 1 ? visibleTabs(page).map(t => ({ id: 'go-' + page + '-' + t.id, title: `${PAGES[page]} › ${t.name}`, cat: 'Go to', action: () => navigate(page, t.id) })) : []),
-    ...PALETTE_ACTIONS,
+    ...PALETTE_ACTIONS.filter(a => !a.needs || shown(...a.needs)),
   ];
 }
 
 const PALETTE_ACTIONS = [
-  { id: 'focus', title: 'Start focus timer', cat: 'Actions', action: () => { navigate('focus'); if(!pomo.running) pomoToggle(); } },
-  { id: 'tasks', title: 'Add task', cat: 'Actions', action: () => { navigate('focus'); document.getElementById('task-input').focus(); } },
-  { id: 'notes', title: 'New note', cat: 'Actions', action: () => { navigate('planner', 'notes'); addNote(); } },
-  { id: 'flashcard', title: 'Add flashcard', cat: 'Actions', action: () => { navigate('planner', 'flashcards'); document.getElementById('fc-new-term').focus(); } },
-  { id: 'finance', title: 'Add expense', cat: 'Actions', action: () => { navigate('money'); document.getElementById('fin-name').focus(); } },
+  { id: 'focus', title: 'Start focus timer', cat: 'Actions', needs: ['planner', 'tasks'], action: () => { navigate('focus'); if(!pomo.running) pomoToggle(); } },
+  { id: 'tasks', title: 'Add task', cat: 'Actions', needs: ['planner', 'tasks'], action: () => { navigate('focus'); document.getElementById('task-input').focus(); } },
+  { id: 'notes', title: 'New note', cat: 'Actions', needs: ['planner', 'notes'], action: () => { navigate('planner', 'notes'); addNote(); } },
+  { id: 'flashcard', title: 'Add flashcard', cat: 'Actions', needs: ['planner', 'flashcards'], action: () => { navigate('planner', 'flashcards'); document.getElementById('fc-new-term').focus(); } },
+  { id: 'finance', title: 'Add expense', cat: 'Actions', needs: ['life', 'money'], action: () => { navigate('money'); document.getElementById('fin-name').focus(); } },
   { id: 'console', title: 'Open console', cat: 'Actions', action: () => openConsole() },
   { id: 'settings', title: 'Open settings', cat: 'Actions', action: () => openSettings() },
   { id: 'feedback', title: 'Send feedback or report a bug', cat: 'Actions', action: () => openFeedback() },
@@ -27,8 +27,8 @@ const PALETTE_ACTIONS = [
   { id: 'visualizer-layer', title: 'Visualiser: over windows or on the wallpaper', cat: 'Actions', action: () => { if(prefs().visualizer === 'off') return openSettingsAt('island'); setPref('visualizerLayer', prefs().visualizerLayer === 'top' ? 'wallpaper' : 'top'); showToast(prefs().visualizerLayer === 'top' ? sayAny('Visualiser is over your windows', 'Visualiser is over your windows. Vibes on top of everything.') : sayAny('Visualiser is back on the wallpaper', 'Visualiser is back on the wallpaper, where it lives.')); } },
   { id: 'desktop-mode', title: 'Turn Desktop mode on or off', cat: 'Actions', action: () => { setPref('desktopMode', !prefs().desktopMode); showToast(prefs().desktopMode ? sayAny('Desktop mode is on. Show the desktop to see it.', 'Desktop mode is on. Show the desktop to see your new flex.') : sayAny('Desktop mode is off', 'Desktop mode is off. Back to boring wallpaper.')); } },
   { id: 'whats-new', title: "What's new in this version", cat: 'Actions', action: () => openWhatsNew() },
-  { id: 'messages', title: 'Open chats', cat: 'Actions', action: () => navigate('messages') },
-  { id: 'import-schedule', title: 'Import a schedule of evaluations', cat: 'Actions', action: () => { navigate('academics'); openScheduleImport(); } }
+  { id: 'messages', title: 'Open chats', cat: 'Actions', needs: ['inbox', 'chats'], action: () => navigate('messages') },
+  { id: 'import-schedule', title: 'Import a schedule of evaluations', cat: 'Actions', needs: ['uni', 'evaluation'], action: () => { navigate('academics'); openScheduleImport(); } }
 ];
 
 document.addEventListener('keydown', e => {

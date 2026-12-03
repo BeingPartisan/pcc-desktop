@@ -230,7 +230,7 @@ async function scanMail(manual){
       for(const m of inbox.messages){ const a = (result.audiences || {})[m.key]; if(a) m.audience = a; }
       const important = fresh.filter(m => mailCategory(m).category === 'important');
       // Don't announce the first scan: it brings in two weeks of mail at once.
-      if(inbox.hadScan && important.length && window.pcc.showNotification){
+      if(inbox.hadScan && important.length && window.pcc.showNotification && shown('inbox', 'mail')){
         window.pcc.showNotification(important.length === 1 ? 'New important mail' : `${important.length} new important emails`,
           important.length === 1 ? important[0].subject : important.slice(0, 3).map(m => m.subject).join(' · '));
       }

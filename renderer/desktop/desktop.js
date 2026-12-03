@@ -332,6 +332,7 @@ function renderAll(){
   $('desk').hidden = false;
   voiceLabels();
   renderClock(); renderToday(); renderTasks(); renderDeadlines(); renderWeek(); renderInbox(); renderCountdowns(); renderQuote(); renderWeather(); renderGlance();
+  $('p-system').hidden = state.systemStats === false;   // This PC tab hidden in Settings
   if(!stats) $('gauges').innerHTML = gauge('CPU', 0, '–') + gauge('Memory', 0, '–') + gauge('Battery', 0, '–');
   settle();
 }

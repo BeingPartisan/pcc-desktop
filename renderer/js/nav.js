@@ -51,6 +51,11 @@ let currentPage = 'today';       // the view showing (old page name; chats.js an
 const pagesVisited = { today: true };
 
 const hiddenTabs = () => (typeof prefs === 'function' && prefs().hiddenTabs) || [];
+// Is this page (and tab) switched on? Hidden ones vanish everywhere: Today, the island, Desktop mode, Ctrl+K.
+function shown(page, tab){
+  const p = (typeof prefs === 'function' && prefs().pages || []).find(x => x.id === page);
+  return (!p || p.visible !== false) && (!tab || !hiddenTabs().includes(page + '/' + tab));
+}
 function visibleTabs(page){
   const tabs = PAGE_TABS[page] || [];
   const shown = tabs.filter(t => !hiddenTabs().includes(page + '/' + t.id));

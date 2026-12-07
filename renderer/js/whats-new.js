@@ -10,10 +10,13 @@
 
 const RELEASE_NOTES = [
   {
-    version: '2.9.1',
+    version: '2.10.0',
     items: [
+      { icon: 'star', title: 'Sync stays on after a restart', text: 'Fixed: your PC kept forgetting it was linked every time it started, so you had to join again. Not any more.' },
+      { icon: 'stack', title: 'Six pages instead of ten', text: 'Today, Inbox, Planner, Uni, Life and Launch, with tabs on top. Hide the pages and tabs you never use, and they vanish everywhere: Today, the island, Desktop mode, Ctrl+K.', go: { label: 'Pick your pages', run: () => openSettingsAt('layout') } },
+      { icon: 'star', title: 'Link your phone with a QR code', text: 'Sync devices > Link a phone shows a code; scan it with PCC for Android and you\'re in. No more typing the sync code like a caveman.', go: { label: 'Show the code', run: () => openSettingsAt('sync') } },
       { icon: 'stack', title: 'Your messages, everywhere', text: 'What you send from your PC shows as You on your phone, chat history follows you between devices, and reading a chat on one clears it on the other. Chatting on your PC? Your phone stays quiet now, no more double buzzing.' },
-      { icon: 'star', title: 'Sync stays on after a restart', text: 'Fixed: your PC could quietly stop syncing after a restart. Get PCC for Android 0.2.0 too, for the same chat fixes and its own notification settings.' },
+      { icon: 'star', title: 'PCC for Android 0.3.0', text: 'The phone caught up: colour themes, PCC\'s cheeky voice (or Keep it simple), Sounds and actions (charger and battery even with PCC closed), its own notification settings and a back button that behaves. Get it from the same release page.' },
     ],
   },
   {

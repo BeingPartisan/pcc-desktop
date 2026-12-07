@@ -2,26 +2,22 @@
 
 A desktop dashboard for running student life from one window. It covers your classes, mail, deadlines, grades, money, habits, focus time, apps and games. It also puts a small **floating island** at the top of your screen with your timer, next class, music and messages. It's built with Electron and is developed and tested on Windows. Your data stays on your own computer; the only things that leave it are the ones you switch on (see [What uses the internet](#what-uses-the-internet)).
 
-**Current version:** 2.9.1 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.2.0 is on the same release page (see [PCC for Android](#pcc-for-android)).
+**Current version:** 2.10.0 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.3.0 is on the same release page (see [PCC for Android](#pcc-for-android)).
 
 ---
 
 ## Features
 
-The app is organised into pages on an icon rail. You can jump to any of them with **Ctrl+1 … Ctrl+9**.
+The app is organised into six pages on an icon rail, each with tabs along the top. Jump to a page with **Ctrl+1 … Ctrl+6**, or to a tab with **Ctrl+K**. Pages and tabs you don't use can be hidden (Settings > Pages and cards).
 
-| Page | What it does |
-| --- | --- |
-| **Today** | Live view of today's classes, tasks, deadlines, focus timer, budget, habits, attendance and important mail. The cards can be reordered or hidden. |
-| **Messages** | Chats with friends who use PCC: the whole conversation, unread counts, one-tap phrases, and starting or joining a chat with a code. New messages also show on the floating island. |
-| **Inbox** | IMAP mail sorted by *who sent it*. Label a sender once (Important, Opportunity, For information, Ignore) and their mail is sorted that way from then on. Mail that mentions one of your courses is promoted to Important. Dates found in an email can be added to Deadlines in one click. The inbox checks for new mail every 15 minutes. |
-| **Focus** | Pomodoro timer with adjustable focus and break lengths, plus a native notification when a session ends. |
-| **Study** | Weekly timetable, tasks and agenda, notes and links, and flashcards with decks. |
-| **Academics** | Attendance per course against a target you set, CGPA and SGPA per term, grades coloured on the 7-point scale (O to C, F, AB), and an **evaluation tracker**. The tracker shows the marks scored and lost in each course, and the marks you still need from what remains for each grade. |
-| **Money** | Expenses and budget, with spending by category and month by month. |
-| **Life** | Habit tracker with current and best streaks, and countdowns to dates you care about. |
-| **Launch** | Quick launcher for websites and local apps, optional **workspaces** (sets of sites and apps that open together in one click), plus a Steam-style **Games Library** with icons, folder sizes and tracked playtime. |
-| **System** | Live CPU, RAM, disk, battery and OS info, plus a console that shows the app's own log. |
+| Page | Tabs | What it does |
+| --- | --- | --- |
+| **Today** | | Live view of today's classes, tasks, deadlines, focus timer, budget, habits, attendance and important mail. The cards can be reordered or hidden. |
+| **Inbox** | Mail, Chats | **Mail:** IMAP mail sorted by *who sent it*. Label a sender once (Important, Opportunity, For information, Ignore) and their mail is sorted that way from then on. Mail that mentions one of your courses is promoted to Important. Dates found in an email can be added to Deadlines in one click. Checks for new mail every 15 minutes. **Chats:** chats with friends who use PCC: the whole conversation, unread counts, one-tap phrases, and starting or joining a chat with a code. New messages also show on the floating island. |
+| **Planner** | Tasks, Notes, Flashcards | Tasks and agenda with a Pomodoro focus timer (adjustable lengths, a notification when a session ends), notes and links, and flashcards with decks. |
+| **Uni** | Timetable, Attendance, Results, Evaluation | Weekly timetable; attendance per course against a target you set; CGPA and SGPA per term with grades coloured on the 7-point scale (O to C, F, AB); and an **evaluation tracker** showing marks scored and lost per course, and what you still need for each grade. |
+| **Life** | Money, Habits, Countdowns, Weather | Expenses and budget by category and month; a habit tracker with current and best streaks; countdowns to dates you care about; the weather. |
+| **Launch** | Apps, Games, This PC | Quick launcher for websites and local apps, optional **workspaces** (sets of sites and apps that open together in one click), a Steam-style **Games Library** with icons, folder sizes and tracked playtime, and live CPU, RAM, disk, battery and OS info with the app's own log. |
 
 **Across the app:**
 
@@ -278,12 +274,15 @@ pcc-desktop/
 
 ## Changelog
 
-### 2.9.1
+### 2.10.0
+- **Fixed: sync stays on after a restart.** The PC could forget it was linked every time it started, until you joined again (it read the saved sync code before Windows was ready to unlock it).
+- **Six pages instead of ten**: Today; Inbox (Mail, Chats); Planner (Tasks, Notes, Flashcards); Uni (Timetable, Attendance, Results, Evaluation); Life (Money, Habits, Countdowns, Weather); Launch (Apps, Games, This PC). Tabs along the top, Ctrl+1 to Ctrl+6, and Ctrl+K jumps straight to a tab.
+- **Hide what you don't use**: Settings > Pages and cards hides pages (Today, Inbox and Uni always stay) and single tabs, and they disappear everywhere: Today, the island, Desktop mode, Ctrl+K and pop-ups. "Remember the last tab" opens each page where you left it.
+- **Link a phone with a QR code**: Settings > Sync devices > Link a phone shows a QR code (blurred until you press Show). Scan it from PCC for Android and confirm. Typing the code still works.
 - **Your messages are yours everywhere**: something you send from your PC shows as You on your phone (and the other way round), with no badge or notification. Your linked devices work out a shared, private "it's me" id from the sync code.
 - **Chat history syncs** between your own devices (the last 300 messages), so a newly linked device has your conversations. Each message keeps the relay's own id, so nothing appears twice.
 - **Read on one, read on all**: reading a chat on one device clears it on the others. Chatting on your PC no longer buzzes your phone, and a phone notification goes away once you've read the chat on the PC.
-- **Fixed**: after a restart, the PC could stop syncing until you joined again (it read the saved sync code before Windows was ready to unlock it).
-- **PCC for Android 0.2.0**: all of the above, plus More > Notifications: chats, nudges and each chat on or off, and quiet hours. Fixed a crash in Today's mail card. Android's back button works now: it closes a chat, goes to Today from any page, and on Today puts PCC away.
+- **PCC for Android 0.3.0**: scan the QR code to link; colour themes; PCC's voice (or Keep it simple); Sounds and actions, with charger and battery sounds even while PCC is closed; More > Notifications (chats, nudges, each chat on or off, quiet hours); the chat fixes above; a fixed crash in Today's mail card; and Android's back button works now: it closes a chat, goes to Today from any page, and on Today puts PCC away. Plus a few small surprises.
 
 ### 2.9.0
 - **PCC got a personality**: greetings, empty screens, pop-ups, settings and the island now talk like a friend: cheeky, a bit sarcastic, quick to roast you when you slack and to hype you up when you deliver. Information always comes first. Prefer it plain? Settings > Appearance > Keep it simple.

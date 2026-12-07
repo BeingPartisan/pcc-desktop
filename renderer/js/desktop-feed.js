@@ -56,6 +56,7 @@ function desktopSnapshot(){
     systemStats: on.pc,
     accent: currentAccent(), accentInk: inkForAccent(currentAccent()), clock24: use24Hour(), name: state.settings.name || '',
     keepSimple: !!prefs().keepSimple,
+    light: document.documentElement.dataset.theme === 'light',   // Desktop mode follows light mode (the island stays dark)
     timer: on.tasks ? { running: pomo.running, mode: pomo.mode, endsAt: pomo.endsAt } : { running: false },
     classes: on.classes ? islandClasses() : [],
     tasks: on.tasks ? open.slice(0, 6).map(t => ({ text: t.text, priority: t.priority })) : [], taskCount: on.tasks ? open.length : 0,

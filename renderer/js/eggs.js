@@ -5,7 +5,8 @@
 // the main process finds the private announcement key there).
 
 const EGGS = [
-  { id: 'credits', name: 'The credits', how: 'Settings › About: click the Partisan logo 7 times quickly.', does: 'A credits screen rolls up, with confetti. Click to close.' },
+  { id: 'credits', name: 'The credits', how: 'Settings › About: click the Partisan logo 7 times quickly.', does: 'A credits screen rolls up to the Avengers theme (from 1:05), with confetti. Click to close.' },
+  { id: 'thala', name: 'No. 7', how: 'Settings › About: click the yellow 7 seven times quickly.', does: 'A cyclist in a No. 7 jersey (Dhoni, from assets/dhoni-ride.png) rides around the screen to Bole Jo Koyal. Click to close.' },
   { id: 'konami', name: 'Konami code', how: 'Anywhere in PCC (not while typing in a box), press ↑ ↑ ↓ ↓ ← → ← → B A.', does: 'The island dances and PCC\'s colour cycles through a rainbow for a minute.' },
   { id: 'partisan', name: 'Partisan mode', how: 'Ctrl+K, type “partisan”, press Enter. The same again turns it off.', does: 'PCC and the island turn Partisan red until you turn it off.' },
   { id: 'wish', name: '11:11', how: 'Have PCC running at 11:11, morning or night.', does: 'The island says “Make a wish” for that minute.' },
@@ -74,15 +75,39 @@ document.addEventListener('keydown', (e) => {
 
 /* ----- The credits ----- */
 
-let logoClicks = [];
+let logoClicks = [], sevenClicks = [];
 document.addEventListener('click', (e) => {
+  if(e.target.closest('.jersey-7')){
+    const now = Date.now();
+    sevenClicks = sevenClicks.filter(t => now - t < 4000).concat(now);
+    if(sevenClicks.length >= 7){
+      sevenClicks = [];
+      eggFound('thala');
+      rideThala({ photo: '../assets/dhoni-ride.png', song: '../assets/bole_jo_koyal.mp3', volume: eggVolume() });
+    }
+    return;
+  }
   if(!e.target.closest('.about-maker img')) return;
   const now = Date.now();
   logoClicks = logoClicks.filter(t => now - t < 2500).concat(now);
   if(logoClicks.length >= 7){ logoClicks = []; showCredits(); }
 });
 
+// Eggs play at the Sounds and actions volume (loud enough to be heard if that's very low).
+function eggVolume(){ return typeof soundVolume === 'function' ? Math.max(0.35, soundVolume()) : 0.8; }
+
+// A song for an egg, from a point in it, faded out when the egg ends.
+function eggSong(src, from = 0){
+  const a = new Audio(src);
+  a.volume = eggVolume();
+  a.addEventListener('loadedmetadata', () => { try { a.currentTime = from; } catch(e){} a.play().catch(() => {}); }, { once: true });
+  a.load();
+  return { stop(){ const v0 = a.volume, t0 = Date.now();
+    const fade = setInterval(() => { const p = (Date.now() - t0) / 900; if(p >= 1){ clearInterval(fade); a.pause(); } else a.volume = v0 * (1 - p); }, 40); } };
+}
+
 async function showCredits(){
+  if(document.getElementById('credits-overlay')) return;
   eggFound('credits');
   const version = window.pcc && window.pcc.getAppVersion ? await window.pcc.getAppVersion() : '';
   const el = document.createElement('div');
@@ -96,10 +121,13 @@ async function showCredits(){
       <div class="role">Ideas and bug reports</div><div class="name">Every friend who said “it would be cool if…”</div>
       <div class="role">From</div><div class="name">Partisan's workshop, with Champ</div>
     </div><div class="hint">Click anywhere to close</div>`;
-  el.addEventListener('click', () => el.remove());
+  const music = eggSong('../assets/Avengers_Theme.mp3', 65);   // the big part of the theme
+  let done = false;
+  const close = () => { if(done) return; done = true; music.stop(); el.remove(); };
+  el.addEventListener('click', close);
   document.body.appendChild(el);
   setTimeout(() => PCCConfetti.burst({ count: 200 }), 300);
-  setTimeout(() => el.remove(), 17000);
+  setTimeout(close, 17000);
 }
 
 /* ----- Streaks, countdowns, a hundred tasks ----- */

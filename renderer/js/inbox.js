@@ -303,6 +303,26 @@ let inboxToMeOnly = false;
 const isToMe = (m) => m.audience === 'direct' || m.audience === 'cc';
 function toggleInboxToMe(on){ inboxToMeOnly = on; renderInbox(); }
 
+// "Unread only": mail not yet opened in Gmail (or here).
+let inboxUnreadOnly = false;
+function toggleInboxUnread(on){ inboxUnreadOnly = on; renderInbox(); }
+
+// What the current tab shows, with its filters (the Done button and "Mark all as done" work on this).
+function inboxTabList(){
+  return inbox.messages.filter(m => mailCategory(m).category === inboxTab && (inboxShowDone || !m.done)
+    && (!inboxToMeOnly || isToMe(m)) && (!inboxUnreadOnly || !m.seen));
+}
+
+// Everything in this tab (as filtered) ticked off at once. Each one can be undone with "Show done" > "Not done".
+function markInboxTabDone(){
+  const open = inboxTabList().filter(m => !m.done);
+  if(!open.length) return;
+  open.forEach(m => { m.done = true; });
+  saveInbox();
+  renderInbox();
+  showToast(say(`Marked ${open.length} as done.`, `Marked ${open.length} as done. Inbox speedrun.`, `${open.length} done in one click. Efficient king.`));
+}
+
 function audiencePill(m){
   if(m.audience === 'direct') return '<span class="pill to-you" title="Sent to you, not to a list or a big group">To you</span>';
   if(m.audience === 'cc') return '<span class="pill to-you cc" title="You were copied in">Cc you</span>';
@@ -394,6 +414,9 @@ function renderInbox(){
   document.getElementById('inbox-show-done').checked = inboxShowDone;
   document.getElementById('inbox-to-me').checked = inboxToMeOnly;
   document.getElementById('inbox-to-me-toggle').style.display = inboxTab === 'senders' ? 'none' : '';
+  document.getElementById('inbox-unread').checked = inboxUnreadOnly;
+  document.getElementById('inbox-unread-toggle').style.display = inboxTab === 'senders' ? 'none' : '';
+  document.getElementById('inbox-all-done-btn').style.display = inboxTab === 'senders' || !inboxTabList().some(m => !m.done) ? 'none' : '';
 
   let notice = '';
   if(inboxError === 'not-configured'){
@@ -405,7 +428,7 @@ function renderInbox(){
   if(inboxTab === 'senders'){
     body.innerHTML = notice + renderInboxSenders();
   } else {
-    const list = inbox.messages.filter(m => mailCategory(m).category === inboxTab && (inboxShowDone || !m.done) && (!inboxToMeOnly || isToMe(m)));
+    const list = inboxTabList();
     const hint = inboxTab === 'new' && list.length
       ? `<div class="mail-hint">${say('Label a sender once and all their mail, past and future, is sorted for you.', 'Label a sender once and all their mail, past and future, is sorted for you. Work smart, not hard.')}</div>` : '';
     let empty = {
@@ -415,6 +438,7 @@ function renderInbox(){
       new: say('Every sender is sorted.', 'Every sender is sorted. Damn bro, inbox zero energy.', 'Every sender is sorted. Organised king behaviour.'),
       ignore: say('Nothing ignored.', 'Nothing ignored. You’re too nice, yaar.', 'Nothing ignored yet. The spam hasn’t earned it.'),
     }[inboxTab];
+    if(inboxUnreadOnly && !list.length) empty = say('Nothing unread here.', 'Nothing unread here. You actually read your mail? Respect.');
     if(inboxToMeOnly && !list.length) empty = say('Nothing here was sent to you personally.', 'Nothing here was sent to you personally. All group mail, no love letters.');
     const waiting = !list.length && !inboxError && !inboxChecked && !inbox.messages.length;
     body.innerHTML = notice + hint + (list.length ? list.map(m => mailRowHtml(m, false)).join('') : waiting ? skeletonRows(4, true) : (inboxError ? '' : `<div class="empty">${empty}</div>`));

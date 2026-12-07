@@ -17,6 +17,15 @@ function mailClear(key){
   if(!list.includes(key)){ list.push(key); Store.set('mailCleared', list.slice(-500)); }
   render();
 }
+// Everything showing in this view, cleared at once (PCC only; Gmail stays as it is).
+function mailClearAll(){
+  const keys = mailList(mail.view).filter(m => !isCleared(m)).map(m => m.key);
+  if(!keys.length) return;
+  const list = Store.get('mailCleared', []).filter(k => !keys.includes(k));
+  Store.set('mailCleared', list.concat(keys).slice(-500));
+  toast(sayAny(`Marked ${keys.length} as done`, `Marked ${keys.length} as done. Inbox speedrun.`, `${keys.length} done in one tap. Efficient king.`));
+  render();
+}
 const mailPlugin = () => ((window.Capacitor && window.Capacitor.Plugins) || {}).Mail;
 const mailCache = () => Store.get('mailCache', { fetchedAt: 0, messages: [] });
 
@@ -149,7 +158,7 @@ function renderMail(){
   const counts = { you: mailList('you').length, courses: mailList('courses').length, all: mailList('all').length };
   el.innerHTML = `
     <div class="seg mail-seg">${[['you', 'To you'], ['courses', 'Courses'], ['all', 'All']].map(([v, l]) => `<button class="${mail.view === v ? 'on' : ''}" onclick="mail.view='${v}'; render()">${l} <small>${counts[v]}</small></button>`).join('')}</div>
-    <div class="campus-status ${mail.error ? 'bad' : ''}"><span>${mail.busy ? 'Checking your mail…' : mail.error ? esc(mail.error) : `Updated ${ago(mailCache().fetchedAt)}`}</span><button class="link" onclick="mailRefresh(true)">Refresh</button></div>
+    <div class="campus-status ${mail.error ? 'bad' : ''}"><span>${mail.busy ? 'Checking your mail…' : mail.error ? esc(mail.error) : `Updated ${ago(mailCache().fetchedAt)}`}</span><span>${list.some(m => !isCleared(m)) ? '<button class="link" onclick="mailClearAll()">Mark all as done</button> · ' : ''}<button class="link" onclick="mailRefresh(true)">Refresh</button></span></div>
     <div class="card">${list.length ? list.map(mailRow).join('') : `<div class="empty">${!mail.showRead && mailList(mail.view, true).length ? say('All read. Nice.', 'All read. Inbox zero energy.', 'All read. Damn bro.') : mail.view === 'you' ? 'Nothing addressed to you personally in the last two weeks.' : mail.view === 'courses' ? 'No mail mentioning your courses.' : 'No mail in the last two weeks.'}</div>`}</div>
     <div class="switch-row" style="margin:10px 4px;"><span class="note">Show mail you've already read</span>
       <button class="toggle ${mail.showRead ? 'on' : ''}" aria-label="Show read mail" onclick="mail.showRead=!mail.showRead; render()"><i></i></button></div>

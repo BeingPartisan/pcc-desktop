@@ -329,6 +329,7 @@ function renderAll(){
   const accent = state.accent || '#C9F26C';
   document.documentElement.style.setProperty('--accent', accent);
   if(state.accentInk) document.documentElement.style.setProperty('--accent-ink', state.accentInk);
+  document.body.classList.toggle('light', !!state.light);
   $('desk').hidden = false;
   voiceLabels();
   renderClock(); renderToday(); renderTasks(); renderDeadlines(); renderWeek(); renderInbox(); renderCountdowns(); renderQuote(); renderWeather(); renderGlance();

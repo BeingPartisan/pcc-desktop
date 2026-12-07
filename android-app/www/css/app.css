@@ -235,3 +235,41 @@ input[type=range]{padding:0; border:none; background:none; accent-color:var(--ac
 
 .toast{position:fixed; left:50%; bottom:calc(var(--safe-bottom) + 86px); transform:translate(-50%, 10px); background:var(--card-2); border:1px solid var(--line); padding:10px 16px; border-radius:14px; font-size:13.5px; opacity:0; transition:all .25s; pointer-events:none; max-width:86vw; text-align:center; z-index:20;}
 .toast.show{opacity:1; transform:translate(-50%, 0);}
+
+/* ---------- No. 7 (thala.js) ---------- */
+#thala{position:fixed; inset:0; z-index:9500; overflow:hidden; cursor:pointer; animation:credits-in .5s ease; transition:opacity .5s ease;
+  background:radial-gradient(circle at 50% 45%, rgba(48,40,8,.94), rgba(6,8,20,.96) 72%);}
+#thala.leaving{opacity:0;}
+#thala .thala-seven{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:78vh; font-weight:800; line-height:1; color:rgba(249,205,5,.07); font-family:var(--sans, system-ui); animation:thala-breathe 4s ease-in-out infinite; pointer-events:none;}
+@keyframes thala-breathe{50%{transform:translate(-50%,-50%) scale(1.06); color:rgba(249,205,5,.11);}}
+#thala .thala-words{position:absolute; top:11%; left:0; right:0; text-align:center; padding:0 16px; font-size:clamp(28px, 6vw, 64px); font-weight:800; letter-spacing:-.01em; color:#F9CD05; text-shadow:0 3px 0 #0A3A8C, 0 10px 40px rgba(0,0,0,.6); pointer-events:none;}
+#thala .thala-words.pop{animation:thala-pop .6s cubic-bezier(.2,1.6,.4,1);}
+@keyframes thala-pop{from{transform:scale(.5); opacity:0;} to{transform:scale(1); opacity:1;}}
+#thala .thala-rider{position:absolute; left:0; top:0; width:200px; height:150px; transform-origin:0 0; will-change:transform; pointer-events:none;}
+#thala .thala-flip{position:relative; width:200px; height:150px; transform-origin:50% 75%;}
+#thala .thala-bike{width:200px; height:150px; overflow:visible; fill:none; stroke-linecap:round; stroke-linejoin:round;}
+#thala .thala-wheel circle{stroke:#E9E9EF; stroke-width:5;}
+#thala .thala-wheel path{stroke:rgba(233,233,239,.55); stroke-width:1.6;}
+#thala .thala-frame{stroke:#1E5BD8; stroke-width:6;}
+#thala .thala-crank path{stroke:#E9E9EF; stroke-width:4;}
+#thala .thala-leg{stroke:#0A3A8C; stroke-width:10;}
+#thala .thala-leg.far{stroke:#072a66;}
+#thala .thala-arm{stroke:#F9CD05; stroke-width:8;}
+#thala .thala-body{fill:#F9CD05; stroke:#F9CD05; stroke-width:6;}
+#thala .thala-num{fill:#0A3A8C; stroke:none; font:800 19px system-ui, sans-serif;}
+#thala .thala-head{position:absolute; left:80px; top:-26px; width:52px; height:52px; border-radius:50%; overflow:hidden; border:3px solid #F9CD05; background:#F1C27D; box-shadow:0 4px 14px rgba(0,0,0,.4);}
+#thala .thala-head img{width:100%; height:100%; object-fit:cover; display:block;}
+#thala .thala-head span{display:none;}
+#thala .thala-head.no-face{background:#0A3A8C;}
+#thala .thala-head.no-face img{display:none;}
+#thala .thala-head.no-face span{display:grid; place-items:center; width:100%; height:100%; color:#F9CD05; font:800 26px system-ui, sans-serif;}
+#thala .thala-trail{position:absolute; width:10px; height:10px; margin:-5px 0 0 -5px; border-radius:50%; background:rgba(235,215,165,.55); pointer-events:none; animation:thala-dust 1s ease-out forwards;}
+#thala .thala-trail.seven{width:auto; height:auto; background:none; color:#F9CD05; font:800 24px system-ui, sans-serif; text-shadow:0 2px 0 #0A3A8C;}
+@keyframes thala-dust{from{transform:translate(0,0) scale(.6); opacity:.85;} to{transform:translate(var(--dx), -22px) scale(2.2); opacity:0;}}
+#thala .hint{position:absolute; bottom:22px; left:0; right:0; text-align:center; font-size:12px; color:rgba(255,255,255,.5);}
+/* the No. 7 button in About */
+.jersey-7{width:34px; height:34px; border-radius:50%; display:inline-grid; place-items:center; font-weight:800; font-size:15px; background:#F9CD05; color:#0A3A8C; border:none; cursor:pointer; flex-shrink:0; padding:0;}
+.about .jersey-7{margin-left:auto;}
+#thala .thala-photo{display:none; position:absolute; left:0; top:0; width:200px; height:180px; object-fit:contain; transform-origin:50% 100%; filter:drop-shadow(0 12px 18px rgba(0,0,0,.55));}
+#thala .thala-rider.photo .thala-photo{display:block;}
+#thala .thala-rider.photo .thala-flip{display:none;}

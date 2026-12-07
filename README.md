@@ -2,7 +2,7 @@
 
 A desktop dashboard for running student life from one window. It covers your classes, mail, deadlines, grades, money, habits, focus time, apps and games. It also puts a small **floating island** at the top of your screen with your timer, next class, music and messages. It's built with Electron and is developed and tested on Windows. Your data stays on your own computer; the only things that leave it are the ones you switch on (see [What uses the internet](#what-uses-the-internet)).
 
-**Current version:** 2.10.0 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.3.0 is on the same release page (see [PCC for Android](#pcc-for-android)).
+**Current version:** 2.10.1 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.3.1 is on the same release page (see [PCC for Android](#pcc-for-android)).
 
 ---
 
@@ -273,6 +273,12 @@ pcc-desktop/
 ---
 
 ## Changelog
+
+### 2.10.1
+- **Mark all as done** in the mail inbox: one click clears everything the current tab shows (with its filters). Each one can still be brought back with Show done.
+- **Unread only**: a new inbox filter that shows just the mail you haven't opened yet.
+- **Desktop mode follows light mode**: with PCC in light mode, Desktop mode's cards turn frosted white with dark text. The island stays dark.
+- **PCC for Android 0.3.1**: Mark all as done on the mail page too. Plus a small surprise.
 
 ### 2.10.0
 - **Fixed: sync stays on after a restart.** The PC could forget it was linked every time it started, until you joined again (it read the saved sync code before Windows was ready to unlock it).

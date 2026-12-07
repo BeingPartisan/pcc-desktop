@@ -10,6 +10,15 @@
 
 const RELEASE_NOTES = [
   {
+    version: '2.10.1',
+    items: [
+      { icon: 'star', title: 'Mark all as done', text: 'The mail inbox got a button that clears the whole tab in one click. Ticked too many? Show done brings any of them back.', go: { label: 'Open the inbox', run: () => navigate('inbox') } },
+      { icon: 'star', title: 'Unread only', text: 'A new inbox filter for the mail you haven’t opened yet. The rest can wait.', go: { label: 'Try it', run: () => navigate('inbox') } },
+      { icon: 'stack', title: 'Desktop mode goes light', text: 'With PCC in light mode, Desktop mode turns light too: frosted white cards, dark text. The island stays dark, like a proper notch.' },
+      { icon: 'star', title: 'PCC for Android 0.3.1', text: 'Mark all as done on the phone’s mail page too. Get it from the same release page.' },
+    ],
+  },
+  {
     version: '2.10.0',
     items: [
       { icon: 'star', title: 'Sync stays on after a restart', text: 'Fixed: your PC kept forgetting it was linked every time it started, so you had to join again. Not any more.' },

@@ -5,7 +5,8 @@
 // shown once it has synced with his PC, which says so in its sync messages).
 
 const EGGS = [
-  { id: 'credits', name: 'The credits', how: 'More › About: tap the Partisan logo 7 times quickly.', does: 'A credits screen rolls up, with confetti. Tap to close.' },
+  { id: 'credits', name: 'The credits', how: 'More › About: tap the Partisan logo 7 times quickly.', does: 'A credits screen rolls up to the Avengers theme (from 1:05), with confetti. Tap to close.' },
+  { id: 'thala', name: 'No. 7', how: 'More › About: tap the yellow 7 seven times quickly.', does: 'A cyclist in a No. 7 jersey (Dhoni) rides around the screen to Bole Jo Koyal. Tap to close.' },
   { id: 'champ', name: 'You’re the Champ now', how: 'More › About: tap the version number 7 times.', does: 'Confetti, a buzz, and “You’re the Champ now”. Your name gets a crown for the day.' },
   { id: 'konami', name: 'Konami code (swipes)', how: 'Anywhere: swipe up, up, down, down, left, right, left, right, then tap twice.', does: 'PCC’s colour cycles through a rainbow for a minute, with confetti.' },
   { id: 'partisan', name: 'Partisan mode', how: 'Tasks: add a task called “partisan”. The same again turns it off.', does: 'PCC turns Partisan red until you turn it off (no task is added).' },
@@ -17,6 +18,7 @@ const EGGS = [
 function eggFound(id){
   const found = Store.get('__eggs', {});
   if(!found[id]){ found[id] = Date.now(); Store.set('__eggs', found); }
+  try { renderEggsMore(); } catch(e){}   // the Developer list shows it as found straight away
 }
 function eggBuzz(){ try { window.Capacitor.Plugins.Haptics.impact({ style: 'HEAVY' }); } catch(e){} }
 
@@ -67,10 +69,17 @@ document.addEventListener('touchend', (e) => {
 }, { passive: true });
 
 /* ----- More › About: the logo (credits) and the version (Champ) ----- */
-let logoTaps = [], versionTaps = [];
+let logoTaps = [], versionTaps = [], sevenTaps = [];
 document.addEventListener('click', (e) => {
   const now = Date.now();
-  if(e.target.closest('.about img')){
+  if(e.target.closest('.jersey-7')){
+    sevenTaps = sevenTaps.filter(t => now - t < 4000).concat(now);
+    if(sevenTaps.length >= 7){
+      sevenTaps = [];
+      eggFound('thala'); eggBuzz();
+      rideThala({ photo: 'img/dhoni-ride.png', song: 'sounds/bole_jo_koyal.mp3', volume: eggVolume(), hint: 'Tap anywhere to close' });
+    }
+  } else if(e.target.closest('.about img')){
     logoTaps = logoTaps.filter(t => now - t < 2500).concat(now);
     if(logoTaps.length >= 7){ logoTaps = []; showCredits(); }
   } else if(e.target.closest('#app-version')){
@@ -86,7 +95,21 @@ document.addEventListener('click', (e) => {
 });
 const champToday = () => Store.get('__champDay', '') === todayStr();
 
+// Eggs play at the Sounds and actions volume (loud enough to be heard if that's very low).
+function eggVolume(){ const s = Store.get('__sounds', null) || {}; return Math.max(0.35, Math.min(1, (s.volume ?? 70) / 100)); }
+
+// A song for an egg, from a point in it, faded out when the egg ends.
+function eggSong(src, from = 0){
+  const a = new Audio(src);
+  a.volume = eggVolume();
+  a.addEventListener('loadedmetadata', () => { try { a.currentTime = from; } catch(e){} a.play().catch(() => {}); }, { once: true });
+  a.load();
+  return { stop(){ const v0 = a.volume, t0 = Date.now();
+    const fade = setInterval(() => { const p = (Date.now() - t0) / 900; if(p >= 1){ clearInterval(fade); a.pause(); } else a.volume = v0 * (1 - p); }, 40); } };
+}
+
 function showCredits(){
+  if(document.getElementById('credits-overlay')) return;
   eggFound('credits');
   const el = document.createElement('div');
   el.id = 'credits-overlay';
@@ -99,10 +122,13 @@ function showCredits(){
       <div class="role">Ideas and bug reports</div><div class="name">Every friend who said “it would be cool if…”</div>
       <div class="role">From</div><div class="name">Partisan's workshop, with Champ</div>
     </div><div class="hint">Tap anywhere to close</div>`;
-  el.addEventListener('click', () => el.remove());
+  const music = eggSong('sounds/avengers.mp3', 65);   // the big part of the theme
+  let done = false;
+  const close = () => { if(done) return; done = true; music.stop(); el.remove(); };
+  el.addEventListener('click', close);
   document.body.appendChild(el);
   setTimeout(() => PCCConfetti.burst({ count: 200 }), 300);
-  setTimeout(() => el.remove(), 17000);
+  setTimeout(close, 17000);
 }
 
 /* ----- 11:11, countdowns, a hundred tasks ----- */

@@ -9,3 +9,10 @@ fountain-of-colors/
 # Claude's saved notes about this project and its maker: local only, never pushed
 claude_saved_memory/
 CLAUDE.local.md
+
+# Native Windows app (windows-app/): build output, local test data, packaged releases
+windows-app/**/bin/
+windows-app/**/obj/
+windows-app/.dev-data/
+windows-app/releases/
+windows-app/publish/

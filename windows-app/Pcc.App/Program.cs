@@ -1,0 +1,48 @@
+// PCC for Windows starts here.
+//   PCC.exe [--hidden] [--data <folder>] [--dev]
+//     --hidden   start in the tray (used when starting with Windows)
+//     --data     keep everything in this folder instead of %APPDATA%\PCC (for testing)
+//     --dev      developer extras: F12 opens the dashboard's DevTools, test commands in <data>\debug\cmd.txt
+using System;
+using System.Linq;
+using System.Windows;
+using Pcc.Core;
+using Pcc.App.Platform;
+using Velopack;
+
+namespace Pcc.App;
+
+public sealed record Options(bool Hidden, string? Data, bool Dev)
+{
+    public static Options Parse(string[] args)
+    {
+        string? data = null;
+        int i = Array.IndexOf(args, "--data");
+        if (i >= 0 && i + 1 < args.Length) data = args[i + 1];
+        return new Options(args.Contains("--hidden"), data, args.Contains("--dev"));
+    }
+}
+
+public static class Program
+{
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        // Install / update / uninstall steps run here and exit early when the installer asks.
+        VelopackApp.Build().Run();
+
+        var options = Options.Parse(args);
+        var paths = new AppPaths(options.Data);
+        using var single = new SingleInstance(paths.InstanceKey);
+        if (!single.IsFirst)
+        {
+            single.Tell(options.Hidden ? "start" : "show");
+            return;
+        }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var host = new Host(app, paths, options, single);
+        app.Startup += (_, _) => host.Start();
+        app.Run();
+    }
+}

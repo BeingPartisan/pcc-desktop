@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- PCC's brain without any windows: data, sync, mail, campus, the bridge's answers.
+       Plain .NET so it can be tested on its own (Pcc.Tests). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Pcc.Core</RootNamespace>
+  </PropertyGroup>
+
+</Project>

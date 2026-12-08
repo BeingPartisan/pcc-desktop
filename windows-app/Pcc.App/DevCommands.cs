@@ -1,0 +1,71 @@
+// Developer test hooks (only with --dev): lines written to <data>\debug\cmd.txt are carried out,
+// so PCC can be tested without moving the mouse. Results go to the log (logs\pcc.log).
+//   show | hide | unload | js <script> | shot <file.png> | island open|close|tab <name>|notch|pill|hud
+//   notify <text> | snooze <minutes> | built | quit
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows.Threading;
+using Pcc.Core;
+
+namespace Pcc.App;
+
+public static class DevCommands
+{
+    public static void Watch(AppPaths paths, Host host)
+    {
+        string dir = Path.Combine(paths.Data, "debug");
+        Directory.CreateDirectory(dir);
+        var w = new FileSystemWatcher(dir, "cmd.txt") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size, EnableRaisingEvents = true };
+        void Run() => host.App.Dispatcher.BeginInvoke(new Action(() => Execute(Path.Combine(dir, "cmd.txt"), host)), DispatcherPriority.Background);
+        w.Changed += (_, _) => Run();
+        w.Created += (_, _) => Run();
+        GC.KeepAlive(w);
+        _watcher = w;
+        host.Logger.Info("dev", "test commands on: " + Path.Combine(dir, "cmd.txt"));
+    }
+
+    static FileSystemWatcher? _watcher;
+
+    static async void Execute(string file, Host host)
+    {
+        string[] lines;
+        try { lines = File.ReadAllLines(file); File.Delete(file); } catch { return; }
+        var log = host.Logger;
+        foreach (var raw in lines.Select(l => l.Trim()).Where(l => l != ""))
+        {
+            log.Info("dev", "> " + raw);
+            int sp = raw.IndexOf(' ');
+            string cmd = sp > 0 ? raw[..sp] : raw, rest = sp > 0 ? raw[(sp + 1)..] : "";
+            try
+            {
+                switch (cmd)
+                {
+                    case "show": host.Dashboard?.ShowAndFocus(); break;
+                    case "hide": host.Dashboard?.Hide(); break;
+                    case "js": if (host.Dashboard != null) log.Info("dev", "= " + await host.Dashboard.Eval(rest)); break;
+                    case "shot": if (host.Dashboard != null) { await host.Dashboard.Screenshot(rest); log.Info("dev", "shot saved"); } break;
+                    case "notify": host.NotifyTest(rest); break;
+                    case "snooze": host.Snooze(double.TryParse(rest, out var m) ? m : 0); break;
+                    case "built": log.Info("dev", "not built yet: " + string.Join(", ", host.BridgeApi.NotBuilt)); break;
+                    case "island":
+                        var isl = host.IslandWin;
+                        if (isl == null) { log.Info("dev", "island is off"); break; }
+                        var parts = rest.Split(' ', 2);
+                        switch (parts[0])
+                        {
+                            case "open": isl.OpenIsland(pin: true); break;
+                            case "close": isl.CloseIsland(); break;
+                            case "tab": isl.SelectTab(parts.Length > 1 ? parts[1] : "music"); break;
+                            case "notch": isl.SetNotch(true); break;
+                            case "pill": isl.SetNotch(false); break;
+                            case "hud": isl.ShowVolumeHud(0.5f, false); break;
+                        }
+                        break;
+                    case "quit": host.Quit(); return;
+                }
+            }
+            catch (Exception ex) { log.Error("dev", raw + " failed: " + ex.Message); }
+        }
+    }
+}

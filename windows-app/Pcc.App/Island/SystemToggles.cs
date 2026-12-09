@@ -1,5 +1,5 @@
-// The Controls tab's switches, like NotchPixel's: Wi-Fi and Bluetooth radios, Night light,
-// and Windows' power mode (Best power efficiency / Balanced / Best performance).
+// The Controls tab's switches, like NotchPixel's: Wi-Fi and Bluetooth radios and Windows' power mode
+// (Night light is in NightLight.cs) (Best power efficiency / Balanced / Best performance).
 using System;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -34,44 +34,6 @@ static class SystemToggles
             var r = await Find(kind);
             if (r == null) return false;
             return await r.SetStateAsync(on ? RadioState.On : RadioState.Off) == RadioAccessStatus.Allowed;
-        }
-        catch { return false; }
-    }
-
-    // ===== Night light =====
-    // Windows keeps its state in a small binary blob in the registry; byte 18 says on (0x15) or off (0x13).
-
-    const string NightKey = @"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
-
-    public static bool? NightLightOn()
-    {
-        try
-        {
-            using var k = Registry.CurrentUser.OpenSubKey(NightKey);
-            return k?.GetValue("Data") is byte[] d && d.Length > 18 ? d[18] == 0x15 : null;
-        }
-        catch { return null; }
-    }
-
-    public static bool SetNightLight(bool on)
-    {
-        try
-        {
-            using var k = Registry.CurrentUser.OpenSubKey(NightKey, writable: true);
-            if (k?.GetValue("Data") is not byte[] d || d.Length < 25) return false;
-            bool now = d[18] == 0x15;
-            if (now == on) return true;
-            var list = d.ToList();
-            if (on) { list[18] = 0x15; list.InsertRange(23, new byte[] { 0x10, 0x00 }); }
-            else
-            {
-                list[18] = 0x13;
-                if (list[23] == 0x10 && list[24] == 0x00) list.RemoveRange(23, 2);
-            }
-            // Bump the timestamp so Windows notices the change.
-            for (int i = 10; i < 15; i++) if (list[i] != 0xFF) { list[i]++; break; }
-            k.SetValue("Data", list.ToArray(), RegistryValueKind.Binary);
-            return true;
         }
         catch { return false; }
     }

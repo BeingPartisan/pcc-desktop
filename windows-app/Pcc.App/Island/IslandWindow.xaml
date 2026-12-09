@@ -304,7 +304,7 @@
         <!-- Controls: level tiles, toggle tiles, and the island's shape -->
         <Grid x:Name="PageControls" Grid.Row="1" Margin="16,2,16,12" Visibility="Collapsed">
           <Grid.RowDefinitions>
-            <RowDefinition Height="120"/>
+            <RowDefinition Height="128"/>
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
           <Grid>

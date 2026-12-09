@@ -369,7 +369,7 @@ public partial class IslandWindow : Window
         double h = _lastTab switch
         {
             "music" => 166,
-            "controls" => 214,
+            "controls" => 222,
             "shelf" => 166,
             "clipboard" => 196,
             "today" => 292,
@@ -824,10 +824,14 @@ public partial class IslandWindow : Window
         TileMute.Clicked += () => { if (_volume == null) return; _volume.SetMuted(!_volume.Muted); SyncSlider(_volume.Volume, _volume.Muted); };
         TileWifi.Clicked += () => FlipRadio(Windows.Devices.Radios.RadioKind.WiFi, _wifi, "network-wifi");
         TileBt.Clicked += () => FlipRadio(Windows.Devices.Radios.RadioKind.Bluetooth, _bt, "bluetooth");
-        TileNight.Clicked += () =>
+        TileNight.Clicked += async () =>
         {
-            if (_night is bool n && SystemToggles.SetNightLight(!n)) { _night = !n; RefreshControls(); }
-            else SystemToggles.OpenSettings("nightlight");
+            if (_night is not bool n) { SystemToggles.OpenSettings("nightlight"); return; }
+            _night = !n; RefreshControls();                 // show it straight away
+            var now = await NightLight.SetAsync(!n);
+            if (now == null) { _night = n; SystemToggles.OpenSettings("nightlight"); }
+            else _night = now;
+            RefreshControls();
         };
         TileBattery.Clicked += () => SystemToggles.OpenSettings("batterysaver");
         TileShape.Clicked += () => SetNotch(!Shape.Notch);
@@ -867,7 +871,7 @@ public partial class IslandWindow : Window
     {
         _wifi = await SystemToggles.RadioOn(Windows.Devices.Radios.RadioKind.WiFi);
         _bt = await SystemToggles.RadioOn(Windows.Devices.Radios.RadioKind.Bluetooth);
-        _night = SystemToggles.NightLightOn();
+        _night = await NightLight.GetAsync();
         _power = SystemToggles.PowerMode();
         RefreshControls();
     }

@@ -358,6 +358,7 @@ public sealed class Host
         _relay?.Dispose();
         _look?.Dispose();
         _updates?.Dispose();
+        Island.NightLight.Stop();
         _wall?.Dispose();
         Pcc.App.Audio.AudioTap.Shared.Dispose();
         _app.Shutdown();

@@ -35,6 +35,9 @@ public static class Program
         // Install / update / uninstall steps run here and exit early when the installer asks.
         VelopackApp.Build().Run();
 
+        // PCC.exe --nightlight get|on|off: the island's Night light helper (see Island/NightLight.cs).
+        if (args.Length >= 2 && args[0] == "--nightlight") { Environment.Exit(Island.NightLight.Helper(args[1])); return; }
+
         var options = Options.Parse(args);
         var paths = new AppPaths(options.Data);
         using var single = new SingleInstance(paths.InstanceKey);

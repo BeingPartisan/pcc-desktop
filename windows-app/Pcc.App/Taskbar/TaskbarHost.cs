@@ -117,6 +117,7 @@ internal sealed class TaskbarHost
             ticks++;
             StepTuck();
             StepPreview();
+            StepQuick();
             if (ticks % 20 == 0) Refresh();
             if (ticks % 20 == 10) { KeepOnTop(); if (_hideWindows && DateTime.Now > _peekUntil && !Peeking() && ShellWindows.WindowsBarVisible) ShellWindows.HideWindowsBar(); }
         };
@@ -373,11 +374,34 @@ internal sealed class TaskbarHost
         switch (id)
         {
             case "start": ShellWindows.WinKey(); break;
-            case "quick": ShellWindows.WinKey('A'); break;
+            case "quick": _quickAt = DateTime.Now; _quickMoves = 0; _quickSlot = _win?.SlotOnScreen("quick"); ShellWindows.WinKey('A'); break;
             case "clock": case "bell": ShellWindows.WinKey('N'); break;
             case "desktop": ShellWindows.ToggleDesktop(); break;
             case "tray": _peekUntil = DateTime.Now.AddSeconds(6); ShellWindows.PeekWindowsBar(); break;
         }
+    }
+
+    // ===== Quick settings over PCC's bar =====
+    // Windows opens its quick settings panel at the far corner, where its own (hidden) taskbar keeps the icons.
+    // Like NotchPixel: for 3 s after a click, once the panel is in front, slide it sideways so it sits centred
+    // over the bar's Wi-Fi/sound/battery button, kept inside the screen; at most 4 times (Windows may move it back once).
+    DateTime _quickAt;
+    int _quickMoves;
+    Rect? _quickSlot;
+
+    void StepQuick()
+    {
+        if (_quickSlot is not Rect slot || _quickMoves >= 4 || (DateTime.Now - _quickAt).TotalSeconds > 3) return;
+        var h = ShellWindows.GetForegroundWindow();
+        if (Foreground.FrontClass() != "ControlCenterWindow" || !Native.GetWindowRect(h, out var r)) return;
+        var m = Monitors.Primary();
+        if (m == null) return;
+        int w = r.Right - r.Left;
+        int x = (int)Math.Clamp(slot.X + slot.Width / 2 - w / 2.0, m.Bounds.Left + 8, m.Bounds.Right - 8 - w);
+        if (Math.Abs(x - r.Left) <= 2) return;
+        _quickMoves++;
+        Monitors.SetWindowPos(h, IntPtr.Zero, x, r.Top, 0, 0, 0x1 | 0x4 | 0x10 /* no size, no z-order, no activate */);
+        _log.Info("taskbar", $"quick settings moved over the bar's button: {r.Left} -> {x}");
     }
 
     // ===== Previews =====
@@ -466,6 +490,7 @@ internal sealed class TaskbarHost
     // ===== Test commands =====
 
     public void FakeHover(int? app) => _win?.FakeHover(app);
+    public void FakeClick(string button) => OnButton(button);
 
     public string DebugState() => _win == null ? "off" :
         $"on style={_style} dock={_dock} autoHide={_autoHide} hideWindows={_hideWindows} tuck={_tuck:0.00} pins={_pins.Count} windowsBarVisible={ShellWindows.WindowsBarVisible} bar={_win.BarOnScreen()}";

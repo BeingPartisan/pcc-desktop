@@ -113,6 +113,9 @@ internal sealed class TaskbarWindow : Window
         return new Rect(r.Left + bar.X * k, r.Top + (bar.Y - Room) * k, bar.Width * k, (bar.Height + Room) * k);
     }
 
+    /// <summary>Where a button (start, tray, quick, clock...) is on screen, in screen pixels.</summary>
+    public Rect? SlotOnScreen(string kind) => _view.SlotOnScreen(kind);
+
     internal void RaiseApp(AppSlot a, MouseButton b) => AppClicked?.Invoke(a, b);
     internal void RaiseMenu(AppSlot a) => AppMenu?.Invoke(a);
     internal void RaiseButton(string id) => ButtonClicked?.Invoke(id);
@@ -464,6 +467,14 @@ internal sealed class TaskbarWindow : Window
         }
 
         void ShowTip() => InvalidateVisual();
+
+        public Rect? SlotOnScreen(string kind)
+        {
+            var found = _placed.FirstOrDefault(x => x.slot.Kind == kind);
+            if (found.slot == null || !Native.GetWindowRect(_w._hwnd, out var r)) return null;
+            double k = (r.Right - r.Left) / Math.Max(1, ActualWidth);
+            return new Rect(r.Left + found.rect.X * k, r.Top + found.rect.Y * k, found.rect.Width * k, found.rect.Height * k);
+        }
 
         AppSlot? _reported;
         void ReportHover()

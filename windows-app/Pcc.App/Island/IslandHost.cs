@@ -92,6 +92,7 @@ public sealed class IslandHost
             IgnoreApps = ignore,
             Popups = B(c, "popups", true),
             Rest = S(c, "rest", "strip") == "line" ? "line" : "strip",
+            Pet = S(c, "pet", "off") is "cat" or "dog" or "bunny" ? S(c, "pet", "off") : "off",
         };
         if (!_breaks) { _activeMinutes = 0; SetNudge(null); }
 

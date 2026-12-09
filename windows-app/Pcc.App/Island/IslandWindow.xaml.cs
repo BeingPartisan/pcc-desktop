@@ -95,6 +95,7 @@ public partial class IslandWindow : Window
     public IslandWindow(MediaWatcher media, VolumeWatcher? volume, bool notch, string position, string lastTab = "", string? screenKey = null)
     {
         InitializeComponent();
+        PetLayer.Wanted = () => _mode == Mode.Closed && PetRest;
         _screenKey = screenKey;
         _rawMedia = media.Current;
         _mediaWatcher = media;
@@ -142,6 +143,7 @@ public partial class IslandWindow : Window
         if (old.Edge != o.Edge) Place();
         if (!o.Blur) { _backdrop?.Dispose(); _backdrop = null; }
         ApplyFill();
+        PetLayer.Kind = o.Pet;
         if (old.Lyrics != o.Lyrics) { _lyricsFor = ""; _lyrics = null; _lyric = ""; }
         if (!old.IgnoreApps.SequenceEqual(o.IgnoreApps)) OnMedia(Filter(_rawMedia));
         Progress.Look = o.Progress;
@@ -330,6 +332,7 @@ public partial class IslandWindow : Window
         bool fresh = _view.Pill.Pulse && _view.Pill.Side.StartsWith('+');
         if (Shape.Side) return (10, 72, 5);   // on a side edge it rests as a small tab
         // Nothing happening: NotchPixel's thin bar against the top edge.
+        if (PetRest) { Shape.TopGap = 6; return Shape.Notch ? (138, 32, 14) : (128, 32, 16); }   // room for the pet to walk
         if (Strip && !_mini) { Shape.TopGap = 0; return (96, 5, 2.5); }
         if (DesktopRest && !_mini) { Shape.TopGap = 6; return Shape.Notch ? (138, 32, 14) : (128, 32, 16); }
         Shape.TopGap = _mini && _miniKind == "slim" ? 2 : 6;
@@ -352,15 +355,17 @@ public partial class IslandWindow : Window
     }
     (double w, double h, double r) HudSize(double w = 236) => Shape.Notch ? (w + 10, 36, 16) : (w, 36, 18);
     /// <summary>Resting as the thin bar: the "nothing's up" look is on and nothing's up.</summary>
-    bool Strip => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null && !_desktop;
+    bool Strip => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null && !_desktop && !PetRest;
+    /// <summary>Nothing's up and a pet is chosen: the resting pill is the pet's.</summary>
+    bool PetRest => _opt.Pet != "off" && _view.Idle && !Shape.Side && _nudge == null && !_mini;
     /// <summary>Nothing's up and the desktop is showing: NotchPixel's small resting pill (or notch) with the clock.</summary>
-    bool DesktopRest => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null && _desktop;
+    bool DesktopRest => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null && _desktop && !PetRest;
     bool _desktop;
 
     /// <summary>The desktop is in front (no app window): the thin bar becomes the resting pill or notch.</summary>
     public void SetDesktop(bool desktop) { if (_desktop == desktop) return; _desktop = desktop; Refresh(); }
     /// <summary>The resting line is hidden (handle, strip or side tab).</summary>
-    bool Quiet => _mini || Shape.Side || Strip;
+    bool Quiet => _mini || Shape.Side || Strip || PetRest;
     bool _wasQuiet;
 
     (double w, double h, double r) OpenSize()

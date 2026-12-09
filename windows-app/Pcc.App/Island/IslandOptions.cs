@@ -10,5 +10,6 @@ public sealed record IslandOptions
     public string Progress { get; init; } = "line";     // line | wave | dots | glow
     public string[] IgnoreApps { get; init; } = [];     // music from these apps doesn't show
     public bool Popups { get; init; } = true;
+    public string Pet { get; init; } = "off";        // off | cat | dog | bunny: a pixel pet on the resting island
     public string Rest { get; init; } = "strip";       // strip (NotchPixel's thin bar when nothing's up) | line (always says something)           // Caps Lock, Copied, mic, brightness, battery, Bluetooth
 }

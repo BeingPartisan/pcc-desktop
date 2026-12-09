@@ -668,7 +668,12 @@ public partial class IslandWindow : Window
     void StepLook(double dt)
     {
         bool active = LookActive() && _mode != Mode.Open && !_hiddenByRule;
-        if (!active && Look.Opacity <= 0) return;
+        if (!active && Look.Opacity <= 0)
+        {
+            // The look is gone: the black pill must come back (it was hidden while the look stood in for it).
+            if (Shape.Opacity < 1) Shape.Opacity = Math.Min(1, Shape.Opacity + Math.Min(1, dt * 6));
+            return;
+        }
         Look.Look = _view.MusicLook;
         Look.Handle = _mini && _mode == Mode.Closed;
         Look.Colors = _view.MusicColors switch
@@ -678,9 +683,9 @@ public partial class IslandWindow : Window
             _ => _albumColors,
         };
         Look.Step(Bands?.Invoke(16), active, dt);
-        // As the handle, the look replaces the black pill.
-        double shapeTo = Look.Handle && active ? 0 : 1;
-        if (Math.Abs(Shape.Opacity - shapeTo) > 0.01) Shape.Opacity += (shapeTo - Shape.Opacity) * Math.Min(1, dt * 6);
+        // The black pill always stays under the look: with dark album colours the look alone can't be seen,
+        // and the island would seem to vanish.
+        if (Shape.Opacity < 1) Shape.Opacity = Math.Min(1, Shape.Opacity + Math.Min(1, dt * 6));
     }
 
     TimeSpan _pos;

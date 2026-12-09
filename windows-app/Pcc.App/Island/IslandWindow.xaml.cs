@@ -36,6 +36,10 @@ public partial class IslandWindow : Window
     {
         var shown = ShownTabs;
         foreach (var (id, rb) in _tabButtons) rb.Visibility = shown.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
+        // Keep the same space on both sides of the row, clear of the corner buttons: narrower tabs when there are many.
+        double room = 400 - 28 - 2 * (26 + 10) - (13 + 24);
+        double tw = Math.Clamp(Math.Floor(room / Math.Max(1, shown.Length)), 18, 22);
+        foreach (var rb in _tabButtons.Values) rb.Width = tw;
         if (_lastTab != "" && !shown.Contains(_lastTab) && shown.Length > 0) SelectTab(shown.Contains("today") ? "today" : shown[0]);
     }
 
@@ -90,15 +94,30 @@ public partial class IslandWindow : Window
     protected override void OnDragEnter(DragEventArgs e)
     {
         base.OnDragEnter(e);
-        if (_mode == Mode.Open && _lastTab == "launcher") return;   // dropping on the Launcher pins it
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) && TabShown?.Invoke("shelf") == true) { if (_mode != Mode.Open) OpenIsland(); if (_lastTab != "shelf") SelectTab("shelf"); }
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (_mode == Mode.Open && _lastTab is "launcher" or "shelf") return;   // already where the drop is going
+        // Apps and shortcuts go to the Launcher (to pin), anything else to the Shelf.
+        bool apps = e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Length > 0 && f.All(IsApp);
+        string to = apps && TabShown?.Invoke("launcher") == true ? "launcher" : "shelf";
+        if (TabShown?.Invoke(to) != true) return;
+        if (_mode != Mode.Open) OpenIsland();
+        if (_lastTab != to) SelectTab(to);
     }
+
+    static bool IsApp(string p) => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".exe" or ".lnk" or ".url" or ".appref-ms";
 
     protected override void OnDragOver(DragEventArgs e)
     {
         base.OnDragOver(e);
         e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+        // Hovering a file over the Shelf or Launcher tab switches to it, so you choose where it lands.
+        foreach (var id in new[] { "shelf", "launcher" })
+        {
+            if (!_tabButtons.TryGetValue(id, out var rb) || rb.Visibility != Visibility.Visible || _lastTab == id) continue;
+            var pt = e.GetPosition(rb);
+            if (pt.X >= 0 && pt.Y >= 0 && pt.X <= rb.ActualWidth && pt.Y <= rb.ActualHeight) SelectTab(id);
+        }
     }
 
     protected override void OnDrop(DragEventArgs e)

@@ -72,7 +72,7 @@
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
             <Grid Background="Transparent">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2"/>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,6"/>
               <Rectangle x:Name="Sel" Width="2.6" Height="2.6" Fill="{DynamicResource Accent}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,1" Visibility="Hidden"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -193,7 +193,7 @@
           </Border.Background>
         </Border>
 
-        <Grid Grid.Row="0" Margin="14,1,12,0">
+        <Grid Grid.Row="0" Margin="14,1,14,0">
           <!-- Mic / camera in use, on the left -->
           <StackPanel x:Name="InUse" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed">
             <Ellipse x:Name="InUseDot" Width="6" Height="6" Fill="#FF9F0A" VerticalAlignment="Center"/>

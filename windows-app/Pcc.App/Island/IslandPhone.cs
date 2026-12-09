@@ -313,7 +313,7 @@ document.getElementById('send').onclick=async()=>{const v=document.getElementByI
     {
         if (!Sharing)
         {
-            w.Empty("Smartphone", "Pass files to your phone", _problem != "" ? _problem : "Scan a code with your phone on the same Wi-Fi. No cables, no internet, no app.");
+            w.Empty("Smartphone", "Pass files to your phone", _problem != "" ? _problem : "Same Wi-Fi, a quick scan. No cables, no app.");
             var go = new Button { Content = "Start sharing", Style = (Style)w.FindResource("Chip"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
             go.Click += (_, e) => { e.Handled = true; Start(); };
             body.Add(go);

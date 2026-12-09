@@ -67,7 +67,7 @@ public sealed class IslandWeb : IIslandTab
 
     public void Build(string tab, IslandWindow w, UIElementCollection body)
     {
-        var grid = new WrapPanel { Margin = new Thickness(2, 4, 0, 0) };
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6, Margin = new Thickness(0, 4, 0, 0) };
         foreach (var s in _sites) grid.Children.Add(SiteTile(w, s));
         if (_sites.Count < Max) grid.Children.Add(AddTile(w));
         body.Add(grid);
@@ -76,7 +76,7 @@ public sealed class IslandWeb : IIslandTab
     UIElement SiteTile(IslandWindow w, Site s)
     {
         bool live = _open.ContainsKey(s.Url);
-        var tile = new Border { Width = 58, Height = 70, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 2, 6), Cursor = Cursors.Hand, ToolTip = s.Url };
+        var tile = new Border { Width = 58, Height = 70, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, ToolTip = s.Url };
         var g = new Grid();
         var st = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         var face = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Tones.Tile), HorizontalAlignment = HorizontalAlignment.Center };
@@ -100,7 +100,7 @@ public sealed class IslandWeb : IIslandTab
 
     UIElement AddTile(IslandWindow w)
     {
-        var tile = new Border { Width = 58, Height = 70, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 2, 6), Cursor = Cursors.Hand, ToolTip = "Copy a web address, then press Add" };
+        var tile = new Border { Width = 58, Height = 70, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, ToolTip = "Copy a web address, then press Add" };
         var st = new StackPanel();
         var face = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1.2), BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), HorizontalAlignment = HorizontalAlignment.Center,
             Child = new Icon { Kind = "Plus", Size = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
@@ -213,6 +213,7 @@ sealed class WebDrawer : Window
     readonly Grid _host = new();
     readonly TextBlock _title = new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(Color.FromRgb(0xEF, 0xED, 0xE8)) };
     WebView2? _web;
+    bool _moved;
     public string? Current { get; private set; }
     public event Action? CloseSite;
 
@@ -220,15 +221,17 @@ sealed class WebDrawer : Window
     {
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
-        ShowInTaskbar = false;
-        Topmost = true;
+        ShowInTaskbar = true;   // minimised, it waits in the taskbar (and keeps playing)
+        Title = "PCC Web";
         Width = 420; Height = 620;
         Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0C));
         FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Geist");
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
         root.RowDefinitions.Add(new RowDefinition());
-        var bar = new Grid { Margin = new Thickness(8, 0, 8, 0) };
+        var bar = new Grid { Margin = new Thickness(8, 0, 8, 0), Background = Brushes.Transparent };
+        // Drag it by the top bar; once moved, it stays where you put it.
+        bar.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 1) { try { DragMove(); _moved = true; } catch { } } };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition());
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -244,15 +247,14 @@ sealed class WebDrawer : Window
             var u = _web?.Source?.ToString() ?? Current;
             if (u != null) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u) { UseShellExecute = true }); } catch { }
         }));
-        right.Children.Add(Btn("Minus", "Hide (keeps playing)", Hide));
+        right.Children.Add(Btn("Minus", "Minimise (keeps playing; it waits in the taskbar)", () => WindowState = WindowState.Minimized));
         right.Children.Add(Btn("X", "Close this site", () => CloseSite?.Invoke()));
         Grid.SetColumn(right, 2); bar.Children.Add(right);
         root.Children.Add(bar);
         Grid.SetRow(_host, 1);
         root.Children.Add(_host);
         Content = root;
-        Deactivated += (_, _) => Hide();
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Hide(); };
+
         SourceInitialized += (_, _) =>
         {
             // Windows 11's rounded corners and a dark border.
@@ -294,6 +296,7 @@ sealed class WebDrawer : Window
         foreach (UIElement c in _host.Children) c.Visibility = c == web ? Visibility.Visible : Visibility.Hidden;
         _web = web;
         _title.Text = title;
+        Title = title + " · PCC";
         Current = url;
     }
 
@@ -302,10 +305,14 @@ sealed class WebDrawer : Window
     /// <summary>Hangs it under the island, centred on it.</summary>
     public void ShowUnder(Window island)
     {
-        double cx = island.Left + island.ActualWidth / 2;
-        Left = cx - Width / 2;
-        Top = island.Top + 50;
+        if (!_moved)
+        {
+            double cx = island.Left + island.ActualWidth / 2;
+            Left = cx - Width / 2;
+            Top = island.Top + 50;
+        }
         Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
     }
 

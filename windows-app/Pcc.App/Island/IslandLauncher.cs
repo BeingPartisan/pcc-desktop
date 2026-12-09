@@ -88,15 +88,25 @@ public sealed class IslandLauncher : IIslandTab
             w.Empty("GripHorizontal", "Nothing pinned", "Drop an app or a shortcut here to pin it.");
             return;
         }
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        foreach (var p in _pins) row.Children.Add(Tile(w, p));
-        body.Add(IslandShelf.Sideways(row));
+        if (_pins.Count <= 6)
+        {
+            // Up to six: spread evenly across the island.
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6, Margin = new Thickness(0, 6, 0, 0) };
+            foreach (var p in _pins) grid.Children.Add(Tile(w, p));
+            body.Add(grid);
+        }
+        else
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            foreach (var p in _pins) row.Children.Add(Tile(w, p));
+            body.Add(IslandShelf.Sideways(row));
+        }
         body.Add(new TextBlock { Text = "Drop an app here to pin it", FontSize = 11, Foreground = (Brush)w.FindResource("Dim"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) });
     }
 
     UIElement Tile(IslandWindow w, Pin p)
     {
-        var tile = new Border { Width = 58, Height = 74, CornerRadius = new CornerRadius(14), Background = Brushes.Transparent, Margin = new Thickness(0, 0, 4, 0), Cursor = Cursors.Hand, ToolTip = p.Target.StartsWith("ms-") ? p.Name : p.Target };
+        var tile = new Border { Width = 58, Height = 74, CornerRadius = new CornerRadius(14), Background = Brushes.Transparent, Margin = new Thickness(0, 0, _pins.Count <= 6 ? 0 : 4, 0), Cursor = Cursors.Hand, ToolTip = p.Target.StartsWith("ms-") ? p.Name : p.Target };
         var g = new Grid();
         var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var face = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Tones.Tile), HorizontalAlignment = HorizontalAlignment.Center };

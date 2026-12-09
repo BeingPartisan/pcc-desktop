@@ -164,6 +164,9 @@ public sealed class IslandHost
         _ => _opt.Tabs.Contains(tab) && TabFor(tab) != null,
     };
 
+    IslandWeb? _web;
+    public IslandWeb? Web { get => _web; set { _web = value; if (value != null) AddTab(value); } }
+
     IslandLauncher? _launcher;
     public IslandLauncher? Launcher { get => _launcher; set { _launcher = value; if (value != null) AddTab(value); } }
 

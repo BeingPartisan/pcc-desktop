@@ -57,14 +57,15 @@ public sealed class IslandHost
     {
         _media = media; _volume = volume; _settings = settings; _log = log; _bridge = bridge; _dashActive = dashActive; _showDash = showDash;
         Foreground.Watch();
-        Foreground.Changed += _ => ApplyVisibility();
+        Foreground.Changed += _ => { ApplyVisibility(); KeepOnTop(); };
         // Safety net: if an island window ever ends up hidden when nothing asked for it, bring it back.
-        var guard = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        var guard = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         guard.Tick += (_, _) =>
         {
             if (IsSnoozed) return;
             foreach (var w in _wins)
                 if (!w.IsVisible) { _log.Warn("island", "the island was hidden without a reason; showing it again"); try { w.Show(); } catch { } }
+            KeepOnTop();
         };
         guard.Start();
         _activity = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
@@ -356,6 +357,17 @@ public sealed class IslandHost
     // --- hiding ---
 
     bool _lastHide;
+    DateTime _lastBuriedLog;
+
+    void KeepOnTop()
+    {
+        foreach (var w in _wins)
+            if (w.KeepOnTop() && DateTime.Now - _lastBuriedLog > TimeSpan.FromMinutes(1))
+            {
+                _lastBuriedLog = DateTime.Now;
+                _log.Info("island", $"was pushed under other windows ({Pcc.App.Platform.Foreground.FrontClass()} in front); put back on top");
+            }
+    }
 
     void ApplyVisibility()
     {

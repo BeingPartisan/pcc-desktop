@@ -222,6 +222,32 @@ public partial class IslandWindow : Window
     }
 
     /// <summary>Shown as a small handle (over PCC itself, or over a maximised window when the rule says shrink).</summary>
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+
+    /// <summary>Windows sometimes pushes the island under other windows (a picture or app going maximised or
+    /// full screen). If any ordinary window is above it now, put it back on top.</summary>
+    public bool KeepOnTop()
+    {
+        if (_hwnd == IntPtr.Zero || _hiddenByRule || !IsVisible) return false;
+        bool buried = false;
+        for (IntPtr h = GetWindow(_hwnd, 3 /* the one above */); h != IntPtr.Zero; h = GetWindow(h, 3))
+            if (IsWindowVisible(h) && (GetWindowLong(h, -20) & 0x8 /* topmost */) == 0) { buried = true; break; }
+        if (!buried) return false;
+        Monitors.SetWindowPos(_hwnd, new IntPtr(-1) /* topmost */, 0, 0, 0, 0, Monitors.SWP_NOMOVE | Monitors.SWP_NOSIZE | Monitors.SWP_NOACTIVATE);
+        return true;
+    }
+
+    /// <summary>Everything that decides whether it can be seen (test command "island state").</summary>
+    public string DebugState()
+    {
+        var b = Shape.Body;
+        return $"visible={IsVisible} vis={Visibility} win={Left:0},{Top:0} {ActualWidth:0}x{ActualHeight:0} mode={_mode} mini={_mini}/{_miniKind} hiddenByRule={_hiddenByRule} desktop={_desktop} " +
+               $"root={Root.Opacity:0.00}/{_rootTarget:0.00} shape={Shape.Opacity:0.00} body={b.X:0},{b.Y:0} {b.Width:0}x{b.Height:0} compact={Compact.Opacity:0.00} look={Look.Opacity:0.00} " +
+               $"quiet={Quiet} pet={PetRest} host={Host.Width:0}x{Host.Height:0} rootVis={Root.Visibility} winOpacity={Opacity:0.00}";
+    }
+
     public void SetMini(bool mini, string kind = "handle")
     {
         if (_mini == mini && _miniKind == kind) return;

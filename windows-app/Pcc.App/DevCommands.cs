@@ -70,6 +70,7 @@ public static class DevCommands
                             case "save": host.IslandCtl?.Shelf?.ToggleSaved(parts.Length > 1 ? parts[1] : "Champ's test snippet"); break;
                             case "clips": host.IslandCtl?.Shelf?.SetFilter(parts.Length > 1 ? parts[1] : "all"); break;
                             case "mini": isl.SetMini(parts.Length < 2 || parts[1] != "off"); break;
+                            case "state": log.Info("dev", "island state: " + isl.DebugState() + " | front " + Pcc.App.Platform.Foreground.Current); break;
                             case "update": host.IslandCtl?.SetUpdate(new Pcc.Core.Island.IslandUpdate(parts.Length > 1 ? parts[1] : "available", "3.0.1", 40)); break;
                         }
                         break;

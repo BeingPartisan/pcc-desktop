@@ -514,6 +514,7 @@ public partial class IslandWindow : Window
         "shot" => "Image",
         "reminder" => "AlarmClock",
         "notification" => "Bell",
+        "agent" => "Terminal",
         "mic" => p.Text.Contains("muted", StringComparison.OrdinalIgnoreCase) ? "MicOff" : "Mic",
         _ => "",
     };

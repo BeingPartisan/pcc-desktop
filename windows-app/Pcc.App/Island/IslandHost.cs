@@ -124,7 +124,8 @@ public sealed class IslandHost
         }
         Shelf?.WatchScreenshots(_opt.Shots && _opt.Tabs.Contains("shelf"));
         if (Shelf != null) Shelf.ClipboardOn = _opt.Tabs.Contains("clipboard");
-        Notifications?.SetOn(_opt.Tabs.Contains("notifications"));   // no clipboard tab, no history kept
+        Notifications?.SetOn(_opt.Tabs.Contains("notifications"));
+        Agents?.SetOn(_opt.Tabs.Contains("agents"));   // no clipboard tab, no history kept
         SyncScreens();
         foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); w.ApplyTabs(); if (_hasState) w.SetState(Merge(_state)); }
         ApplyVisibility();
@@ -176,6 +177,19 @@ public sealed class IslandHost
             AddTab(value);
             value.Changed += () => { foreach (var w in _wins) w.SetNoteBadge(value.Unseen > 0); };
             value.Arrived += n => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("notification", "", n.App + ": " + (n.Title != "" ? n.Title : n.Body))); };
+        }
+    }
+
+    IslandAgents? _agents;
+    public IslandAgents? Agents
+    {
+        get => _agents;
+        set
+        {
+            _agents = value;
+            if (value == null) return;
+            AddTab(value);
+            value.Alert += (project, what) => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("agent", "", project + ": " + what)); };
         }
     }
 

@@ -104,6 +104,7 @@ public sealed class Host
             Launcher = new IslandLauncher(_paths.File("launcher.json"), _log),
             Notifications = new IslandNotifications(_log),
             Call = new IslandCall(_log),
+            Agents = new IslandAgents(_log, _options.Dev ? 47824 : 47823),
             Web = new IslandWeb(_paths.File("web-sites.json"), _paths.File("web-drawer"), _paths.File("web-icons"), _log),
         };
         _island.UpdateAction += type => _updates?.FromIsland(type);

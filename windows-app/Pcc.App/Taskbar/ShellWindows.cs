@@ -179,6 +179,70 @@ internal static class ShellWindows
         return img;
     }
 
+    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItem
+    {
+        void BindToHandler(IntPtr bc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+        void GetParent(out IntPtr parent);
+        [PreserveSig] int GetDisplayName(uint sigdn, out IntPtr name);
+    }
+    static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The name Windows shows for an app id (a Store app) or a file.</summary>
+    public static string DisplayName(string what)
+    {
+        if (string.IsNullOrEmpty(what)) return "";
+        if (Names.TryGetValue(what, out var n)) return n;
+        n = "";
+        string path = File.Exists(what) || Directory.Exists(what) ? what : @"shell:AppsFolder\" + what;
+        try
+        {
+            var iid = typeof(IShellItem).GUID;
+            if (SHCreateItem(path, IntPtr.Zero, ref iid, out var o) == 0)
+            {
+                if (((IShellItem)o).GetDisplayName(0 /* SIGDN_NORMALDISPLAY */, out var p) == 0 && p != IntPtr.Zero)
+                {
+                    n = Marshal.PtrToStringUni(p) ?? "";
+                    Marshal.FreeCoTaskMem(p);
+                }
+                Marshal.ReleaseComObject(o);
+            }
+        }
+        catch { }
+        if (n == "") n = File.Exists(what) ? Path.GetFileNameWithoutExtension(what) : what.Split('!')[0].Split('_')[0];
+        Names[what] = n;
+        return n;
+    }
+
+    /// <summary>Windows' own pins in Windows' order: shortcut files and Store app ids, read from the Taskband record
+    /// (as NotchPixel does: the names sit in it as text, in pin order). Shortcuts it doesn't mention go last.</summary>
+    public static List<string> WindowsPinsInOrder()
+    {
+        var lnks = Directory.Exists(WindowsPinsFolder) ? Directory.GetFiles(WindowsPinsFolder, "*.lnk").ToList() : [];
+        byte[]? fav = null;
+        try { fav = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband", "Favorites", null) as byte[]; } catch { }
+        var texts = fav == null || fav.Length < 2 ? [] : new[] { System.Text.Encoding.Unicode.GetString(fav, 0, fav.Length & ~1), System.Text.Encoding.Unicode.GetString(fav, 1, (fav.Length - 1) & ~1) };
+        long At(string s)
+        {
+            long best = -1;
+            for (int i = 0; i < texts.Length; i++) { int x = texts[i].IndexOf(s, StringComparison.OrdinalIgnoreCase); if (x >= 0 && (best < 0 || 2L * x + i < best)) best = 2L * x + i; }
+            return best;
+        }
+        var found = new List<(long at, string what)>();
+        var later = new List<string>();
+        foreach (var l in lnks) { long a = At(Path.GetFileName(l)); if (a >= 0) found.Add((a, l)); else later.Add(l); }
+        var store = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var rx = new System.Text.RegularExpressions.Regex(@"[A-Za-z0-9][A-Za-z0-9.\-]*_[a-z0-9]{13}![A-Za-z0-9][A-Za-z0-9.\-_]*");
+        for (int i = 0; i < texts.Length; i++)
+            foreach (System.Text.RegularExpressions.Match m in rx.Matches(texts[i]))
+            {
+                long a = 2L * m.Index + i;
+                if (!store.TryGetValue(m.Value, out var was) || a < was) store[m.Value] = a;
+            }
+        found.AddRange(store.Select(kv => (kv.Value, kv.Key)));
+        return found.OrderBy(f => f.at).Select(f => f.what).Concat(later.Order(StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
     // CreateBitmapSourceFromHBitmap drops the see-through edges; read the pixels as they are instead.
     static BitmapSource? FromHBitmap(IntPtr hbmp)
     {

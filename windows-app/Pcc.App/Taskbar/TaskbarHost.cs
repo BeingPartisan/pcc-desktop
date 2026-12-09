@@ -191,7 +191,8 @@ internal sealed class TaskbarHost
     {
         try
         {
-            if (File.Exists(_pinsFile))
+            // Version 2 also picks up Store-app pins and Windows' order: earlier lists are made again once.
+            if (File.Exists(_pinsFile) && _settings.Get("taskbarPinsSeed", 1) >= 2)
                 return JsonSerializer.Deserialize<List<Pin>>(File.ReadAllText(_pinsFile)) ?? [];
         }
         catch (Exception ex) { _log.Warn("taskbar", "pins unreadable: " + ex.Message); }
@@ -199,11 +200,14 @@ internal sealed class TaskbarHost
         var list = new List<Pin>();
         try
         {
-            foreach (var lnk in Directory.EnumerateFiles(ShellWindows.WindowsPinsFolder, "*.lnk"))
+            foreach (var what in ShellWindows.WindowsPinsInOrder())
             {
-                var (id, target) = ShellWindows.ShortcutInfo(lnk);
-                list.Add(new Pin(lnk, id, target));
+                if (!File.Exists(what)) { if (!list.Any(p => Same(p.AppId, what))) list.Add(new Pin(what, what, "")); continue; }
+                var (id, target) = ShellWindows.ShortcutInfo(what);
+                list.RemoveAll(p => p.Path == p.AppId && Same(p.AppId, id));   // a Store id that is really this shortcut's
+                if (!list.Any(p => Same(p.AppId, id) && id != "")) list.Add(new Pin(what, id, target));
             }
+            _settings.Set("taskbarPinsSeed", 2);
         }
         catch { }
         SavePins(list);
@@ -234,7 +238,7 @@ internal sealed class TaskbarHost
             slots.Add(new AppSlot
             {
                 Key = p.AppId != "" ? p.AppId : p.Target != "" ? p.Target : p.Path,
-                Name = Path.GetFileNameWithoutExtension(p.Path),
+                Name = File.Exists(p.Path) ? Path.GetFileNameWithoutExtension(p.Path) : ShellWindows.DisplayName(p.Path),
                 Launch = p.Path, Pinned = true, Windows = mine,
                 Icon = ShellWindows.Icon(p.Path),
             });

@@ -82,6 +82,7 @@ public partial class IslandWindow : Window
     public event Action<string[]>? FilesDropped;
     /// <summary>The tab that's open (where a drop lands).</summary>
     public string CurrentTab => _lastTab;
+    public void SetNoteBadge(bool on) => NoteBadge.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>The Shelf or Clipboard changed: draw the open page again.</summary>
     public void RefreshPage() { _pageKey = ""; if (_mode == Mode.Open) RenderPage(); }
@@ -512,6 +513,7 @@ public partial class IslandWindow : Window
         "copied" => "Copy",
         "shot" => "Image",
         "reminder" => "AlarmClock",
+        "notification" => "Bell",
         "mic" => p.Text.Contains("muted", StringComparison.OrdinalIgnoreCase) ? "MicOff" : "Mic",
         _ => "",
     };

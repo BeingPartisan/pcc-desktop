@@ -123,7 +123,8 @@ public sealed class IslandHost
             catch (Exception ex) { _log.Warn("island", "pop-ups unavailable: " + ex.Message); }
         }
         Shelf?.WatchScreenshots(_opt.Shots && _opt.Tabs.Contains("shelf"));
-        if (Shelf != null) Shelf.ClipboardOn = _opt.Tabs.Contains("clipboard");   // no clipboard tab, no history kept
+        if (Shelf != null) Shelf.ClipboardOn = _opt.Tabs.Contains("clipboard");
+        Notifications?.SetOn(_opt.Tabs.Contains("notifications"));   // no clipboard tab, no history kept
         SyncScreens();
         foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); w.ApplyTabs(); if (_hasState) w.SetState(Merge(_state)); }
         ApplyVisibility();
@@ -163,6 +164,20 @@ public sealed class IslandHost
         "music" or "messages" or "mail" or "today" or "controls" => true,   // these follow the dashboard's own settings
         _ => _opt.Tabs.Contains(tab) && TabFor(tab) != null,
     };
+
+    IslandNotifications? _notes;
+    public IslandNotifications? Notifications
+    {
+        get => _notes;
+        set
+        {
+            _notes = value;
+            if (value == null) return;
+            AddTab(value);
+            value.Changed += () => { foreach (var w in _wins) w.SetNoteBadge(value.Unseen > 0); };
+            value.Arrived += n => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("notification", "", n.App + ": " + (n.Title != "" ? n.Title : n.Body))); };
+        }
+    }
 
     IslandWeb? _web;
     public IslandWeb? Web { get => _web; set { _web = value; if (value != null) AddTab(value); } }

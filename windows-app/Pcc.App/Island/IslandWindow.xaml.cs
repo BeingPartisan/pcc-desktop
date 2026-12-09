@@ -197,7 +197,7 @@ public partial class IslandWindow : Window
         var parts = new System.Collections.Generic.List<string>();
         if (cam.Count > 0) parts.Add("Camera: " + string.Join(", ", cam));
         if (mic.Count > 0) parts.Add("Mic: " + string.Join(", ", mic));
-        InUseText.Text = string.Join(" Â· ", parts);
+        InUseText.Text = string.Join(" · ", parts);
         InUse.ToolTip = InUseText.Text;
         if (_mode == Mode.Closed) SetShapeSize(CompactSize(), true);
     }

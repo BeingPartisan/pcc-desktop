@@ -118,7 +118,7 @@ public sealed class IslandHost
                     if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(p);
                 };
                 _signals.ClipboardChanged += () => Shelf?.OnClipboard();
-                _signals.InUse += (mic, cam) => { _micUse = mic; _camUse = cam; foreach (var w in _wins) w.SetInUse(mic, cam); };
+                _signals.InUse += (mic, cam) => { _micUse = mic; _camUse = cam; foreach (var w in _wins) w.SetInUse(mic, cam); Call?.SetUse(mic, cam); };
             }
             catch (Exception ex) { _log.Warn("island", "pop-ups unavailable: " + ex.Message); }
         }
@@ -176,6 +176,20 @@ public sealed class IslandHost
             AddTab(value);
             value.Changed += () => { foreach (var w in _wins) w.SetNoteBadge(value.Unseen > 0); };
             value.Arrived += n => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("notification", "", n.App + ": " + (n.Title != "" ? n.Title : n.Body))); };
+        }
+    }
+
+    IslandCall? _call;
+    public IslandCall? Call
+    {
+        get => _call;
+        set
+        {
+            _call = value;
+            if (value == null) return;
+            AddTab(value);
+            value.SetUse(_micUse, _camUse);
+            value.CallChanged += app => { if (app != null && _opt.Popups && _opt.Tabs.Contains("call") && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("mic", "", "Call started · " + app)); };
         }
     }
 

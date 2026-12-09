@@ -103,6 +103,7 @@ public sealed class Host
             Reminders = new IslandReminders(_paths.File("reminders.dat"), _log),
             Launcher = new IslandLauncher(_paths.File("launcher.json"), _log),
             Notifications = new IslandNotifications(_log),
+            Call = new IslandCall(_log),
             Web = new IslandWeb(_paths.File("web-sites.json"), _paths.File("web-drawer"), _paths.File("web-icons"), _log),
         };
         _island.UpdateAction += type => _updates?.FromIsland(type);

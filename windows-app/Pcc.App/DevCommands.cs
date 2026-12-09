@@ -63,6 +63,7 @@ public static class DevCommands
                             case "nudge": host.IslandCtl?.SetNudge(new Pcc.Core.Island.IslandNudge(90)); break;
                             case "party": case "dance": case "confetti": isl.Celebrate(parts[0]); break;
                             case "web": if (host.IslandCtl?.Web is { } web) web.OpenByName(isl, parts.Length > 1 ? parts[1] : "YouTube Music"); break;
+                            case "call": host.IslandCtl?.Call?.SetUse(parts.Length > 1 && parts[1] != "end" ? [parts[1]] : [], []); break;
                             case "remind": host.IslandCtl?.Reminders?.Add(parts.Length > 1 ? parts[1] : "stretch in 1 min"); break;
                             case "save": host.IslandCtl?.Shelf?.ToggleSaved(parts.Length > 1 ? parts[1] : "Champ's test snippet"); break;
                             case "clips": host.IslandCtl?.Shelf?.SetFilter(parts.Length > 1 ? parts[1] : "all"); break;

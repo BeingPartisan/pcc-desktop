@@ -924,6 +924,40 @@
           <div class="setting-control"><input id="pref-workspaces" type="checkbox" class="switch" data-pref="workspacesEnabled" onchange="setPref('workspacesEnabled', this.checked)" /></div>
         </div>
 
+        <h3 class="pane-subtitle native-only">Taskbar</h3>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-on">PCC's taskbar</label>
+            <div class="setting-desc" data-fun="Swap Windows' taskbar for PCC's: your apps, the clock and quick settings in a slick bar that hangs from the bottom of the screen. Windows' own taskbar takes a nap meanwhile, and it's right back if you switch this off, quit PCC, or pick 'Bring back the Windows taskbar' in PCC's tray menu.">Use PCC's taskbar instead of Windows': your apps, the clock and quick settings in a bar at the bottom of the screen. Windows' taskbar is put away while it's on, and comes back when you switch this off, quit PCC, or choose "Bring back the Windows taskbar" in PCC's tray menu.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-on" type="checkbox" class="switch" data-pref="taskbarOn" onchange="setPref('taskbarOn', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Taskbar style</div>
+            <div class="setting-desc" data-fun="Notch hangs from the bottom edge like the island's upside-down twin. Island floats a little above it, all rounded.">Notch hangs from the bottom edge, like the island upside down. Island floats just above it as a rounded bar.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="taskbarStyle"><button data-value="notch" onclick="setPref('taskbarStyle', 'notch')">Notch</button><button data-value="island" onclick="setPref('taskbarStyle', 'island')">Island</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-dock">Swell under the pointer</label>
+            <div class="setting-desc" data-fun="App icons puff up as your pointer glides over them. Very dock. Much smooth.">App icons grow as the pointer passes over them, like a dock.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-dock" type="checkbox" class="switch" data-pref="taskbarDock" onchange="setPref('taskbarDock', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-autohide">Step aside for big windows</label>
+            <div class="setting-desc" data-fun="When a window is maximised, the taskbar ducks out of the way. Push your pointer to the bottom edge and it pops right back.">When a window is maximised or full screen, the taskbar slides away. Push the pointer to the bottom edge to bring it back.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-autohide" type="checkbox" class="switch" data-pref="taskbarAutoHide" onchange="setPref('taskbarAutoHide', this.checked)" /></div>
+        </div>
+
         <h3 class="pane-subtitle">Music</h3>
 
         <div class="setting-row">

@@ -70,6 +70,10 @@ const PREF_DEFAULTS = {
   islandStyle: 'classic',     // 'classic' (black and white, like NotchPixel) | 'theme' (your colour theme)
   islandTabs: ['web', 'notifications', 'shelf', 'clipboard', 'launcher', 'phone', 'call'],   // the island's extra tabs that are on (native only; Agents is opt-in)
   islandShots: true,          // screenshots land on the island's Shelf (native only)
+  taskbarOn: false,          // PCC's own taskbar instead of Windows' (native only, opt-in)
+  taskbarStyle: 'notch',     // 'notch' hangs from the bottom edge | 'island' floats above it
+  taskbarDock: true,         // apps swell under the pointer
+  taskbarAutoHide: true,     // steps aside for maximised windows
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
   islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups
@@ -147,7 +151,7 @@ function setPref(key, value){
   if(key === 'workspacesEnabled') workspacesSwitched();
   if(key.startsWith('perf')) configurePerformance();
   else if(key.startsWith('desktop')) configureDesktop();
-  else if(key.startsWith('island') || key.startsWith('visualizer')) configureIsland();
+  else if(key.startsWith('island') || key.startsWith('visualizer') || key.startsWith('taskbar')) configureIsland();
   else pushIsland(); // accent and clock changes show on the island too
 }
 

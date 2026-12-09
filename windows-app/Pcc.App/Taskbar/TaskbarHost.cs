@@ -1,0 +1,413 @@
+// Runs PCC's taskbar (opt-in, off by default): keeps its apps current, answers clicks, steps aside
+// for maximised and full-screen windows, and puts Windows' own taskbar away while it's on.
+// Windows' taskbar always comes back: when the taskbar is switched off, when PCC quits, when PCC
+// crashes, from the tray menu, and at the next start if PCC was killed before it could tidy up.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.NetworkInformation;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Pcc.App.Platform;
+using Pcc.Core;
+
+namespace Pcc.App.Taskbar;
+
+internal sealed class TaskbarHost
+{
+    readonly Log _log;
+    readonly SettingsStore _settings;
+    readonly string _pinsFile;
+    readonly Func<(float volume, bool muted)?> _volume;
+    TaskbarWindow? _win;
+    DispatcherTimer? _timer;
+    HwndSource? _hook;
+    uint _shellMsg;
+
+    bool _on, _autoHide = true, _hideWindows = true;
+    string _style = "notch";
+    bool _dock = true;
+    List<Pin> _pins = [];
+    readonly HashSet<IntPtr> _flashing = [];
+    DateTime _peekUntil;
+    bool _hovering;
+    DateTime _leftAt;
+    double _tuck, _tuckTarget;
+
+    sealed record Pin(string Path, string AppId, string Target);
+
+    public TaskbarHost(Log log, SettingsStore settings, string pinsFile, Func<(float, bool)?> volume)
+    {
+        _log = log; _settings = settings; _pinsFile = pinsFile; _volume = volume;
+        // PCC was closed without tidying up last time: bring Windows' taskbar back first.
+        if (_settings.Get("taskbarHidWindows", false)) RestoreWindowsBar();
+    }
+
+    public bool On => _on;
+
+    /// <summary>From Settings (islandConfigure's "taskbar" part).</summary>
+    public void Configure(JsonElement? c)
+    {
+        bool B(string k, bool d) => c is JsonElement e && e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : d;
+        string S(string k, string d) => c is JsonElement e && e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? d : d;
+        bool on = B("on", false);
+        _style = S("style", "notch") == "island" ? "island" : "notch";
+        _dock = B("dock", true);
+        _autoHide = B("autoHide", true);
+        _hideWindows = B("hideWindows", true);
+        if (on && !_on) Start();
+        else if (!on && _on) Stop();
+        if (_win != null) { _win.Style = _style; _win.Dock = _dock; }
+        if (_on) { if (_hideWindows) HideWindowsBar(); else RestoreWindowsBar(); }
+    }
+
+    public void SetAccent(string? hex)
+    {
+        try { if (_win != null && !string.IsNullOrEmpty(hex)) _win.Accent = (Color)ColorConverter.ConvertFromString(hex); } catch { }
+    }
+
+    // ===== On and off =====
+
+    void Start()
+    {
+        _on = true;
+        _pins = LoadPins();
+        _win = new TaskbarWindow { Style = _style, Dock = _dock };
+        _win.AppClicked += OnAppClick;
+        _win.AppMenu += OnAppMenu;
+        _win.ButtonClicked += OnButton;
+        _win.HoverChanged += h => { _hovering = h; if (!h) _leftAt = DateTime.Now; };
+        _win.SourceInitialized += (_, _) =>
+        {
+            // Windows tells "shell hook" windows when windows open, close, come forward or flash.
+            _hook = HwndSource.FromHwnd(_win.Handle);
+            _shellMsg = RegisterWindowMessage("SHELLHOOK");
+            RegisterShellHookWindow(_win.Handle);
+            _hook?.AddHook(WndProc);
+        };
+        _win.Show();
+        Refresh();
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        int ticks = 0;
+        _timer.Tick += (_, _) =>
+        {
+            ticks++;
+            StepTuck();
+            if (ticks % 10 == 0) Refresh();
+            if (ticks % 10 == 5) { KeepOnTop(); if (_hideWindows && DateTime.Now > _peekUntil && !Peeking() && ShellWindows.WindowsBarVisible) ShellWindows.HideWindowsBar(); }
+        };
+        _timer.Start();
+        Foreground.Changed += OnFront;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplays;
+        _log.Info("taskbar", "on");
+    }
+
+    void Stop()
+    {
+        _on = false;
+        _timer?.Stop(); _timer = null;
+        Foreground.Changed -= OnFront;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplays;
+        if (_win != null)
+        {
+            if (_win.Handle != IntPtr.Zero) DeregisterShellHookWindow(_win.Handle);
+            _hook?.RemoveHook(WndProc);
+            _win.Close();
+        }
+        _win = null;
+        RestoreWindowsBar();
+        _log.Info("taskbar", "off");
+    }
+
+    /// <summary>PCC is quitting (or crashing): Windows' taskbar comes back.</summary>
+    public void Close() { if (_on) Stop(); else RestoreWindowsBar(); }
+
+    void OnDisplays(object? s, EventArgs e) => Application.Current?.Dispatcher.BeginInvoke(() => { _win?.Place(); if (_on && _hideWindows) ShellWindows.HideWindowsBar(); });
+
+    // ===== Windows' own taskbar =====
+
+    void HideWindowsBar()
+    {
+        if (!_settings.Get("taskbarHidWindows", false))
+        {
+            _settings.Set("taskbarWindowsState", ShellWindows.WindowsBarState());
+            _settings.Set("taskbarHidWindows", true);
+        }
+        ShellWindows.HideWindowsBar();
+    }
+
+    void RestoreWindowsBar()
+    {
+        if (!_settings.Get("taskbarHidWindows", false)) return;
+        ShellWindows.ShowWindowsBar(_settings.Get("taskbarWindowsState", 2));
+        _settings.Set("taskbarHidWindows", false);
+        _log.Info("taskbar", "Windows' taskbar is back");
+    }
+
+    /// <summary>The tray menu's way out: Windows' taskbar back, and PCC's off.</summary>
+    public void Emergency()
+    {
+        _settings.Set("taskbarHidWindows", true);
+        Stop();
+    }
+
+    bool Peeking()
+    {
+        var cls = Foreground.FrontClass();
+        return cls is "Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow" or "Xaml_WindowedPopupClass";
+    }
+
+    // ===== Apps =====
+
+    List<Pin> LoadPins()
+    {
+        try
+        {
+            if (File.Exists(_pinsFile))
+                return JsonSerializer.Deserialize<List<Pin>>(File.ReadAllText(_pinsFile)) ?? [];
+        }
+        catch (Exception ex) { _log.Warn("taskbar", "pins unreadable: " + ex.Message); }
+        // First time: the same apps that are pinned to Windows' taskbar.
+        var list = new List<Pin>();
+        try
+        {
+            foreach (var lnk in Directory.EnumerateFiles(ShellWindows.WindowsPinsFolder, "*.lnk"))
+            {
+                var (id, target) = ShellWindows.ShortcutInfo(lnk);
+                list.Add(new Pin(lnk, id, target));
+            }
+        }
+        catch { }
+        SavePins(list);
+        return list;
+    }
+
+    void SavePins(List<Pin> pins)
+    {
+        try { File.WriteAllText(_pinsFile, JsonSerializer.Serialize(pins, new JsonSerializerOptions { WriteIndented = true })); }
+        catch (Exception ex) { _log.Warn("taskbar", "couldn't save pins: " + ex.Message); }
+    }
+
+    static bool Same(string a, string b) => a != "" && b != "" && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    static bool Matches(Pin p, OpenWindow w) => Same(p.AppId, w.AppId) || (p.AppId == "" && (Same(p.Target, w.ExePath) || Same(p.Target, w.AppId)));
+
+    readonly List<string> _order = [];   // running apps that aren't pinned, in the order they opened
+
+    void Refresh()
+    {
+        if (_win == null) return;
+        var open = ShellWindows.List();
+        var slots = new List<AppSlot>();
+        var used = new HashSet<IntPtr>();
+        foreach (var p in _pins)
+        {
+            var mine = open.Where(w => !used.Contains(w.Handle) && Matches(p, w)).ToList();
+            foreach (var w in mine) used.Add(w.Handle);
+            slots.Add(new AppSlot
+            {
+                Key = p.AppId != "" ? p.AppId : p.Target != "" ? p.Target : p.Path,
+                Name = Path.GetFileNameWithoutExtension(p.Path),
+                Launch = p.Path, Pinned = true, Windows = mine,
+                Icon = ShellWindows.Icon(p.Path),
+            });
+        }
+        var rest = open.Where(w => !used.Contains(w.Handle)).GroupBy(w => w.AppId, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var g in rest) if (!_order.Contains(g.Key, StringComparer.OrdinalIgnoreCase)) _order.Add(g.Key);
+        _order.RemoveAll(k => !rest.Any(g => Same(g.Key, k)));
+        foreach (var key in _order)
+        {
+            var g = rest.First(x => Same(x.Key, key));
+            var first = g.First();
+            bool isPath = File.Exists(key);
+            slots.Add(new AppSlot
+            {
+                Key = key,
+                Name = AppName(first),
+                Launch = isPath ? key : first.ExePath != "" && !key.Contains('!') ? first.ExePath : key,
+                Windows = g.ToList(),
+                Icon = (isPath ? null : ShellWindows.Icon(key)) ?? ShellWindows.Icon(first.ExePath),
+            });
+        }
+        _win.SetApps(slots);
+        _win.SetActive(ShellWindows.GetForegroundWindow(), _flashing);
+        _win.SetStatus(WifiIcon(), VolumeIcon(), BatteryIcon());
+    }
+
+    static string AppName(OpenWindow w)
+    {
+        try
+        {
+            if (w.ExePath != "")
+            {
+                var d = System.Diagnostics.FileVersionInfo.GetVersionInfo(w.ExePath).FileDescription;
+                if (!string.IsNullOrWhiteSpace(d)) return d!;
+                return Path.GetFileNameWithoutExtension(w.ExePath);
+            }
+        }
+        catch { }
+        return w.Title;
+    }
+
+    static string WifiIcon()
+    {
+        try { return NetworkInterface.GetIsNetworkAvailable() ? "Wifi" : "WifiOff"; } catch { return "Wifi"; }
+    }
+
+    string VolumeIcon()
+    {
+        var v = _volume();
+        if (v is not (float level, bool muted)) return "Volume2";
+        return muted || level < 0.01 ? "VolumeX" : level < 0.5 ? "Volume1" : "Volume2";
+    }
+
+    static string BatteryIcon()
+    {
+        var s = System.Windows.Forms.SystemInformation.PowerStatus;
+        if (s.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery)) return "";
+        return s.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online ? "BatteryCharging" : "Battery";
+    }
+
+    // ===== Clicks =====
+
+    void OnAppClick(AppSlot a, MouseButton b)
+    {
+        if (b == MouseButton.Middle || a.Windows.Count == 0) { ShellWindows.Launch(a.Launch); return; }
+        var fg = ShellWindows.GetForegroundWindow();
+        int at = a.Windows.FindIndex(w => w.Handle == fg);
+        if (a.Windows.Count == 1)
+        {
+            if (at == 0 && !ShellWindows.IsIconic(fg)) ShellWindows.Minimise(fg);
+            else ShellWindows.Activate(a.Windows[0].Handle);
+        }
+        else ShellWindows.Activate(a.Windows[at < 0 ? 0 : (at + 1) % a.Windows.Count].Handle);   // the next one along
+        _flashing.RemoveWhere(h => a.Windows.Any(w => w.Handle == h));
+        Refresh();
+    }
+
+    void OnAppMenu(AppSlot a)
+    {
+        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        void Add(string text, Action run, bool bold = false)
+        {
+            var mi = new MenuItem { Header = text, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
+            mi.Click += (_, _) => { run(); Refresh(); };
+            menu.Items.Add(mi);
+        }
+        if (a.Windows.Count > 1)
+        {
+            foreach (var w in a.Windows) { var h = w.Handle; Add(w.Title.Length > 60 ? w.Title[..60] + "…" : w.Title, () => ShellWindows.Activate(h)); }
+            menu.Items.Add(new Separator());
+        }
+        Add("Open " + a.Name, () => ShellWindows.Launch(a.Launch), bold: true);
+        if (a.Pinned) Add("Unpin from the taskbar", () => Unpin(a));
+        else Add("Pin to the taskbar", () => PinApp(a));
+        if (a.Windows.Count == 1) Add("Close window", () => ShellWindows.Close(a.Windows[0].Handle));
+        else if (a.Windows.Count > 1) Add("Close all windows", () => { foreach (var w in a.Windows) ShellWindows.Close(w.Handle); });
+        menu.IsOpen = true;
+    }
+
+    void PinApp(AppSlot a)
+    {
+        var w = a.Windows.FirstOrDefault();
+        bool appId = !File.Exists(a.Key);
+        _pins.Add(new Pin(a.Launch, appId ? a.Key : "", w?.ExePath ?? a.Launch));
+        _order.RemoveAll(k => Same(k, a.Key));
+        SavePins(_pins);
+    }
+
+    void Unpin(AppSlot a)
+    {
+        _pins.RemoveAll(p => Same(p.Path, a.Launch));
+        SavePins(_pins);
+    }
+
+    void OnButton(string id)
+    {
+        switch (id)
+        {
+            case "start": ShellWindows.WinKey(); break;
+            case "quick": ShellWindows.WinKey('A'); break;
+            case "clock": case "bell": ShellWindows.WinKey('N'); break;
+            case "desktop": ShellWindows.ToggleDesktop(); break;
+            case "tray": _peekUntil = DateTime.Now.AddSeconds(6); ShellWindows.PeekWindowsBar(); break;
+        }
+    }
+
+    // ===== Stepping aside =====
+
+    void OnFront(string kind)
+    {
+        if (_win == null) return;
+        Refresh();
+    }
+
+    // Tucks away while a maximised or full-screen window is in front on the main screen; the pointer
+    // at the bottom edge brings it back.
+    void StepTuck()
+    {
+        if (_win == null) return;
+        string front = Foreground.Current;
+        bool covered = _autoHide && (front is "maximized" or "fullscreen") && OnMainScreen(ShellWindows.GetForegroundWindow());
+        if (front == "fullscreen" && !_autoHide) covered = OnMainScreen(ShellWindows.GetForegroundWindow());   // games and videos get the whole screen
+        Native.GetCursorPos(out var p);
+        var m = Monitors.Primary();
+        bool atEdge = m != null && p.Y >= m.Bounds.Bottom - 2 && p.X >= m.Bounds.Left && p.X < m.Bounds.Right;
+        bool onBar = _win.BarOnScreen().Contains(new Point(p.X, p.Y));
+        if (!covered) _tuckTarget = 0;
+        else if (atEdge || onBar || _hovering) _tuckTarget = 0;
+        else if ((DateTime.Now - _leftAt).TotalMilliseconds > 600) _tuckTarget = 1;
+        if (Math.Abs(_tuck - _tuckTarget) < 0.01) { if (_tuck != _tuckTarget) { _tuck = _tuckTarget; _win.Tuck = _tuck; } return; }
+        _tuck += (_tuckTarget - _tuck) * 0.45;
+        _win.Tuck = _tuck;
+    }
+
+    static bool OnMainScreen(IntPtr h)
+    {
+        var m = Monitors.Primary();
+        return m != null && Native.MonitorFromWindow(h, 2) == m.Handle;
+    }
+
+    // Windows sometimes slips other windows above ours; put it back on top.
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    void KeepOnTop()
+    {
+        if (_win == null || _win.Handle == IntPtr.Zero) return;
+        for (IntPtr h = GetWindow(_win.Handle, 3); h != IntPtr.Zero; h = GetWindow(h, 3))
+            if (IsWindowVisible(h) && (Native.GetWindowLong(h, Native.GWL_EXSTYLE) & 0x8) == 0)
+            {
+                Monitors.SetWindowPos(_win.Handle, new IntPtr(-1), 0, 0, 0, 0, Monitors.SWP_NOMOVE | Monitors.SWP_NOSIZE | Monitors.SWP_NOACTIVATE);
+                return;
+            }
+    }
+
+    // ===== Shell hook =====
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RegisterShellHookWindow(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DeregisterShellHookWindow(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+
+    IntPtr WndProc(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
+    {
+        if (_shellMsg != 0 && msg == _shellMsg)
+        {
+            int code = w.ToInt32();
+            if (code == 0x8006) _flashing.Add(l);                                     // HSHELL_FLASH
+            else if (code is 4 or 0x8004) _flashing.Remove(l);                        // activated
+            if (code is 1 or 2 or 4 or 0x8004 or 0x8006 or 6)                         // created, destroyed, activated, flash, redraw
+                Application.Current?.Dispatcher.BeginInvoke(Refresh, DispatcherPriority.Background);
+        }
+        return IntPtr.Zero;
+    }
+
+    // ===== Test commands =====
+
+    public string DebugState() => _win == null ? "off" :
+        $"on style={_style} dock={_dock} autoHide={_autoHide} hideWindows={_hideWindows} tuck={_tuck:0.00} pins={_pins.Count} windowsBarVisible={ShellWindows.WindowsBarVisible} bar={_win.BarOnScreen()}";
+}

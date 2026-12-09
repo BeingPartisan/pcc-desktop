@@ -77,6 +77,7 @@ public static class DevCommands
                     case "close-signin":
                         foreach (var win in host.App.Windows.OfType<System.Windows.Window>().Where(x => x.Title == "Sign in to Digiicampus").ToList()) win.Close();
                         break;
+                    case "taskbar": log.Info("dev", "taskbar: " + (host.TaskbarCtl?.DebugState() ?? "none")); break;
                     case "quit": host.Quit(); return;
                 }
             }

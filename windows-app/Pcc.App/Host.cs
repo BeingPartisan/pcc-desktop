@@ -33,6 +33,7 @@ public sealed class Host
     Autostart? _autostart;
     DashboardWindow? _dash;
     IslandHost? _island;
+    Pcc.App.Taskbar.TaskbarHost? _taskbar;
     MediaWatcher? _media;
     VolumeWatcher? _volume;
     RelayFeatures? _relay;
@@ -61,7 +62,7 @@ public sealed class Host
     {
         _log.Info("app", $"PCC {Version} starting (native){(_paths.IsDefault ? "" : ", data in " + _paths.Data)}");
         _app.DispatcherUnhandledException += (_, e) => { _log.Error("app", "unexpected: " + e.Exception); e.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => _log.Error("app", "crash: " + e.ExceptionObject);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { _log.Error("app", "crash: " + e.ExceptionObject); try { _taskbar?.Close(); } catch { } };
 
         ImportFromElectron();
         RegisterAppCalls();
@@ -118,7 +119,8 @@ public sealed class Host
         _wall = new WallpaperFeatures(_paths, _log, _bridge, _media, _ => JsonSerializer.Serialize(PerfProfile())) { Dev = _options.Dev };
         if (_islandConfig is JsonElement earlyViz) _wall.ConfigureVisualizer(earlyViz);
         if (_updates != null) _updates.Status += s => _wall?.SetUpdate(s);
-        if (_islandConfig is JsonElement early) _island.Configure(early);
+        _taskbar = new Pcc.App.Taskbar.TaskbarHost(_log, _settings, _paths.File("taskbar.json"), () => _volume == null ? null : (_volume.Volume, _volume.Muted));
+        if (_islandConfig is JsonElement early) { _island.Configure(early); _taskbar.Configure(TaskbarPart(early)); }
 
         // The dashboard loads straight away (hidden when starting with Windows), like Electron PCC,
         // because it still does the thinking for the island and sync.
@@ -230,6 +232,8 @@ public sealed class Host
 
     // --- window.pcc: the island ---
 
+    static JsonElement? TaskbarPart(JsonElement c) => c.TryGetProperty("taskbar", out var t) && t.ValueKind == JsonValueKind.Object ? t : null;
+
     void RegisterIslandCalls()
     {
         _bridge.Handle("islandConfigure", a =>
@@ -238,7 +242,7 @@ public sealed class Host
             {
                 var cfg = c.Clone();
                 _islandConfig = cfg;
-                _app.Dispatcher.Invoke(() => _island?.Configure(cfg));
+                _app.Dispatcher.Invoke(() => { _island?.Configure(cfg); _taskbar?.Configure(TaskbarPart(cfg)); });
                 _wall?.ConfigureVisualizer(cfg);
             }
             return new { ok = true };
@@ -249,7 +253,7 @@ public sealed class Host
             {
                 var s = a[0].Clone();
                 _app.Dispatcher.BeginInvoke(new Action(() => _island?.SetState(s)));
-                if (s.TryGetProperty("accent", out var ac) && ac.ValueKind == JsonValueKind.String) _wall?.SetAccent(ac.GetString());
+                if (s.TryGetProperty("accent", out var ac) && ac.ValueKind == JsonValueKind.String) { _wall?.SetAccent(ac.GetString()); var hex = ac.GetString(); _app.Dispatcher.BeginInvoke(new Action(() => _taskbar?.SetAccent(hex))); }
             }
             return (object?)null;
         });
@@ -280,6 +284,11 @@ public sealed class Host
             yield return IsSnoozed ? new Tray.Action("Show the island now", () => Snooze(0)) : new Tray.Action("Hide the island for an hour", () => Snooze(60));
             yield return new Tray.Separator();
         }
+        if (_taskbar?.On == true)
+        {
+            yield return new Tray.Action("Bring back the Windows taskbar", () => { _taskbar?.Emergency(); _bridge.Emit("onIslandAction", new { type = "taskbar-off" }); });
+            yield return new Tray.Separator();
+        }
         string chosen = _settings.Get("perfChosen", "");
         yield return new Tray.Action("Performance", () => { }, Enabled: false);
         foreach (var (mode, label) in new[] { ("saver", "Battery saver"), ("balanced", "Balanced"), ("best", "Best quality") })
@@ -294,6 +303,7 @@ public sealed class Host
     public DashboardWindow? Dashboard => _dash;
     public IslandWindow? IslandWin => _island?.Window;
     public IslandHost? IslandCtl => _island;
+    internal Pcc.App.Taskbar.TaskbarHost? TaskbarCtl => _taskbar;
     public Log Logger => _log;
     public Bridge BridgeApi => _bridge;
     public Application App => _app;
@@ -361,6 +371,7 @@ public sealed class Host
         _hotkey?.Dispose();
         _tray?.Dispose();
         _island?.Close();
+        _taskbar?.Close();
         _dash?.Unload();
         _volume?.Dispose();
         _relay?.Dispose();

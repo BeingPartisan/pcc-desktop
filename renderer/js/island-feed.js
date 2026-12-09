@@ -69,6 +69,7 @@ function configureIsland(){
   const p = prefs();
   window.pcc.islandConfigure({ enabled: !!p.islandEnabled, media: !!p.islandMedia, position: p.islandPosition, hide: p.islandHide, breaks: !!p.islandBreaks, breakMinutes: p.islandBreakMinutes, visualizer: p.visualizer, visualizerPlace: p.visualizerPlace, visualizerLayer: p.visualizerLayer, desktop: !!p.desktopMode,
     edge: p.islandEdge, allScreens: !!p.islandAllScreens, hoverOnly: !!p.islandHoverOnly, blur: !!p.islandBlur, popups: p.islandPopups !== false, rest: p.islandRest === 'line' ? 'line' : 'strip', shots: p.islandShots !== false, tabs: Array.isArray(p.islandTabs) ? p.islandTabs : undefined, pet: ['cat', 'dog', 'bunny'].includes(p.islandPet) ? p.islandPet : 'off',
+    taskbar: { on: !!p.taskbarOn, style: p.taskbarStyle === 'island' ? 'island' : 'notch', dock: p.taskbarDock !== false, autoHide: p.taskbarAutoHide !== false, hideWindows: true },
     progress: p.islandProgress, lyrics: !!p.islandLyrics, ignoreApps: String(p.islandIgnoreApps || '').split(',').map(s => s.trim()).filter(Boolean) })
     .then(pushIsland);
 }
@@ -102,6 +103,7 @@ if(window.pcc && window.pcc.onIslandAction){
     else if(action.type === 'open-workspace') openWorkspace(action.id);
     // the layers button on the island, and the tray menu: visualiser over windows, or back on the wallpaper
     // the tray's Performance menu
+    else if(action.type === 'taskbar-off') setPref('taskbarOn', false);
     else if(action.type === 'perf-mode' && ['saver', 'balanced', 'best'].includes(action.mode)) setPref('perfMode', action.mode);
     // the wave button on the island: its music look on or off
     else if(action.type === 'egg' && typeof eggFound === 'function') eggFound(action.id);

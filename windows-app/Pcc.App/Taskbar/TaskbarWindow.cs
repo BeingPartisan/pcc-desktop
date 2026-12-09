@@ -36,6 +36,8 @@ internal sealed class TaskbarWindow : Window
     readonly BarView _view;
     IntPtr _hwnd;
     public IntPtr Handle => _hwnd;
+    int _placedW;
+    internal void Resized() { var m = Monitors.Primary(); if (m != null && Math.Abs(Math.Ceiling(_view.WantWidth * m.Scale) - _placedW) > 1) Place(); }
 
     public string Style { get => _view.Style; set { _view.Style = value; _view.InvalidateVisual(); } }
     public bool Dock { get => _view.Dock; set => _view.Dock = value; }
@@ -78,15 +80,20 @@ internal sealed class TaskbarWindow : Window
         if (m == null) return;
         double k = m.Scale;
         var b = m.Bounds;
-        int w = b.Right - b.Left, h = (int)Math.Round((BarH + Room + 8) * k);
+        // Only as wide as the bar plus room for the swell: a smaller see-through window redraws faster.
+        int w = Math.Min(b.Right - b.Left, (int)Math.Ceiling(_view.WantWidth * k)), h = (int)Math.Round((BarH + Room + 8) * k);
         Width = w / k; Height = h / k;
-        Monitors.SetWindowPos(_hwnd, IntPtr.Zero, b.Left, b.Bottom - h, w, h, Monitors.SWP_NOZORDER | Monitors.SWP_NOACTIVATE);
+        _placedW = w;
+        Monitors.SetWindowPos(_hwnd, IntPtr.Zero, b.Left + (b.Right - b.Left - w) / 2, b.Bottom - h, w, h, Monitors.SWP_NOZORDER | Monitors.SWP_NOACTIVATE);
     }
 
     public void SetApps(List<AppSlot> apps) { _view.Apps = apps; _view.Relayout(); }
     public void SetActive(IntPtr fg, HashSet<IntPtr> flashing) { _view.Front = fg; _view.Flashing = flashing; _view.InvalidateVisual(); }
     public void SetStatus(string wifi, string volume, string battery) { _view.Wifi = wifi; _view.Volume = volume; _view.Battery = battery; _view.Relayout(); }
     public void Tick() => _view.Relayout();
+
+    /// <summary>Test command: pretend the pointer is over the Nth app (or nowhere).</summary>
+    public void FakeHover(int? app) { _view.Fake(app); }
 
     /// <summary>0 = in place, 1 = tucked away below the screen edge.</summary>
     public double Tuck { get => _view.Tuck; set { _view.Tuck = value; _view.InvalidateVisual(); } }
@@ -125,8 +132,12 @@ internal sealed class TaskbarWindow : Window
         readonly List<Slot> _slots = [];
         readonly List<(Rect rect, Slot slot, double scale)> _placed = [];
 
-        Point? _pointer;
-        double _peak, _peakTarget;
+        Point? _pointer;          // the pointer, eased (NotchPixel: 1 - e^(-28 dt))
+        double _peak;             // how swollen, 0..1 (eased 1 - e^(-14 dt))
+        public double WantWidth = 800;
+        FormattedText? _time, _date;
+        Brush? _accentBrush;
+        Color _accentFor;
         bool _animating;
         Slot? _hover, _pressed;
         readonly Popup _tip;
@@ -172,6 +183,10 @@ internal sealed class TaskbarWindow : Window
             _slots.Add(new Slot("bell", 34));
             _slots.Add(new Slot("desktop", 12));
             if (_hover != null) _hover = _slots.FirstOrDefault(s => s.Kind == _hover.Kind && s.App?.Key == _hover.App?.Key);
+            _time = Text(time, 12.5, FontWeights.SemiBold, Text1);
+            _date = Text(date, 11, FontWeights.Regular, Text2);
+            WantWidth = Pad * 2 + _slots.Sum(s => s.Width) + Gap * (_slots.Count - 1) + 2 * (Flare + 70);
+            _w.Resized();
             InvalidateVisual();
         }
 
@@ -221,7 +236,7 @@ internal sealed class TaskbarWindow : Window
                 _placed.Add((new Rect(x, bar.Top, w, BarH), _slots[i], scales[i]));
                 x += w + Gap;
             }
-            bulge = Dock && DockSize > 1 ? 24 * (maxS - 1) / (DockSize - 1) * 0.5 : 0;
+            bulge = Dock ? 24 * (DockSize - 1) * _peak : 0;
             bulgeX = _pointer?.X ?? cx;
             bulgeR = Reach + extra / 2 + 30;
             return bar;
@@ -234,10 +249,12 @@ internal sealed class TaskbarWindow : Window
             if (ActualWidth < 10) return;
             var bar = Arrange(out var bulge, out var bx, out var br);
             BarRect = bar;
-            DrawShape(dc, bar, bulge, bx, br);
+            var outline = DrawShape(dc, bar, bulge, bx, br);
+            dc.PushClip(outline);   // grown icons stay inside the bar's (bulging) outline
             foreach (var (r, s, sc) in _placed)
             {
-                if (s == _hover || s == _pressed)
+                bool swelling = Dock && s.Swells && _peak > 0.01;
+                if ((s == _hover && !swelling) || s == _pressed)
                     dc.DrawRoundedRectangle(s == _pressed ? PressFill : HoverFill, null, new Rect(r.X + 1, r.Y + 6, Math.Max(0, r.Width - 2), r.Height - 12), 10, 10);
                 double mid = r.Y + BarH / 2;
                 switch (s.Kind)
@@ -252,19 +269,20 @@ internal sealed class TaskbarWindow : Window
                         { DrawIcon(dc, ic, ix, mid, 16, Text1); ix += 24; }
                         break;
                     case "clock":
-                        var (time, date) = ClockText();
-                        var t1 = Text(time, 12.5, FontWeights.SemiBold, Text1);
-                        var t2 = Text(date, 11, FontWeights.Regular, Text2);
-                        dc.DrawText(t1, new Point(r.X + (r.Width - t1.Width) / 2, mid - t1.Height + 1));
-                        dc.DrawText(t2, new Point(r.X + (r.Width - t2.Width) / 2, mid + 0));
+                        if (_time != null && _date != null)
+                        {
+                            dc.DrawText(_time, new Point(r.X + (r.Width - _time.Width) / 2, mid - _time.Height + 1));
+                            dc.DrawText(_date, new Point(r.X + (r.Width - _date.Width) / 2, mid + 0));
+                        }
                         break;
                     case "bell": DrawIcon(dc, "Bell", r.X + r.Width / 2, mid, 16, Text1); break;
                     case "desktop": dc.DrawLine(Divider, new Point(r.X + 1.5, mid - 12), new Point(r.X + 1.5, mid + 12)); break;
                 }
             }
+            dc.Pop();
         }
 
-        void DrawShape(DrawingContext dc, Rect bar, double bulge, double bx, double br)
+        Geometry DrawShape(DrawingContext dc, Rect bar, double bulge, double bx, double br)
         {
             double L = bar.Left, R = bar.Right, T = bar.Top, B = bar.Bottom;
             double Top(double x)
@@ -316,6 +334,7 @@ internal sealed class TaskbarWindow : Window
             dc.DrawGeometry(Fill, null, outline);
             if (Style != "island") dc.DrawRectangle(Fill, null, new Rect(L - Flare, B - 0.5, R - L + 2 * Flare, 3));   // no hairline gap at the screen edge
             dc.DrawGeometry(null, Edge, edge);
+            return outline;
         }
 
         void DrawStart(DrawingContext dc, double cx, double cy, double sc)
@@ -338,7 +357,8 @@ internal sealed class TaskbarWindow : Window
             bool front = a.Windows.Any(w => w.Handle == Front);
             bool flash = !front && a.Windows.Any(w => Flashing.Contains(w.Handle));
             double pw = front ? 16 : 6;
-            var brush = flash ? Attention : front ? new SolidColorBrush(Accent) : Running;
+            if (_accentBrush == null || _accentFor != Accent) { _accentBrush = new SolidColorBrush(Accent); _accentBrush.Freeze(); _accentFor = Accent; }
+            var brush = flash ? Attention : front ? _accentBrush : Running;
             dc.DrawRoundedRectangle(brush, null, new Rect(cx - pw / 2, r.Bottom - 6.5 - 1.5, pw, 3), 1.5, 1.5);
             if (a.Windows.Count > 1)
             {
@@ -375,22 +395,22 @@ internal sealed class TaskbarWindow : Window
             BarRect.Contains(h.HitPoint) || (Dock && _peak > 0.05 && new Rect(BarRect.X, BarRect.Y - Room, BarRect.Width, Room).Contains(h.HitPoint) && SlotAt(new Point(h.HitPoint.X, BarRect.Y + 1)) != null)
                 ? new PointHitTestResult(this, h.HitPoint) : null;
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        protected override void OnMouseMove(MouseEventArgs e) => Animate();
+        protected override void OnMouseEnter(MouseEventArgs e) => Animate();
+        protected override void OnMouseLeave(MouseEventArgs e) => Animate();
+
+        // Where the pointer really is, in this element's units (null when it's off the window).
+        public double? FakeX;   // test command: pretend the pointer is here
+        Point? Cursor()
         {
-            var p = e.GetPosition(this);
-            _pointer = p;
-            _peakTarget = BarRect.Contains(p) || p.Y > BarRect.Top - Room ? 1 : 0;
-            var s = SlotAt(new Point(p.X, Math.Max(p.Y, BarRect.Top + 1)));
-            if (s != _hover) { _hover = s; ShowTip(); }
-            Animate();
+            if (FakeX is double fx) return new Point(fx, BarRect.Top + 20);
+            if (_w._hwnd == IntPtr.Zero || !Native.GetCursorPos(out var c) || !Native.GetWindowRect(_w._hwnd, out var r)) return null;
+            double k = (r.Right - r.Left) / Math.Max(1, ActualWidth);
+            var p = new Point((c.X - r.Left) / k, (c.Y - r.Top) / k);
+            return p.X >= 0 && p.Y >= 0 && p.X < ActualWidth && p.Y <= ActualHeight + 1 ? p : null;
         }
 
-        protected override void OnMouseLeave(MouseEventArgs e)
-        {
-            _peakTarget = 0; _hover = null; _pressed = null;
-            _tip.IsOpen = false;
-            Animate();
-        }
+        bool Over(Point p) => p.X >= BarRect.Left - Flare && p.X <= BarRect.Right + Flare && p.Y >= BarRect.Top - (Dock ? 24 * (DockSize - 1) * _peak : 0) - 2;
 
         protected override void OnMouseDown(MouseButtonEventArgs e)
         {
@@ -443,30 +463,47 @@ internal sealed class TaskbarWindow : Window
             _tip.IsOpen = true;
         }
 
-        // The swell eases in and out over a few frames.
-        void Animate()
+        // Every frame while the pointer is near: read it, ease the swell towards it (NotchPixel's
+        // numbers), and redraw. Stops by itself once the pointer has gone and the swell has settled.
+        public void Fake(int? app)
         {
-            InvalidateVisual();
+            var apps = _placed.Where(x => x.slot.Kind == "app").ToList();
+            FakeX = app is int i && i >= 0 && i < apps.Count ? apps[i].rect.X + apps[i].rect.Width / 2 : null;
+            Animate();
+        }
+
+        public void Animate()
+        {
             if (_animating) return;
             _animating = true;
+            _clock.Restart();
             CompositionTarget.Rendering += Step;
         }
 
-        DateTime _last = DateTime.Now;
+        readonly System.Diagnostics.Stopwatch _clock = new();
         void Step(object? sender, EventArgs e)
         {
-            var now = DateTime.Now;
-            double dt = Math.Min(0.05, (now - _last).TotalSeconds);
-            _last = now;
-            _peak += (_peakTarget - _peak) * Math.Min(1, dt * 14);
-            if (Math.Abs(_peak - _peakTarget) < 0.005)
+            double dt = Math.Clamp(_clock.Elapsed.TotalSeconds, 0.001, 0.05);
+            _clock.Restart();
+            var cur = Cursor();
+            bool over = _pressed != null || (cur is Point c0 && Over(c0));
+            if (over && cur is Point c)
             {
-                _peak = _peakTarget;
-                if (_peak == 0) _pointer = null;
+                _pointer = _pointer is Point p0 && _peak > 0.002 ? new Point(p0.X + (c.X - p0.X) * (1 - Math.Exp(-dt * 28)), c.Y) : c;
+                var s = SlotAt(new Point(c.X, Math.Max(c.Y, BarRect.Top + 1)));
+                if (s != _hover) { _hover = s; ShowTip(); }
+            }
+            else if (_hover != null) { _hover = null; _tip.IsOpen = false; }
+            double target = over ? 1 : 0;
+            _peak += (target - _peak) * (1 - Math.Exp(-dt * 14));
+            if (Math.Abs(target - _peak) < 0.002) _peak = target;
+            InvalidateVisual();
+            if (!over && _peak == 0)
+            {
+                _pointer = null;
                 CompositionTarget.Rendering -= Step;
                 _animating = false;
             }
-            InvalidateVisual();
         }
     }
 }

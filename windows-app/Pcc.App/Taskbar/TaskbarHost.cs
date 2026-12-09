@@ -408,6 +408,8 @@ internal sealed class TaskbarHost
 
     // ===== Test commands =====
 
+    public void FakeHover(int? app) => _win?.FakeHover(app);
+
     public string DebugState() => _win == null ? "off" :
         $"on style={_style} dock={_dock} autoHide={_autoHide} hideWindows={_hideWindows} tuck={_tuck:0.00} pins={_pins.Count} windowsBarVisible={ShellWindows.WindowsBarVisible} bar={_win.BarOnScreen()}";
 }

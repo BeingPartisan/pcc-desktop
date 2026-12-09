@@ -68,7 +68,7 @@ function configureIsland(){
   if(!window.pcc || !window.pcc.islandConfigure) return;
   const p = prefs();
   window.pcc.islandConfigure({ enabled: !!p.islandEnabled, media: !!p.islandMedia, position: p.islandPosition, hide: p.islandHide, breaks: !!p.islandBreaks, breakMinutes: p.islandBreakMinutes, visualizer: p.visualizer, visualizerPlace: p.visualizerPlace, visualizerLayer: p.visualizerLayer, desktop: !!p.desktopMode,
-    edge: p.islandEdge, allScreens: !!p.islandAllScreens, hoverOnly: !!p.islandHoverOnly, blur: !!p.islandBlur, popups: p.islandPopups !== false, rest: p.islandRest === 'line' ? 'line' : 'strip', shots: p.islandShots !== false, pet: ['cat', 'dog', 'bunny'].includes(p.islandPet) ? p.islandPet : 'off',
+    edge: p.islandEdge, allScreens: !!p.islandAllScreens, hoverOnly: !!p.islandHoverOnly, blur: !!p.islandBlur, popups: p.islandPopups !== false, rest: p.islandRest === 'line' ? 'line' : 'strip', shots: p.islandShots !== false, tabs: Array.isArray(p.islandTabs) ? p.islandTabs : undefined, pet: ['cat', 'dog', 'bunny'].includes(p.islandPet) ? p.islandPet : 'off',
     progress: p.islandProgress, lyrics: !!p.islandLyrics, ignoreApps: String(p.islandIgnoreApps || '').split(',').map(s => s.trim()).filter(Boolean) })
     .then(pushIsland);
 }

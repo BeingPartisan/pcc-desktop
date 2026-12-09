@@ -21,8 +21,9 @@ namespace Pcc.App.Island;
 
 public sealed record ClipItem(string Kind, string Text, string[] Files, DateTime At);
 
-public sealed class IslandShelf
+public sealed class IslandShelf : IIslandTab
 {
+    public string[] Tabs => ["shelf", "clipboard"];
     const int MaxClips = 40, MaxShelf = 30, MaxSnippets = 40;
     readonly string _file;
     // Saved snippets: text you bookmark from the clipboard; kept across restarts, encrypted for this Windows user.
@@ -319,7 +320,7 @@ public sealed class IslandShelf
     }
 
     /// <summary>A horizontal strip: the wheel scrolls it sideways (instead of switching tabs).</summary>
-    static ScrollViewer Sideways(UIElement content)
+    internal static ScrollViewer Sideways(UIElement content)
     {
         var sv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content, Focusable = false };
         sv.PreviewMouseWheel += (_, e) => { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta * 0.6); e.Handled = true; };
@@ -386,7 +387,7 @@ public sealed class IslandShelf
     }
 
     static readonly Dictionary<string, ImageSource?> Icons = new();
-    static ImageSource? ShellIcon(string path)
+    internal static ImageSource? ShellIcon(string path)
     {
         string key = Directory.Exists(path) ? "<dir>" : System.IO.Path.GetExtension(path).ToLowerInvariant() is var ext && ext is ".exe" or ".lnk" or ".ico" ? path : System.IO.Path.GetExtension(path).ToLowerInvariant();
         if (Icons.TryGetValue(key, out var img)) return img;

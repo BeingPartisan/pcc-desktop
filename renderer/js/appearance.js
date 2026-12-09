@@ -68,6 +68,7 @@ const PREF_DEFAULTS = {
   islandHoverOnly: false,     // hidden until the pointer comes near
   islandBlur: false,          // real Windows blur behind it (NotchPixel's default look is solid)
   islandStyle: 'classic',     // 'classic' (black and white, like NotchPixel) | 'theme' (your colour theme)
+  islandTabs: ['web', 'notifications', 'shelf', 'clipboard', 'launcher', 'phone', 'call'],   // the island's extra tabs that are on (native only; Agents is opt-in)
   islandShots: true,          // screenshots land on the island's Shelf (native only)
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
@@ -339,6 +340,11 @@ function renderAppearanceSettings(){
     const value = String(p[group.dataset.pref]);
     group.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.value === value));
   });
+  // Pick-several controls: every button whose value is in the list is lit.
+  document.querySelectorAll('.segmented[data-multi]').forEach(group => {
+    const list = Array.isArray(p[group.dataset.multi]) ? p[group.dataset.multi] : [];
+    group.querySelectorAll('button').forEach(b => b.classList.toggle('active', list.includes(b.dataset.value)));
+  });
   // Switches
   document.querySelectorAll('input.switch[data-pref]').forEach(input => { input.checked = !!p[input.dataset.pref]; });
   const ignoreApps = document.getElementById('pref-island-ignore-apps');
@@ -369,4 +375,12 @@ function renderAppearanceSettings(){
   renderOrderList('today-cards-order', 'todayCards', Object.fromEntries(Object.entries(TODAY_CARDS).map(([id, c]) => [id, c.label])), null);
   renderOrderList('pages-order', 'pages', PAGES, LOCKED_PAGES);
   renderTabsList();
+}
+
+// Turns one of the island's extra tabs on or off (Settings > Island > Tabs).
+function toggleIslandTab(id){
+  const list = Array.isArray(prefs().islandTabs) ? [...prefs().islandTabs] : [];
+  const i = list.indexOf(id);
+  if(i >= 0) list.splice(i, 1); else list.push(id);
+  setPref('islandTabs', list);
 }

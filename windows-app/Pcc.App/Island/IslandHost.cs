@@ -93,6 +93,9 @@ public sealed class IslandHost
             Popups = B(c, "popups", true),
             Rest = S(c, "rest", "strip") == "line" ? "line" : "strip",
             Shots = B(c, "shots", true),
+            Tabs = c.TryGetProperty("tabs", out var tb) && tb.ValueKind == JsonValueKind.Array
+                ? tb.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray()
+                : IslandOptions.DefaultTabs,
             Pet = S(c, "pet", "off") is "cat" or "dog" or "bunny" ? S(c, "pet", "off") : "off",
         };
         if (!_breaks) { _activeMinutes = 0; SetNudge(null); }
@@ -119,9 +122,10 @@ public sealed class IslandHost
             }
             catch (Exception ex) { _log.Warn("island", "pop-ups unavailable: " + ex.Message); }
         }
-        Shelf?.WatchScreenshots(_opt.Shots);
+        Shelf?.WatchScreenshots(_opt.Shots && _opt.Tabs.Contains("shelf"));
+        if (Shelf != null) Shelf.ClipboardOn = _opt.Tabs.Contains("clipboard");   // no clipboard tab, no history kept
         SyncScreens();
-        foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); if (_hasState) w.SetState(Merge(_state)); }
+        foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); w.ApplyTabs(); if (_hasState) w.SetState(Merge(_state)); }
         ApplyVisibility();
     }
 
@@ -135,10 +139,33 @@ public sealed class IslandHost
         {
             _shelf = value;
             if (value == null) return;
-            value.Changed += () => { foreach (var w in _wins) w.RefreshPage(); };
+            AddTab(value);
             value.ScreenshotAdded += _ => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("shot", "", "Screenshot on the Shelf")); };
         }
     }
+
+    // ===== Tabs drawn by feature modules =====
+
+    readonly List<IIslandTab> _tabMods = new();
+
+    /// <summary>Adds a feature's tab(s); the island shows them when they're switched on.</summary>
+    public void AddTab(IIslandTab t)
+    {
+        _tabMods.Add(t);
+        t.Changed += () => { foreach (var w in _wins) w.RefreshPage(); };
+        foreach (var w in _wins) w.ApplyTabs();
+    }
+
+    IIslandTab? TabFor(string tab) => _tabMods.FirstOrDefault(m => m.Tabs.Contains(tab));
+
+    bool TabShown(string tab) => tab switch
+    {
+        "music" or "messages" or "mail" or "today" or "controls" => true,   // these follow the dashboard's own settings
+        _ => _opt.Tabs.Contains(tab) && TabFor(tab) != null,
+    };
+
+    IslandLauncher? _launcher;
+    public IslandLauncher? Launcher { get => _launcher; set { _launcher = value; if (value != null) AddTab(value); } }
 
     IslandReminders? _reminders;
     /// <summary>Reminders from the Remind box, shared by every island.</summary>
@@ -169,12 +196,10 @@ public sealed class IslandHost
             w.TabChanged += tab => _settings.Set("islandTab", tab);
             w.ActionRequested += OnAction;
             w.Reminders = Reminders;
-            if (Shelf != null)
-            {
-                w.ExtraKey = Shelf.Key;
-                w.ExtraBuild = (tab, body) => Shelf.Build(tab, w, body);
-                w.FilesDropped += Shelf.Add;
-            }
+            w.ExtraKey = tab => TabFor(tab)?.Key(tab) ?? "";
+            w.ExtraBuild = (tab, body) => TabFor(tab)?.Build(tab, w, body);
+            w.TabShown = TabShown;
+            w.FilesDropped += files => { if (w.CurrentTab == "launcher" && Launcher != null) Launcher.PinPaths(files); else Shelf?.Add(files); };
             w.Bands = n => Bands?.Invoke(n);
             w.ListenWanted += on => SetListening(w, on);
             w.Closed += (_, _) => SetListening(w, false);

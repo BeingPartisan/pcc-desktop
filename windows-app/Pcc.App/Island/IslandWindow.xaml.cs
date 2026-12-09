@@ -25,7 +25,19 @@ public partial class IslandWindow : Window
 {
     enum Mode { Closed, Hud, Open }
 
-    static readonly string[] TabOrder = { "music", "messages", "mail", "shelf", "clipboard", "today", "controls" };
+    static readonly string[] TabOrder = { "music", "web", "notifications", "messages", "mail", "agents", "shelf", "clipboard", "today", "controls", "launcher", "phone", "call" };
+    Dictionary<string, RadioButton> _tabButtons = new();
+    /// <summary>Which tabs show (Settings, and whether a feature is there to draw it).</summary>
+    public Func<string, bool>? TabShown { get; set; }
+    string[] ShownTabs => TabOrder.Where(t => TabShown?.Invoke(t) ?? t is "music" or "messages" or "mail" or "today" or "controls").ToArray();
+
+    /// <summary>Shows only the tabs that are on; moves off a tab that was just switched off.</summary>
+    public void ApplyTabs()
+    {
+        var shown = ShownTabs;
+        foreach (var (id, rb) in _tabButtons) rb.Visibility = shown.Contains(id) ? Visibility.Visible : Visibility.Collapsed;
+        if (_lastTab != "" && !shown.Contains(_lastTab) && shown.Length > 0) SelectTab(shown.Contains("today") ? "today" : shown[0]);
+    }
 
     Mode _mode = Mode.Closed;
     IntPtr _hwnd;
@@ -68,6 +80,8 @@ public partial class IslandWindow : Window
 
     /// <summary>Files were dropped on the island.</summary>
     public event Action<string[]>? FilesDropped;
+    /// <summary>The tab that's open (where a drop lands).</summary>
+    public string CurrentTab => _lastTab;
 
     /// <summary>The Shelf or Clipboard changed: draw the open page again.</summary>
     public void RefreshPage() { _pageKey = ""; if (_mode == Mode.Open) RenderPage(); }
@@ -75,7 +89,8 @@ public partial class IslandWindow : Window
     protected override void OnDragEnter(DragEventArgs e)
     {
         base.OnDragEnter(e);
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) && ExtraBuild != null) { if (_mode != Mode.Open) OpenIsland(); if (_lastTab != "shelf") SelectTab("shelf"); }
+        if (_mode == Mode.Open && _lastTab == "launcher") return;   // dropping on the Launcher pins it
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) && TabShown?.Invoke("shelf") == true) { if (_mode != Mode.Open) OpenIsland(); if (_lastTab != "shelf") SelectTab("shelf"); }
     }
 
     protected override void OnDragOver(DragEventArgs e)
@@ -96,6 +111,12 @@ public partial class IslandWindow : Window
     {
         InitializeComponent();
         PetLayer.Wanted = () => _mode == Mode.Closed && PetRest;
+        _tabButtons = new()
+        {
+            ["music"] = TabMusic, ["web"] = TabWeb, ["notifications"] = TabNotifications, ["messages"] = TabMessages, ["mail"] = TabMail,
+            ["agents"] = TabAgents, ["shelf"] = TabShelf, ["clipboard"] = TabClipboard, ["today"] = TabToday, ["controls"] = TabControls,
+            ["launcher"] = TabLauncher, ["phone"] = TabPhone, ["call"] = TabCall,
+        };
         SystemStats.Now();   // first CPU reading, so the stats tile has a real number when it opens
         _screenKey = screenKey;
         _rawMedia = media.Current;
@@ -379,6 +400,11 @@ public partial class IslandWindow : Window
             "shelf" => 166,
             "clipboard" => 204,
             "today" => 330,
+            "web" or "notifications" => 232,
+            "agents" => 220,
+            "launcher" => 160,
+            "phone" => 216,
+            "call" => 176,
             _ => ComposeBar.Visibility == Visibility.Visible ? 262 : 214,
         };
         if (_lastTab == "messages" && _composing) h = 300;
@@ -561,7 +587,7 @@ public partial class IslandWindow : Window
                     // Something being dragged over it: open on the Shelf, ready for the drop.
                     bool dragging = (GetAsyncKeyState(0x01) & 0x8000) != 0;
                     OpenIsland();
-                    if (dragging && ExtraBuild != null) SelectTab("shelf");
+                    if (dragging && TabShown?.Invoke("shelf") == true) SelectTab("shelf");
                 }
             }
             else _hoverSince = DateTime.MaxValue;
@@ -765,20 +791,19 @@ public partial class IslandWindow : Window
 
     public void SelectTab(string tab)
     {
-        var rb = tab switch { "today" => TabToday, "messages" => TabMessages, "mail" => TabMail, "controls" => TabControls, "shelf" => TabShelf, "clipboard" => TabClipboard, _ => TabMusic };
+        var rb = _tabButtons.TryGetValue(tab, out var b) ? b : TabMusic;
         if (rb.IsChecked == true) Tab_Checked(rb, new RoutedEventArgs()); else rb.IsChecked = true;
     }
 
     void Tab_Checked(object sender, RoutedEventArgs e)
     {
         if (PageMusic == null) return;   // still loading
-        string tab = sender == TabToday ? "today" : sender == TabMessages ? "messages" : sender == TabMail ? "mail" : sender == TabControls ? "controls"
-            : sender == TabShelf ? "shelf" : sender == TabClipboard ? "clipboard" : "music";
+        string tab = _tabButtons.FirstOrDefault(kv => kv.Value == sender).Key ?? "music";
         if (tab != _lastTab) TabChanged?.Invoke(tab);
         _lastTab = tab;
         PageMusic.Visibility = tab == "music" ? Visibility.Visible : Visibility.Collapsed;
         PageControls.Visibility = tab == "controls" ? Visibility.Visible : Visibility.Collapsed;
-        PageScroll.Visibility = tab is "today" or "messages" or "mail" or "shelf" or "clipboard" ? Visibility.Visible : Visibility.Collapsed;
+        PageScroll.Visibility = tab is not ("music" or "controls") ? Visibility.Visible : Visibility.Collapsed;
         Tint.BeginAnimation(OpacityProperty, new DoubleAnimation(tab == "music" && _media != null ? 1 : 0, TimeSpan.FromMilliseconds(250)));
         _pageKey = "";
         PageScroll.ScrollToTop();
@@ -792,9 +817,11 @@ public partial class IslandWindow : Window
     {
         base.OnMouseWheel(e);
         if (_mode != Mode.Open || e.Handled) return;
-        int i = Array.IndexOf(TabOrder, _lastTab);
-        i = Math.Clamp(i + (e.Delta < 0 ? 1 : -1), 0, TabOrder.Length - 1);
-        SelectTab(TabOrder[i]);
+        var shown = ShownTabs;
+        int i = Array.IndexOf(shown, _lastTab);
+        if (shown.Length == 0) return;
+        i = Math.Clamp(i + (e.Delta < 0 ? 1 : -1), 0, shown.Length - 1);
+        SelectTab(shown[i]);
     }
 
     void OpenPcc_Click(object s, RoutedEventArgs e) { Act(new { type = "open" }); OpenPccRequested?.Invoke(); }

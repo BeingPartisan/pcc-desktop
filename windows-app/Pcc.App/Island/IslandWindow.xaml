@@ -204,6 +204,15 @@
             <RadioButton x:Name="TabMusic" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Music">
               <local:Icon Kind="Music" Size="15"/>
             </RadioButton>
+            <RadioButton x:Name="TabWeb" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Web" Visibility="Collapsed">
+              <local:Icon Kind="Globe" Size="15"/>
+            </RadioButton>
+            <RadioButton x:Name="TabNotifications" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Notifications" Visibility="Collapsed">
+              <Grid>
+                <local:Icon Kind="Bell" Size="15"/>
+                <Ellipse x:Name="NoteBadge" Width="6" Height="6" Fill="#FF453A" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-2,0" Visibility="Collapsed"/>
+              </Grid>
+            </RadioButton>
             <RadioButton x:Name="TabMessages" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Messages">
               <Grid>
                 <local:Icon Kind="MessageCircle" Size="15"/>
@@ -216,6 +225,9 @@
                 <Ellipse x:Name="MailBadge" Width="6" Height="6" Fill="#FF453A" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-2,0" Visibility="Collapsed"/>
               </Grid>
             </RadioButton>
+            <RadioButton x:Name="TabAgents" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Agents" Visibility="Collapsed">
+              <local:Icon Kind="Terminal" Size="15"/>
+            </RadioButton>
             <RadioButton x:Name="TabShelf" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Shelf">
               <local:Icon Kind="Folder" Size="15"/>
             </RadioButton>
@@ -227,6 +239,15 @@
             </RadioButton>
             <RadioButton x:Name="TabControls" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Controls">
               <local:Icon Kind="SlidersHorizontal" Size="15"/>
+            </RadioButton>
+            <RadioButton x:Name="TabLauncher" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Launcher" Visibility="Collapsed">
+              <local:Icon Kind="GripHorizontal" Size="15"/>
+            </RadioButton>
+            <RadioButton x:Name="TabPhone" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Phone" Visibility="Collapsed">
+              <local:Icon Kind="Smartphone" Size="15"/>
+            </RadioButton>
+            <RadioButton x:Name="TabCall" Style="{StaticResource IconTab}" GroupName="tabs" Checked="Tab_Checked" ToolTip="Call" Visibility="Collapsed">
+              <local:Icon Kind="Headphones" Size="15"/>
             </RadioButton>
             <Rectangle Width="1" Height="13" Fill="#3A3A3C" Margin="6,0" VerticalAlignment="Center"/>
             <Button Style="{StaticResource Flat}" Width="24" Height="24" Click="OpenPcc_Click" ToolTip="Open PCC" Foreground="#66EFEDE8">

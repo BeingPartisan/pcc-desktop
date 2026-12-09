@@ -21,7 +21,7 @@ public partial class IslandWindow
         RenderMusic();
         bool composeHere = _lastTab is "today" or "messages";
         RenderCompose(composeHere);
-        if (_lastTab is not ("today" or "messages" or "mail" or "shelf" or "clipboard")) return;
+        if (_lastTab is "music" or "controls") return;
         // Rebuild only when the text changes.
         var v = _view;
         string key = _lastTab + "|" + System.Text.Json.JsonSerializer.Serialize(new

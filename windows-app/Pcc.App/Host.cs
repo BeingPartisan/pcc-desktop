@@ -101,6 +101,7 @@ public sealed class Host
         {
             Shelf = new IslandShelf(_paths.File("shelf.json"), _log, _paths.File("snippets.dat")),
             Reminders = new IslandReminders(_paths.File("reminders.dat"), _log),
+            Launcher = new IslandLauncher(_paths.File("launcher.json"), _log),
         };
         _island.UpdateAction += type => _updates?.FromIsland(type);
         _island.Reminders!.Due += r => _tray?.Notify("Reminder", r.Text, () => _dash?.ShowAndFocus());

@@ -30,7 +30,7 @@ internal sealed class AppSlot
 
 internal sealed class TaskbarWindow : Window
 {
-    public const double BarH = 46, Room = 34, Pad = 10, Gap = 2, Flare = 11, Corner = 15;
+    public const double BarH = 46, Room = 56, Pad = 10, Gap = 2, Flare = 11, Corner = 15;
     const double Reach = 105;   // how far the dock's swell spreads from the pointer
 
     readonly BarView _view;
@@ -141,8 +141,10 @@ internal sealed class TaskbarWindow : Window
         Color _accentFor;
         bool _animating;
         Slot? _hover, _pressed;
-        readonly Popup _tip;
-        readonly TextBlock _tipText;
+        string _tipFor = "";
+        FormattedText? _tipText;
+        static readonly Brush TipFill = Frozen(new SolidColorBrush(Color.FromRgb(28, 28, 30)));
+        static readonly Brush TipInk = Frozen(new SolidColorBrush(Color.FromArgb(238, 255, 255, 255)));
 
         static readonly Brush Fill = Frozen(new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0C)));
         static readonly Pen Edge = FrozenPen(Color.FromArgb(30, 255, 255, 255), 1);
@@ -160,12 +162,6 @@ internal sealed class TaskbarWindow : Window
         public BarView(TaskbarWindow w)
         {
             _w = w;
-            _tipText = new TextBlock { FontSize = 12, FontWeight = FontWeights.Medium, Foreground = Text1, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 380, VerticalAlignment = VerticalAlignment.Center };
-            _tip = new Popup
-            {
-                AllowsTransparency = true, Placement = PlacementMode.Relative, PlacementTarget = this, IsHitTestVisible = false,
-                Child = new Border { Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E)), CornerRadius = new CornerRadius(14), Height = 28, Padding = new Thickness(12, 0, 12, 0), Child = _tipText },
-            };
         }
 
         // ===== Layout =====
@@ -186,7 +182,7 @@ internal sealed class TaskbarWindow : Window
             if (_hover != null) _hover = _slots.FirstOrDefault(s => s.Kind == _hover.Kind && s.App?.Key == _hover.App?.Key);
             _time = Text(time, 12.5, FontWeights.SemiBold, Text1);
             _date = Text(date, 11, FontWeights.Regular, Text2);
-            WantWidth = Pad * 2 + _slots.Sum(s => s.Width) + Gap * (_slots.Count - 1) + 2 * (Flare + 70);
+            WantWidth = Pad * 2 + _slots.Sum(s => s.Width) + Gap * (_slots.Count - 1) + 2 * (Flare + 200);   // room for a long name (up to 396 wide) over the end apps
             _w.Resized();
             InvalidateVisual();
         }
@@ -281,6 +277,30 @@ internal sealed class TaskbarWindow : Window
                 }
             }
             dc.Pop();
+            DrawTip(dc, bar.Top - bulge);
+        }
+
+        // The hovered thing's name: 8 px above the top of the (bulging) bar, a 28 px dark pill as wide as
+        // the text + 24 (at most 396 wide, then "…"), kept 8 px inside the edges. As NotchPixel does it.
+        void DrawTip(DrawingContext dc, double top)
+        {
+            if (_hover == null || _pressed != null) return;
+            string text = TipText(_hover);
+            if (text == "") return;
+            if (_tipText == null || _tipFor != text)
+            {
+                _tipFor = text;
+                _tipText = Text(text, 12, FontWeights.Medium, TipInk);
+                _tipText.MaxTextWidth = 396;
+                _tipText.MaxLineCount = 1;
+                _tipText.Trimming = TextTrimming.CharacterEllipsis;
+            }
+            var r = _placed.FirstOrDefault(x => x.slot == _hover).rect;
+            double w = Math.Min(396, _tipText.WidthIncludingTrailingWhitespace) + 24;
+            double x = Math.Clamp(r.X + r.Width / 2 - w / 2, 8, Math.Max(8, ActualWidth - w - 8));
+            var pill = new Rect(x, top - 8 - 28, w, 28);
+            dc.DrawRoundedRectangle(TipFill, null, pill, 14, 14);
+            dc.DrawText(_tipText, new Point(pill.X + 12, pill.Y + (28 - _tipText.Height) / 2));
         }
 
         Geometry DrawShape(DrawingContext dc, Rect bar, double bulge, double bx, double br)
@@ -416,7 +436,6 @@ internal sealed class TaskbarWindow : Window
         protected override void OnMouseDown(MouseButtonEventArgs e)
         {
             _pressed = _hover;
-            _tip.IsOpen = false;
             InvalidateVisual();
             CaptureMouse();
             e.Handled = true;
@@ -438,31 +457,19 @@ internal sealed class TaskbarWindow : Window
             else if (e.ChangedButton == MouseButton.Left) _w.RaiseButton(s.Kind);
         }
 
-        void ShowTip()
+        void ShowTip() => InvalidateVisual();
+
+        static string TipText(Slot s) => s.Kind switch
         {
-            InvalidateVisual();
-            if (_hover == null || _pressed != null) { _tip.IsOpen = false; return; }
-            string text = _hover.Kind switch
-            {
-                "app" => _hover.App!.Windows.Count == 1 ? _hover.App.Windows[0].Title : _hover.App.Name,
-                "start" => "Start",
-                "tray" => "Tray icons (Windows' taskbar)",
-                "quick" => "Wi-Fi, sound and battery",
-                "clock" => DateTime.Now.ToString("dddd d MMMM yyyy", CultureInfo.CurrentCulture),
-                "bell" => "Notifications",
-                "desktop" => "Show the desktop",
-                _ => "",
-            };
-            if (text == "") { _tip.IsOpen = false; return; }
-            _tipText.Text = text;
-            _tip.Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            var r = _placed.FirstOrDefault(x => x.slot == _hover).rect;
-            double w = _tip.Child.DesiredSize.Width;
-            _tip.HorizontalOffset = Math.Clamp(r.X + r.Width / 2 - w / 2, 8, ActualWidth - w - 8);
-            _tip.VerticalOffset = BarRect.Top - 8 - 28 - (Dock ? 14 * _peak : 0);
-            _tip.IsOpen = false;
-            _tip.IsOpen = true;
-        }
+            "app" => s.App!.Windows.Count == 1 ? s.App.Windows[0].Title : s.App.Name,
+            "start" => "Start",
+            "tray" => "Tray icons (Windows' taskbar)",
+            "quick" => "Wi-Fi, sound and battery",
+            "clock" => DateTime.Now.ToString("dddd d MMMM yyyy", CultureInfo.CurrentCulture),
+            "bell" => "Notifications",
+            "desktop" => "Show the desktop",
+            _ => "",
+        };
 
         // Every frame while the pointer is near: read it, ease the swell towards it (NotchPixel's
         // numbers), and redraw. Stops by itself once the pointer has gone and the swell has settled.
@@ -494,7 +501,7 @@ internal sealed class TaskbarWindow : Window
                 var s = SlotAt(new Point(c.X, Math.Max(c.Y, BarRect.Top + 1)));
                 if (s != _hover) { _hover = s; ShowTip(); }
             }
-            else if (_hover != null) { _hover = null; _tip.IsOpen = false; }
+            else if (_hover != null) { _hover = null; InvalidateVisual(); }
             double target = over ? 1 : 0;
             _peak += (target - _peak) * (1 - Math.Exp(-dt * 14));
             if (Math.Abs(target - _peak) < 0.002) _peak = target;

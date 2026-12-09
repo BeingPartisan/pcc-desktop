@@ -230,6 +230,7 @@ public sealed class IslandHost
                 w.SetMini(overSelf || shrinkHere, _hide == "slim" && shrinkHere && !overSelf ? "slim" : "handle");
             }
             w.SetHiddenByRule(hide);
+            if (!islandFront) w.SetDesktop(front == "desktop");
         }
     }
 

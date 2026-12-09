@@ -85,9 +85,9 @@ public sealed class LevelTile : Border
 /// <summary>A square tile: an icon in a circle, a name and a state. Lit in its colour when on.</summary>
 public sealed class ToggleTile : Border
 {
-    readonly Border _dot = new() { Width = 19, Height = 19, CornerRadius = new CornerRadius(9.5), HorizontalAlignment = HorizontalAlignment.Left };
+    readonly Border _dot = new() { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), HorizontalAlignment = HorizontalAlignment.Left };
     readonly Icon _icon = new() { Size = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _title = new() { FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, -1) };
+    readonly TextBlock _title = new() { FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, -1) };
     readonly TextBlock _sub = new() { FontSize = 10.5, TextTrimming = TextTrimming.CharacterEllipsis };
     Color _tone = Tones.Blue;
     bool _on, _hover;
@@ -97,10 +97,10 @@ public sealed class ToggleTile : Border
     public ToggleTile()
     {
         CornerRadius = new CornerRadius(16);
-        Padding = new Thickness(9, 5, 8, 2);
+        Padding = new Thickness(10, 0, 8, 0);
         Cursor = Cursors.Hand;
         _dot.Child = _icon;
-        var s = new StackPanel();
+        var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         s.Children.Add(_dot); s.Children.Add(_title); s.Children.Add(_sub);
         Child = s;
         MouseEnter += (_, _) => { _hover = true; Paint(); };

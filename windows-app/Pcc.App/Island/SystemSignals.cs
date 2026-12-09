@@ -36,6 +36,8 @@ public sealed class SystemSignals : IDisposable
     ManagementEventWatcher? _bright;
     DeviceWatcher? _bt;
     bool _btReady;
+    readonly Pcc.Core.Log _log;
+    readonly Dictionary<string, (string Name, bool On)> _btSeen = new();
     DateTime _ignoreClipUntil;
     string _inUseKey = "";
 
@@ -47,6 +49,7 @@ public sealed class SystemSignals : IDisposable
     public SystemSignals(Dispatcher ui, Pcc.Core.Log log)
     {
         _ui = ui;
+        _log = log;
         // Caps / Num Lock: checked 10 times a second (cheap), so it works however the key was pressed.
         _caps = (GetKeyState(0x14) & 1) != 0; _num = (GetKeyState(0x90) & 1) != 0;
         _keys = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -102,9 +105,30 @@ public sealed class SystemSignals : IDisposable
         // Bluetooth: a device connecting (headphones, a mouse...), with its battery if it says.
         try
         {
-            _bt = DeviceInformation.CreateWatcher(BluetoothDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected),
-                new[] { "System.ItemNameDisplay" }, DeviceInformationKind.Device);
-            _bt.Added += (w, d) => { if (_btReady) _ = Connected(d.Id, d.Name); };
+            // Paired Bluetooth devices (classic and Low Energy), watching each one's "connected" flag.
+            const string Connected_ = "System.Devices.Aep.IsConnected";
+            _bt = DeviceInformation.CreateWatcher(
+                "(System.Devices.Aep.ProtocolId:=\"{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}\" OR System.Devices.Aep.ProtocolId:=\"{bb7bb05e-5972-42b5-94fc-76eaa7084d49}\") AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True",
+                new[] { Connected_, "System.ItemNameDisplay" }, DeviceInformationKind.AssociationEndpoint);
+            _bt.Added += (w, d) =>
+            {
+                bool on = d.Properties.TryGetValue(Connected_, out var c) && c is true;
+                lock (_btSeen) _btSeen[d.Id] = (d.Name, on);
+            };
+            _bt.Updated += (w, u) =>
+            {
+                if (!u.Properties.TryGetValue(Connected_, out var c) || c is not bool on) return;
+                (string Name, bool On) was;
+                lock (_btSeen)
+                {
+                    if (!_btSeen.TryGetValue(u.Id, out was)) was = ("", !on);
+                    _btSeen[u.Id] = (was.Name, on);
+                }
+                if (!_btReady || was.On == on) return;
+                _log.Info("island", $"Bluetooth {(on ? "connected" : "disconnected")}: {was.Name}");
+                if (on) _ = Connected(u.Id, was.Name);
+                else Pop(new Pop("bluetooth", "", string.IsNullOrWhiteSpace(was.Name) ? "Bluetooth device disconnected" : was.Name + " disconnected"));
+            };
             _bt.EnumerationCompleted += (_, _) => _btReady = true;
             _bt.Start();
         }

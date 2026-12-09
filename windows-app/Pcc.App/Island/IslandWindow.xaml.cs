@@ -1,4 +1,4 @@
-// The native island: rests as a small pill (or notch) at the top of the screen, opens into a
+﻿// The native island: rests as a small pill (or notch) at the top of the screen, opens into a
 // tabbed card (Today, Music, Messages, Mail, Controls) when the pointer rests on it, shows a
 // volume pop-up when the volume changes, and gets out of the way by the rules chosen in Settings.
 // What it says comes from Pcc.Core.Island.IslandModel (the same as Electron PCC's island);
@@ -104,7 +104,6 @@ public partial class IslandWindow : Window
         Shape.Notch = notch;
         Shape.Align = position;
         SetupControls();
-        ShapePick.Select(notch ? "notch" : "pill");
         AllowDrop = true;
         Shape.ShapeMoved += UpdateHost;
         Shape.SizeChanged += (_, _) => UpdateHost();
@@ -173,7 +172,7 @@ public partial class IslandWindow : Window
         var parts = new System.Collections.Generic.List<string>();
         if (cam.Count > 0) parts.Add("Camera: " + string.Join(", ", cam));
         if (mic.Count > 0) parts.Add("Mic: " + string.Join(", ", mic));
-        InUseText.Text = string.Join(" · ", parts);
+        InUseText.Text = string.Join(" Â· ", parts);
         InUse.ToolTip = InUseText.Text;
         if (_mode == Mode.Closed) SetShapeSize(CompactSize(), true);
     }
@@ -255,6 +254,7 @@ public partial class IslandWindow : Window
         var line = _view.Pill;
         CompactText.Text = line.ShowsTrack && _lyric != "" ? _lyric : line.Text;
         CompactRight.Text = line.Side;
+        if (DesktopRest) { CompactText.Text = ""; }   // just the dot and the clock
         bool track = line.ShowsTrack && _media?.Art != null;
         CompactArt.Visibility = track ? Visibility.Visible : Visibility.Collapsed;
         CompactArtBrush.ImageSource = track ? _media!.Art : null;
@@ -331,9 +331,15 @@ public partial class IslandWindow : Window
         if (Shape.Side) return (10, 72, 5);   // on a side edge it rests as a small tab
         // Nothing happening: NotchPixel's thin bar against the top edge.
         if (Strip && !_mini) { Shape.TopGap = 0; return (96, 5, 2.5); }
+        if (DesktopRest && !_mini) { Shape.TopGap = 6; return Shape.Notch ? (138, 32, 14) : (128, 32, 16); }
         Shape.TopGap = _mini && _miniKind == "slim" ? 2 : 6;
         if (_mini && !fresh)
-            return _miniKind == "slim" ? (220, 4, 2) : LookActive() ? (96, 18, 9) : (64, 9, 6);
+        {
+            if (_miniKind == "slim") return (220, 4, 2);
+            if (LookActive()) return (96, 18, 9);
+            Shape.TopGap = 0;          // NotchPixel's thin bar, flush with the top
+            return (96, 5, 2.5);
+        }
         // As wide as the line needs, 150 to 300 px (like Electron's pill).
         var ft = new FormattedText(CompactText.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(CompactText.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), CompactText.FontSize, Brushes.White, 1);
@@ -346,7 +352,13 @@ public partial class IslandWindow : Window
     }
     (double w, double h, double r) HudSize(double w = 236) => Shape.Notch ? (w + 10, 36, 16) : (w, 36, 18);
     /// <summary>Resting as the thin bar: the "nothing's up" look is on and nothing's up.</summary>
-    bool Strip => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null;
+    bool Strip => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null && !_desktop;
+    /// <summary>Nothing's up and the desktop is showing: NotchPixel's small resting pill (or notch) with the clock.</summary>
+    bool DesktopRest => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null && _desktop;
+    bool _desktop;
+
+    /// <summary>The desktop is in front (no app window): the thin bar becomes the resting pill or notch.</summary>
+    public void SetDesktop(bool desktop) { if (_desktop == desktop) return; _desktop = desktop; Refresh(); }
     /// <summary>The resting line is hidden (handle, strip or side tab).</summary>
     bool Quiet => _mini || Shape.Side || Strip;
     bool _wasQuiet;
@@ -357,7 +369,7 @@ public partial class IslandWindow : Window
         double h = _lastTab switch
         {
             "music" => 166,
-            "controls" => 204,
+            "controls" => 214,
             "shelf" => 166,
             "clipboard" => 196,
             "today" => 292,
@@ -505,7 +517,7 @@ public partial class IslandWindow : Window
         return Math.Clamp(Math.Ceiling(ft.WidthIncludingTrailingWhitespace) + 80, 170, 330);
     }
 
-    static string VolumeGlyph(float v, bool muted) => muted || v <= 0.001 ? "" : v < 0.34 ? "" : v < 0.67 ? "" : "";
+    static string VolumeGlyph(float v, bool muted) => muted || v <= 0.001 ? "î" : v < 0.34 ? "î¦“" : v < 0.67 ? "î¦”" : "î¦•";
 
     // ===== Every frame =====
 
@@ -763,7 +775,7 @@ public partial class IslandWindow : Window
         _pageKey = "";
         PageScroll.ScrollToTop();
         RenderPage();
-        if (tab == "controls") RefreshBrightness();
+        if (tab == "controls") { RefreshBrightness(); RefreshSystem(); }
         if (_mode == Mode.Open) SetShapeSize(OpenSize(), true);
     }
 
@@ -787,8 +799,10 @@ public partial class IslandWindow : Window
         if (!ours) ShowVolumeHud(v, muted);
     }
 
+    bool _lastMuted;
     void SyncSlider(float v, bool muted)
     {
+        _lastMuted = muted;
         _sliderSync = true;
         VolTile.IconKind = muted || v <= 0.001 ? "VolumeX" : v < 0.5 ? "Volume1" : "Volume2";
         VolTile.Set(muted ? 0 : v, false, muted ? "Muted" : null);
@@ -808,16 +822,55 @@ public partial class IslandWindow : Window
         BrightTile.Changed += v => { _brightSetAt = DateTime.Now; System.Threading.Tasks.Task.Run(() => Brightness.Set(v)); };
         TileFocus.Clicked += () => Act(new { type = "pomo-toggle" });
         TileMute.Clicked += () => { if (_volume == null) return; _volume.SetMuted(!_volume.Muted); SyncSlider(_volume.Volume, _volume.Muted); };
+        TileWifi.Clicked += () => FlipRadio(Windows.Devices.Radios.RadioKind.WiFi, _wifi, "network-wifi");
+        TileBt.Clicked += () => FlipRadio(Windows.Devices.Radios.RadioKind.Bluetooth, _bt, "bluetooth");
+        TileNight.Clicked += () =>
+        {
+            if (_night is bool n && SystemToggles.SetNightLight(!n)) { _night = !n; RefreshControls(); }
+            else SystemToggles.OpenSettings("nightlight");
+        };
+        TileBattery.Clicked += () => SystemToggles.OpenSettings("batterysaver");
+        TileShape.Clicked += () => SetNotch(!Shape.Notch);
+        TileLock.Clicked += () => { CloseIsland(); LockWorkStation(); };
+        PowerPick.SetItems(("battery", "Battery"), ("balanced", "Balanced"), ("performance", "Performance"));
+        PowerPick.Picked += id => { if (!SystemToggles.SetPowerMode(id)) SystemToggles.OpenSettings("powersleep"); RefreshSystem(); };
+        TilePages.PreviewMouseWheel += (_, e) => { e.Handled = true; ShowTilePage(e.Delta < 0 ? 2 : 1); };
         TileLook.Clicked += () => Act(new { type = "music-look" });
         TileHide30.Clicked += () => Act(new { type = "snooze", minutes = "30" });
         TileHide120.Clicked += () => Act(new { type = "snooze", minutes = "120" });
         TilePcc.Clicked += () => { Act(new { type = "open" }); OpenPccRequested?.Invoke(); };
-        ShapePick.SetItems(("notch", "Notch"), ("pill", "Pill"));
-        ShapePick.Picked += id => SetNotch(id == "notch");
         RefreshControls();
     }
 
     DateTime _brightSetAt = DateTime.MinValue;
+    bool? _wifi, _bt, _night;
+    string? _power;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool LockWorkStation();
+
+    void ShowTilePage(int page)
+    {
+        TilesSystem.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
+        TilesPcc.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PageDot1.Opacity = page == 1 ? 1 : 0.35; PageDot2.Opacity = page == 2 ? 1 : 0.35;
+        PageDot1.Fill = PageDot2.Fill = new SolidColorBrush(Color.FromRgb(0xEF, 0xED, 0xE8));
+    }
+
+    async void FlipRadio(Windows.Devices.Radios.RadioKind kind, bool? now, string settings)
+    {
+        if (now == null || !await SystemToggles.SetRadio(kind, !now.Value)) { SystemToggles.OpenSettings(settings); return; }
+        await System.Threading.Tasks.Task.Delay(400);
+        RefreshSystem();
+    }
+
+    /// <summary>Reads Wi-Fi, Bluetooth, Night light and the power mode (when the Controls tab opens).</summary>
+    async void RefreshSystem()
+    {
+        _wifi = await SystemToggles.RadioOn(Windows.Devices.Radios.RadioKind.WiFi);
+        _bt = await SystemToggles.RadioOn(Windows.Devices.Radios.RadioKind.Bluetooth);
+        _night = SystemToggles.NightLightOn();
+        _power = SystemToggles.PowerMode();
+        RefreshControls();
+    }
     void RefreshBrightness()
     {
         System.Threading.Tasks.Task.Run(() =>
@@ -840,22 +893,29 @@ public partial class IslandWindow : Window
         if (TileFocus == null) return;
         var v = _view;
         TileFocus.Set("Timer", v.TimerLabel != "" ? v.TimerLabel : "Focus", v.TimerRunning ? v.TimerTime : "Off", v.TimerRunning, Tones.Orange);
-        bool muted = _volume?.Muted == true;
+        bool muted = _lastMuted;
         TileMute.Set(muted ? "VolumeX" : "Volume2", "Mute", muted ? "Muted" : "Off", muted, Tones.Red);
         bool look = v.MusicLook != "off";
         TileLook.Set("Sparkles", "Music look", look ? "On" : "Off", look, Tones.Purple);
         TileHide30.Set("EyeOff", "Hide", v.Hide30 != "" ? v.Hide30 : "30 min", false);
         TileHide120.Set("EyeOff", "Hide", v.Hide120 != "" ? v.Hide120 : "2 hours", false);
         TilePcc.Set("LayoutDashboard", "PCC", "Open it", false, Tones.Blue);
-        ShapePick.Select(Shape.Notch ? "notch" : "pill");
+        TileShape.Set(Shape.Notch ? "PanelTop" : "Minus", "Shape", Shape.Notch ? "Notch" : "Pill", false);
+        TileLock.Set("Lock", "Lock", "This PC", false);
+        TileWifi.Set(_wifi == false ? "WifiOff" : "Wifi", "Wi-Fi", _wifi == null ? "â€”" : _wifi.Value ? "On" : "Off", _wifi == true, Tones.Blue);
+        TileBt.Set("Bluetooth", "Bluetooth", _bt == null ? "â€”" : _bt.Value ? "On" : "Off", _bt == true, Tones.Blue);
+        TileNight.Set("Moon", "Night light", _night == null ? "Settings" : _night.Value ? "On" : "Off", _night == true, Tones.Orange);
+        var (has, pct, charging) = LookFeatures.Battery();
+        TileBattery.Set(charging ? "BatteryCharging" : "Battery", has ? pct + "%" : "Power", has ? (charging ? "Plugged in" : "On battery") : "Plugged in", charging, Tones.Green);
+        PowerPick.Select(_power ?? "");
     }
 
     public void SetNotch(bool notch)
     {
         if (Shape.Notch == notch) return;
         Shape.Notch = notch;
-        ShapePick.Select(notch ? "notch" : "pill");
         Place();
+        RefreshControls();
         Shape.InvalidateVisual();
         SetShapeSize(_mode == Mode.Open ? OpenSize() : _mode == Mode.Hud ? HudSize() : CompactSize(), true);
         ShapeChanged?.Invoke(notch);

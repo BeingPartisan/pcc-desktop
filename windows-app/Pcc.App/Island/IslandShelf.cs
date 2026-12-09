@@ -146,6 +146,9 @@ public sealed class IslandShelf
 
     void BuildShelf(IslandWindow w, UIElementCollection body)
     {
+        // Files moved or deleted since they were dropped leave the shelf.
+        if (_shelf.RemoveAll(p => !File.Exists(p) && !Directory.Exists(p)) > 0)
+            try { File.WriteAllText(_file, JsonSerializer.Serialize(_shelf)); } catch { }
         body.Add(Header("Shelf", _shelf.Count > 0 ? Pill(w, "Clear", ClearShelf) : new FrameworkElement()));
         if (_shelf.Count == 0)
         {
@@ -201,7 +204,9 @@ public sealed class IslandShelf
             var p = e.GetPosition(tile);
             if (Math.Abs(p.X - d.X) < 4 && Math.Abs(p.Y - d.Y) < 4) return;
             down = null;
-            try { DragDrop.DoDragDrop(tile, new DataObject(DataFormats.FileDrop, new[] { path }), DragDropEffects.Copy | DragDropEffects.Move); } catch { }
+            // Always a copy: the file stays where it is (and on the shelf).
+            try { DragDrop.DoDragDrop(tile, new DataObject(DataFormats.FileDrop, new[] { path }), DragDropEffects.Copy); } catch { }
+            if (!File.Exists(path) && !Directory.Exists(path)) Remove(path);
         };
         tile.PreviewMouseLeftButtonUp += (_, _) => down = null;
         return tile;

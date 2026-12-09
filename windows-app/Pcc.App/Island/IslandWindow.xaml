@@ -41,12 +41,12 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Margin" Value="0,0,6,6"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Bg" Background="#2C2C2E" CornerRadius="999" Padding="11,4">
+            <Border x:Name="Bg" Background="#2C2C2E" CornerRadius="9" Padding="10,0" MinHeight="26">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -315,16 +315,31 @@
             </Grid.ColumnDefinitions>
             <local:LevelTile x:Name="BrightTile" Margin="0,0,8,0" Width="56" IconKind="Sun"/>
             <local:LevelTile x:Name="VolTile" Grid.Column="1" Margin="0,0,8,0" Width="56" IconKind="Volume2"/>
-            <UniformGrid Grid.Column="2" Rows="2" Columns="3">
-              <local:ToggleTile x:Name="TileFocus" Margin="0,0,8,8"/>
-              <local:ToggleTile x:Name="TileMute" Margin="0,0,8,8"/>
-              <local:ToggleTile x:Name="TileLook" Margin="0,0,0,8"/>
-              <local:ToggleTile x:Name="TileHide30" Margin="0,0,8,0"/>
-              <local:ToggleTile x:Name="TileHide120" Margin="0,0,8,0"/>
-              <local:ToggleTile x:Name="TilePcc" Margin="0"/>
-            </UniformGrid>
+            <!-- Page 1: Windows' switches (NotchPixel's set). Page 2: PCC's own. Scroll over them to flip. -->
+            <Grid x:Name="TilePages" Grid.Column="2" Background="Transparent">
+              <UniformGrid x:Name="TilesSystem" Rows="2" Columns="3">
+                <local:ToggleTile x:Name="TileWifi" Margin="0,0,8,8"/>
+                <local:ToggleTile x:Name="TileBt" Margin="0,0,8,8"/>
+                <local:ToggleTile x:Name="TileNight" Margin="0,0,0,8"/>
+                <local:ToggleTile x:Name="TileFocus" Margin="0,0,8,0"/>
+                <local:ToggleTile x:Name="TileMute" Margin="0,0,8,0"/>
+                <local:ToggleTile x:Name="TileBattery" Margin="0"/>
+              </UniformGrid>
+              <UniformGrid x:Name="TilesPcc" Rows="2" Columns="3" Visibility="Collapsed">
+                <local:ToggleTile x:Name="TileLook" Margin="0,0,8,8"/>
+                <local:ToggleTile x:Name="TileHide30" Margin="0,0,8,8"/>
+                <local:ToggleTile x:Name="TileHide120" Margin="0,0,0,8"/>
+                <local:ToggleTile x:Name="TileShape" Margin="0,0,8,0"/>
+                <local:ToggleTile x:Name="TileLock" Margin="0,0,8,0"/>
+                <local:ToggleTile x:Name="TilePcc" Margin="0"/>
+              </UniformGrid>
+            </Grid>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-7">
+              <Ellipse x:Name="PageDot1" Width="4" Height="4" Fill="#EFEDE8" Margin="2,0"/>
+              <Ellipse x:Name="PageDot2" Width="4" Height="4" Fill="#55EFEDE8" Margin="2,0"/>
+            </StackPanel>
           </Grid>
-          <local:Segmented x:Name="ShapePick" Grid.Row="1" Margin="0,8,0,0"/>
+          <local:Segmented x:Name="PowerPick" Grid.Row="1" Margin="0,10,0,0"/>
         </Grid>
 
         <!-- The text box: a note, a task, or a message to a channel -->

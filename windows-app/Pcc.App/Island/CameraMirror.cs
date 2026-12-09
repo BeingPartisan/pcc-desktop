@@ -38,26 +38,40 @@ public sealed class CameraMirror
     public async Task StartAsync()
     {
         if (On) return;
-        _starting = true; Problem = ""; Changed?.Invoke();
+        _starting = true; Problem = ""; _toldFormat = false; Changed?.Invoke();
         try
         {
             var groups = await MediaFrameSourceGroup.FindAllAsync();
             var group = groups.FirstOrDefault(g => g.SourceInfos.Any(s => s.SourceKind == MediaFrameSourceKind.Color));
             if (group == null) { Problem = "No camera found"; return; }
-            _capture = new MediaCapture();
-            await _capture.InitializeAsync(new MediaCaptureInitializationSettings
+            // Its own control first (best picture); shared when a call app already has the camera.
+            foreach (var mode in new[] { MediaCaptureSharingMode.ExclusiveControl, MediaCaptureSharingMode.SharedReadOnly })
             {
-                SourceGroup = group,
-                SharingMode = MediaCaptureSharingMode.SharedReadOnly,   // a call app can keep using it
-                MemoryPreference = MediaCaptureMemoryPreference.Cpu,
-                StreamingCaptureMode = StreamingCaptureMode.Video,
-            });
+                try
+                {
+                    _capture = new MediaCapture();
+                    await _capture.InitializeAsync(new MediaCaptureInitializationSettings
+                    {
+                        SourceGroup = group,
+                        SharingMode = mode,
+                        MemoryPreference = MediaCaptureMemoryPreference.Cpu,
+                        StreamingCaptureMode = StreamingCaptureMode.Video,
+                    });
+                    break;
+                }
+                catch (UnauthorizedAccessException) { throw; }
+                catch (Exception ex) when (mode == MediaCaptureSharingMode.ExclusiveControl) { _log.Info("call", "camera busy, sharing it: " + ex.Message); try { _capture?.Dispose(); } catch { } _capture = null; }
+            }
+            if (_capture == null) throw new InvalidOperationException("no camera");
             var source = _capture.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color && s.Info.MediaStreamType == Windows.Media.Capture.MediaStreamType.VideoPreview)
                       ?? _capture.FrameSources.Values.First(s => s.Info.SourceKind == MediaFrameSourceKind.Color);
             _reader = await _capture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8);
             _reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
             _reader.FrameArrived += OnFrame;
-            await _reader.StartAsync();
+            var status = await _reader.StartAsync();
+            if (status != MediaFrameReaderStartStatus.Success) { _log.Warn("call", "camera reader: " + status); Problem = "The camera couldn't be opened"; Stop(); return; }
+            _frames = 0;
+            _ = Task.Delay(4000).ContinueWith(_ => { if (_reader != null && _frames == 0) _log.Warn("call", "camera: no frames after 4 s"); });
         }
         catch (UnauthorizedAccessException) { Problem = "Camera access is off in Windows"; Stop(); }
         catch (Exception ex) { Problem = "The camera couldn't be opened"; _log.Warn("call", "camera: " + ex.Message); Stop(); }
@@ -75,14 +89,24 @@ public sealed class CameraMirror
         Changed?.Invoke();
     }
 
+    int _frames;
+    bool _toldFormat;
+
     void OnFrame(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
     {
         if (_busy || DateTime.Now - _lastFrame < TimeSpan.FromMilliseconds(50)) return;   // ~20 frames a second is plenty
         using var frame = sender.TryAcquireLatestFrame();
-        var sb = frame?.VideoMediaFrame?.SoftwareBitmap;
-        if (sb == null) return;
+        var vf = frame?.VideoMediaFrame;
+        if (vf == null) return;
+        SoftwareBitmap? owned = null;
+        var sb = vf.SoftwareBitmap;
         try
         {
+            // Some cameras (and shared mode) hand over a GPU picture instead: copy it out.
+            if (sb == null && vf.Direct3DSurface != null) sb = owned = SoftwareBitmap.CreateCopyFromSurfaceAsync(vf.Direct3DSurface).AsTask().GetAwaiter().GetResult();
+            if (sb == null) return;
+            _frames++;
+            if (!_toldFormat) { _toldFormat = true; _log.Info("call", $"camera frames: {sb.PixelWidth}x{sb.PixelHeight} {sb.BitmapPixelFormat}"); }
             using var bgra = sb.BitmapPixelFormat == BitmapPixelFormat.Bgra8 && sb.BitmapAlphaMode != BitmapAlphaMode.Straight
                 ? SoftwareBitmap.Copy(sb) : SoftwareBitmap.Convert(sb, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
             int w = bgra.PixelWidth, h = bgra.PixelHeight;
@@ -105,6 +129,7 @@ public sealed class CameraMirror
                 finally { _busy = false; }
             }));
         }
-        catch { _busy = false; }
+        catch (Exception ex) { _busy = false; if (_frames < 3) _log.Warn("call", "camera frame: " + ex.Message); }
+        finally { owned?.Dispose(); }
     }
 }

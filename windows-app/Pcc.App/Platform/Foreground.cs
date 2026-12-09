@@ -19,6 +19,11 @@ public static class Foreground
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+
+    /// <summary>The class name of the window in front (for the log).</summary>
+    public static string FrontClass() { var cls = new StringBuilder(256); Native.GetClassName(GetForegroundWindow(), cls, cls.Capacity); return cls.ToString(); }
 
     static readonly uint Self = (uint)Environment.ProcessId;
     static readonly string[] DesktopClasses = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd" };
@@ -32,6 +37,8 @@ public static class Foreground
         var cls = new StringBuilder(256);
         Native.GetClassName(h, cls, cls.Capacity);
         if (Array.IndexOf(DesktopClasses, cls.ToString()) >= 0) return "desktop";
+        // A window you can't see (a closed Store app's leftover frame is "cloaked") doesn't count as full screen.
+        if (!IsWindowVisible(h) || (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0)) return "normal";
         if (IsZoomed(h)) return "maximized";
         if (!Native.GetWindowRect(h, out var r)) return "normal";
         var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };

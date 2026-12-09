@@ -58,6 +58,15 @@ public sealed class IslandHost
         _media = media; _volume = volume; _settings = settings; _log = log; _bridge = bridge; _dashActive = dashActive; _showDash = showDash;
         Foreground.Watch();
         Foreground.Changed += _ => ApplyVisibility();
+        // Safety net: if an island window ever ends up hidden when nothing asked for it, bring it back.
+        var guard = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        guard.Tick += (_, _) =>
+        {
+            if (IsSnoozed) return;
+            foreach (var w in _wins)
+                if (!w.IsVisible) { _log.Warn("island", "the island was hidden without a reason; showing it again"); try { w.Show(); } catch { } }
+        };
+        guard.Start();
         _activity = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _activity.Tick += (_, _) => TrackActivity();
         _activity.Start();
@@ -346,11 +355,14 @@ public sealed class IslandHost
 
     // --- hiding ---
 
+    bool _lastHide;
+
     void ApplyVisibility()
     {
         if (_wins.Count == 0) return;
         string front = Foreground.Current;
         bool hide = (_hide is "fullscreen" or "shrink" or "slim" && front == "fullscreen") || (_hide == "maximized" && front is "fullscreen" or "maximized");
+        if (hide != _lastHide) { _lastHide = hide; _log.Info("island", hide ? $"hiding: {front} window in front ({Pcc.App.Platform.Foreground.FrontClass()})" : "showing again"); }
         // Over PCC itself it's just a handle: everything it shows is in the app anyway,
         // and a full island would sit on PCC's own buttons. (The island itself in front doesn't count.)
         bool overSelf = front == "self" && _dashActive();

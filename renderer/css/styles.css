@@ -997,6 +997,9 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(.7);}
 :root[data-theme="light"] .rail{background:rgba(0,0,0,.035);}
 :root[data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator{filter:none;}
 :root[data-theme="light"] .game-tile-icon{background:rgba(0,0,0,.05);}
+/* Native PCC draws minimise / maximise / close over the page's top-right 55px: pop-up boxes keep clear of them. */
+:root[data-native] #settings-overlay, :root[data-native] #slot-overlay, :root[data-native] #eval-overlay, :root[data-native] #update-overlay, :root[data-native] #welcome-overlay, :root[data-native] #feedback-overlay, :root[data-native] #import-overlay, :root[data-native] #whats-new-overlay{padding-top:55px; box-sizing:border-box;}
+:root[data-native] #settings-modal{height:min(580px, calc(100vh - 79px));}
 :root[data-theme="light"] #cmd-palette-overlay, :root[data-theme="light"] #settings-overlay, :root[data-theme="light"] #console-overlay, :root[data-theme="light"] #slot-overlay, :root[data-theme="light"] #eval-overlay, :root[data-theme="light"] #update-overlay, :root[data-theme="light"] #welcome-overlay, :root[data-theme="light"] #feedback-overlay, :root[data-theme="light"] #import-overlay, :root[data-theme="light"] #whats-new-overlay{background:rgba(0,0,0,.3);}
 /* These stay dark in both themes: a terminal-style log, and text over a photo */
 #console-modal{--tint:255,255,255; --ink:#F3F2EE; --ink-dim:#8F8E97; --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.18); --panel-alt:rgba(255,255,255,.045); --amber:#F4B860; --red:#FF7A85; --accent-text:var(--accent); color:var(--ink);}

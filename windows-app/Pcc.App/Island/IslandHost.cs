@@ -125,7 +125,8 @@ public sealed class IslandHost
         Shelf?.WatchScreenshots(_opt.Shots && _opt.Tabs.Contains("shelf"));
         if (Shelf != null) Shelf.ClipboardOn = _opt.Tabs.Contains("clipboard");
         Notifications?.SetOn(_opt.Tabs.Contains("notifications"));
-        Agents?.SetOn(_opt.Tabs.Contains("agents"));   // no clipboard tab, no history kept
+        Agents?.SetOn(_opt.Tabs.Contains("agents"));
+        if (!_opt.Tabs.Contains("phone")) Phone?.Stop();   // no clipboard tab, no history kept
         SyncScreens();
         foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); w.ApplyTabs(); if (_hasState) w.SetState(Merge(_state)); }
         ApplyVisibility();
@@ -177,6 +178,28 @@ public sealed class IslandHost
             AddTab(value);
             value.Changed += () => { foreach (var w in _wins) w.SetNoteBadge(value.Unseen > 0); };
             value.Arrived += n => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("notification", "", n.App + ": " + (n.Title != "" ? n.Title : n.Body))); };
+        }
+    }
+
+    IslandPhone? _phone;
+    public IslandPhone? Phone
+    {
+        get => _phone;
+        set
+        {
+            _phone = value;
+            if (value == null) return;
+            AddTab(value);
+            value.FilesReceived += files =>
+            {
+                Shelf?.Add(files);
+                foreach (var w in _wins) w.ShowPop(new Pop("phone", "", "From your phone: " + System.IO.Path.GetFileName(files[0])));
+            };
+            value.TextReceived += text =>
+            {
+                try { System.Windows.Clipboard.SetText(text); } catch { }
+                foreach (var w in _wins) w.ShowPop(new Pop("phone", "", "Text from your phone copied"));
+            };
         }
     }
 

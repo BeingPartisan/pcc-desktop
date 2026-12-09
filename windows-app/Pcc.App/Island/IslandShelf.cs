@@ -78,6 +78,8 @@ public sealed class IslandShelf : IIslandTab
         Save();
     }
 
+    /// <summary>The files on the Shelf, newest first.</summary>
+    public IReadOnlyList<string> Files => _shelf;
     public void Remove(string path) { _shelf.Remove(path); Save(); }
     public void ClearShelf() { _shelf.Clear(); Save(); }
 

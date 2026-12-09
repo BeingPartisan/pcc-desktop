@@ -27,6 +27,8 @@ internal sealed class TaskbarHost
     readonly Func<(float volume, bool muted)?> _volume;
     TaskbarWindow? _win;
     PreviewWindow? _preview;
+    NumberKeys? _keys;
+    volatile List<AppSlot> _slots = [];
     AppSlot? _hoverApp;
     double _hoverX, _hoverTop;
     DateTime _hoverSince, _hoverGone;
@@ -119,6 +121,8 @@ internal sealed class TaskbarHost
             if (ticks % 20 == 10) { KeepOnTop(); if (_hideWindows && DateTime.Now > _peekUntil && !Peeking() && ShellWindows.WindowsBarVisible) ShellWindows.HideWindowsBar(); }
         };
         _timer.Start();
+        // Win+1..9 / Win+0 open the Nth app (Win+Shift+number: a new one), like Windows' own taskbar.
+        _keys = new NumberKeys(i => i < _slots.Count, (i, fresh) => Application.Current?.Dispatcher.BeginInvoke(() => OpenNth(i, fresh)));
         Foreground.Changed += OnFront;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplays;
         _log.Info("taskbar", "on");
@@ -128,6 +132,7 @@ internal sealed class TaskbarHost
     {
         _on = false;
         _timer?.Stop(); _timer = null;
+        _keys?.Dispose(); _keys = null;
         Foreground.Changed -= OnFront;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplays;
         if (_win != null)
@@ -252,6 +257,7 @@ internal sealed class TaskbarHost
             });
         }
         _win.SetApps(slots);
+        _slots = slots;
         if (_preview?.Open == true && _preview.ShowingFor is AppSlot shown)
         {
             var now = slots.FirstOrDefault(x => Same(x.Key, shown.Key));
@@ -297,6 +303,13 @@ internal sealed class TaskbarHost
     }
 
     // ===== Clicks =====
+
+    void OpenNth(int i, bool fresh)
+    {
+        var list = _slots;
+        if (i >= list.Count) return;
+        OnAppClick(list[i], fresh ? MouseButton.Middle : MouseButton.Left);
+    }
 
     void OnAppClick(AppSlot a, MouseButton b)
     {

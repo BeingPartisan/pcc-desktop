@@ -37,6 +37,7 @@ public sealed class IslandAgents : IIslandTab
 
     string Url => $"http://127.0.0.1:{_port}/pcc-agents";
 
+    readonly HashSet<string> _logged = [];
     public IslandAgents(Log log, int port) { _log = log; _port = port; }
 
     void Bump() { _version++; Changed?.Invoke(); }
@@ -121,12 +122,15 @@ public sealed class IslandAgents : IIslandTab
             var r = d.RootElement;
             string Str(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
             string ev = Str("hook_event_name"), id = Str("session_id"), cwd = Str("cwd");
+            if (_logged.Add(source + ev)) _log.Info("agents", $"first {ev} from {source}");
             if (id == "") return;
             string who = source == "codex" ? "Codex" : "Claude";
             if (ev == "SessionEnd") { _agents.Remove(id); Bump(); return; }
             if (!_agents.TryGetValue(id, out var a)) _agents[id] = a = new Agent { Id = id };
             a.Tool = source == "codex" ? "Codex" : "Claude Code";
             if (cwd != "") a.Project = Path.GetFileName(cwd.TrimEnd('\\', '/'));
+            // Codex's desktop app gives chats without a project a scratch folder (Documents\Codex\<date>\<word>).
+            if (source == "codex" && cwd.Replace('/', '\\').Contains(@"\Documents\Codex\", StringComparison.OrdinalIgnoreCase)) a.Project = "Codex chat";
             if (a.Project == "") a.Project = a.Tool;
             a.Seen = DateTime.Now;
             var was = a.State;
@@ -157,6 +161,18 @@ public sealed class IslandAgents : IIslandTab
     }
 
     /// <summary>PCC.exe --agent-hook codex PORT: Codex runs this for each hook; it passes the hook on to the island, quietly.</summary>
+    /// <summary>The relay's last few results, for working out why the island isn't hearing an agent.</summary>
+    static void Trace(string what)
+    {
+        try
+        {
+            var f = Path.Combine(Path.GetTempPath(), "pcc-agent-hook.txt");
+            if (File.Exists(f) && new FileInfo(f).Length > 20_000) File.Delete(f);
+            File.AppendAllText(f, $"{DateTime.Now:HH:mm:ss} {what}{Environment.NewLine}");
+        }
+        catch { }
+    }
+
     public static int Relay(string source, string port)
     {
         try
@@ -167,9 +183,10 @@ public sealed class IslandAgents : IIslandTab
             using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) };
             var content = new System.Net.Http.ByteArrayContent(ms.ToArray());
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-            http.PostAsync($"http://127.0.0.1:{int.Parse(port)}/pcc-agents?source={Uri.EscapeDataString(source)}", content).Wait(2500);
+            var res = http.PostAsync($"http://127.0.0.1:{int.Parse(port)}/pcc-agents?source={Uri.EscapeDataString(source)}", content);
+            Trace(res.Wait(2500) ? $"sent {ms.Length} bytes: {(int)res.Result.StatusCode}" : $"no answer from port {port} ({ms.Length} bytes)");
         }
-        catch { }
+        catch (Exception ex) { Trace("failed: " + (ex.InnerException ?? ex).Message); }
         return 0;   // never in Codex's way, even when PCC is closed
     }
 
@@ -195,7 +212,9 @@ public sealed class IslandAgents : IIslandTab
     void ConnectCodex(bool on)
     {
         string exe = Environment.ProcessPath ?? "PCC.exe";
-        string cmd = $"\"{exe}\" --agent-hook codex {_port}";
+        // Codex runs hooks through PowerShell on Windows, where a quoted path on its own doesn't run;
+        // "cmd /c" works the same from PowerShell and from cmd.
+        string cmd = $"cmd /c \"{exe}\" --agent-hook codex {_port}";
         Edit(CodexFile, CodexEvents, "--agent-hook", on,
             () => new JsonObject { ["type"] = "command", ["command"] = cmd, ["commandWindows"] = cmd, ["timeout"] = 3 }, "Codex");
         if (on) Alert?.Invoke("Codex", "Last step: quit Codex fully (tray too), reopen it, then trust PCC in Settings › Hooks");

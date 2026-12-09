@@ -198,7 +198,7 @@ public sealed class IslandAgents : IIslandTab
         string cmd = $"\"{exe}\" --agent-hook codex {_port}";
         Edit(CodexFile, CodexEvents, "--agent-hook", on,
             () => new JsonObject { ["type"] = "command", ["command"] = cmd, ["commandWindows"] = cmd, ["timeout"] = 3 }, "Codex");
-        if (on) Alert?.Invoke("Codex", "One more step: type /hooks in Codex and trust PCC's hooks");
+        if (on) Alert?.Invoke("Codex", "Last step: quit Codex fully (tray too), reopen it, then trust PCC in Settings › Hooks");
     }
 
     /// <summary>Takes PCC's hooks out of a settings file (found by mark) and, when on, puts fresh ones in. Keeps a backup first.</summary>
@@ -259,7 +259,7 @@ public sealed class IslandAgents : IIslandTab
         if (CodexInstalled || codex)
         {
             var c = new Button { Content = codex ? "Disconnect Codex" : "Connect Codex", Style = (Style)w.FindResource("Chip"), Margin = new Thickness(3, 0, 0, 0),
-                ToolTip = codex ? "Takes PCC's hooks out of Codex's hooks.json" : "Adds hooks to Codex's hooks.json (a backup is kept). Then type /hooks in Codex and trust PCC's once." };
+                ToolTip = codex ? "Takes PCC's hooks out of Codex's hooks.json" : "Adds hooks to Codex's hooks.json (a backup is kept). Then restart Codex and trust PCC's once in Settings › Hooks (or /hooks in the Codex CLI)." };
             c.Click += (_, e) => { e.Handled = true; ConnectCodex(!codex); };
             row.Children.Add(c);
         }

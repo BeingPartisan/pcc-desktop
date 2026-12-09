@@ -92,6 +92,7 @@ public sealed class IslandHost
             IgnoreApps = ignore,
             Popups = B(c, "popups", true),
             Rest = S(c, "rest", "strip") == "line" ? "line" : "strip",
+            Shots = B(c, "shots", true),
             Pet = S(c, "pet", "off") is "cat" or "dog" or "bunny" ? S(c, "pet", "off") : "off",
         };
         if (!_breaks) { _activeMinutes = 0; SetNudge(null); }
@@ -118,6 +119,7 @@ public sealed class IslandHost
             }
             catch (Exception ex) { _log.Warn("island", "pop-ups unavailable: " + ex.Message); }
         }
+        Shelf?.WatchScreenshots(_opt.Shots);
         SyncScreens();
         foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); if (_hasState) w.SetState(Merge(_state)); }
         ApplyVisibility();
@@ -129,7 +131,13 @@ public sealed class IslandHost
     public IslandShelf? Shelf
     {
         get => _shelf;
-        set { _shelf = value; if (value != null) value.Changed += () => { foreach (var w in _wins) w.RefreshPage(); }; }
+        set
+        {
+            _shelf = value;
+            if (value == null) return;
+            value.Changed += () => { foreach (var w in _wins) w.RefreshPage(); };
+            value.ScreenshotAdded += _ => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("shot", "", "Screenshot on the Shelf")); };
+        }
     }
 
     void SyncScreens()

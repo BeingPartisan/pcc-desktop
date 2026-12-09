@@ -79,6 +79,48 @@ public sealed class IslandShelf
     public void Remove(string path) { _shelf.Remove(path); Save(); }
     public void ClearShelf() { _shelf.Clear(); Save(); }
 
+    // ===== Screenshots =====
+
+    FileSystemWatcher? _shots;
+    /// <summary>A new screenshot was put on the Shelf.</summary>
+    public event Action<string>? ScreenshotAdded;
+
+    /// <summary>Screenshots Windows saves (Win+PrtScn, Snipping Tool) land on the Shelf while this is on.</summary>
+    public void WatchScreenshots(bool on)
+    {
+        if (!on) { _shots?.Dispose(); _shots = null; return; }
+        if (_shots != null) return;
+        var folder = ScreenshotsFolder();
+        if (folder == null || !Directory.Exists(folder)) { _log.Info("shelf", "no Screenshots folder to watch"); return; }
+        try
+        {
+            var ui = Application.Current.Dispatcher;
+            _shots = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName, IncludeSubdirectories = false };
+            _shots.Created += (_, e) =>
+            {
+                if (System.IO.Path.GetExtension(e.FullPath).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg")) return;
+                ui.BeginInvoke(new Action(() => { Add([e.FullPath]); ScreenshotAdded?.Invoke(e.FullPath); }));
+            };
+            _shots.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) { _log.Warn("shelf", "can't watch screenshots: " + ex.Message); }
+    }
+
+    static string? ScreenshotsFolder()
+    {
+        // Windows' own Screenshots folder (it can be moved), else Pictures\Screenshots.
+        try
+        {
+            var id = new Guid("b7bede81-df94-4682-a7d8-57a52620b86f");
+            if (SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out var p) == 0) { var s = System.Runtime.InteropServices.Marshal.PtrToStringUni(p); System.Runtime.InteropServices.Marshal.FreeCoTaskMem(p); return s; }
+        }
+        catch { }
+        return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+
     // ===== Clipboard =====
 
     /// <summary>The clipboard changed: remember what's on it (text or files).</summary>

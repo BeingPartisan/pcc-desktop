@@ -483,6 +483,7 @@ public partial class IslandWindow : Window
         "caps" => "Type",
         "num" => "Keyboard",
         "copied" => "Copy",
+        "shot" => "Image",
         "mic" => p.Text.Contains("muted", StringComparison.OrdinalIgnoreCase) ? "MicOff" : "Mic",
         _ => "",
     };

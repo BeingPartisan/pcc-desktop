@@ -68,6 +68,7 @@ const PREF_DEFAULTS = {
   islandHoverOnly: false,     // hidden until the pointer comes near
   islandBlur: false,          // real Windows blur behind it (NotchPixel's default look is solid)
   islandStyle: 'classic',     // 'classic' (black and white, like NotchPixel) | 'theme' (your colour theme)
+  islandShots: true,          // screenshots land on the island's Shelf (native only)
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
   islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups

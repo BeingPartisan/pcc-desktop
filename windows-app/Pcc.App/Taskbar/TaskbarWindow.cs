@@ -95,8 +95,9 @@ internal sealed class TaskbarWindow : Window
     /// <summary>Test command: pretend the pointer is over the Nth app (or nowhere).</summary>
     public void FakeHover(int? app) { _view.Fake(app); }
 
-    /// <summary>0 = in place, 1 = tucked away below the screen edge.</summary>
-    public double Tuck { get => _view.Tuck; set { _view.Tuck = value; _view.InvalidateVisual(); } }
+    /// <summary>Where the bar is heading: 0 = in place, 1 = tucked away below the screen edge. It slides there every frame.</summary>
+    public double TuckTarget { get => _view.TuckTarget; set { if (_view.TuckTarget == value) return; _view.TuckTarget = value; _view.Animate(); } }
+    public double Tuck => _view.Tuck;
 
     /// <summary>Where the bar is right now, in screen pixels (for "is the pointer on it?").</summary>
     public Rect BarOnScreen()
@@ -125,7 +126,7 @@ internal sealed class TaskbarWindow : Window
         public double DockSize = 1.4;
         public Color Accent = Color.FromRgb(0x0A, 0x84, 0xFF);
         public string Wifi = "Wifi", Volume = "Volume2", Battery = "";
-        public double Tuck;
+        public double Tuck, TuckTarget;
         public Rect BarRect;
 
         record Slot(string Kind, double Width, AppSlot? App = null, bool Swells = false);
@@ -497,8 +498,11 @@ internal sealed class TaskbarWindow : Window
             double target = over ? 1 : 0;
             _peak += (target - _peak) * (1 - Math.Exp(-dt * 14));
             if (Math.Abs(target - _peak) < 0.002) _peak = target;
+            // Sliding away or back: quick out of the way, a touch quicker coming back.
+            Tuck += (TuckTarget - Tuck) * (1 - Math.Exp(-dt * (TuckTarget < Tuck ? 16 : 11)));
+            if (Math.Abs(TuckTarget - Tuck) < 0.002) Tuck = TuckTarget;
             InvalidateVisual();
-            if (!over && _peak == 0)
+            if (!over && _peak == 0 && Tuck == TuckTarget)
             {
                 _pointer = null;
                 CompositionTarget.Rendering -= Step;

@@ -93,14 +93,14 @@ internal sealed class TaskbarHost
         };
         _win.Show();
         Refresh();
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };   // the bottom edge answers within a frame or three
         int ticks = 0;
         _timer.Tick += (_, _) =>
         {
             ticks++;
             StepTuck();
-            if (ticks % 10 == 0) Refresh();
-            if (ticks % 10 == 5) { KeepOnTop(); if (_hideWindows && DateTime.Now > _peekUntil && !Peeking() && ShellWindows.WindowsBarVisible) ShellWindows.HideWindowsBar(); }
+            if (ticks % 20 == 0) Refresh();
+            if (ticks % 20 == 10) { KeepOnTop(); if (_hideWindows && DateTime.Now > _peekUntil && !Peeking() && ShellWindows.WindowsBarVisible) ShellWindows.HideWindowsBar(); }
         };
         _timer.Start();
         Foreground.Changed += OnFront;
@@ -362,9 +362,8 @@ internal sealed class TaskbarHost
         if (!covered) _tuckTarget = 0;
         else if (atEdge || onBar || _hovering) _tuckTarget = 0;
         else if ((DateTime.Now - _leftAt).TotalMilliseconds > 600) _tuckTarget = 1;
-        if (Math.Abs(_tuck - _tuckTarget) < 0.01) { if (_tuck != _tuckTarget) { _tuck = _tuckTarget; _win.Tuck = _tuck; } return; }
-        _tuck += (_tuckTarget - _tuck) * 0.45;
-        _win.Tuck = _tuck;
+        _win.TuckTarget = _tuckTarget;   // the window slides there smoothly, every frame
+        _tuck = _win.Tuck;
     }
 
     static bool OnMainScreen(IntPtr h)

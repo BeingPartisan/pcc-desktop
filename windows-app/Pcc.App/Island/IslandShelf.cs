@@ -57,6 +57,7 @@ public sealed class IslandShelf
 
     void Save()
     {
+        TidyShots();
         try { File.WriteAllText(_file, JsonSerializer.Serialize(_shelf)); } catch (Exception ex) { _log.Warn("shelf", "couldn't save the shelf: " + ex.Message); }
         Bump();
     }
@@ -88,6 +89,7 @@ public sealed class IslandShelf
     /// <summary>Screenshots Windows saves (Win+PrtScn, Snipping Tool) land on the Shelf while this is on.</summary>
     public void WatchScreenshots(bool on)
     {
+        _shotsOn = on;
         if (!on) { _shots?.Dispose(); _shots = null; return; }
         if (_shots != null) return;
         var folder = ScreenshotsFolder();
@@ -99,12 +101,77 @@ public sealed class IslandShelf
             _shots.Created += (_, e) =>
             {
                 if (System.IO.Path.GetExtension(e.FullPath).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg")) return;
-                ui.BeginInvoke(new Action(() => { Add([e.FullPath]); ScreenshotAdded?.Invoke(e.FullPath); }));
+                ui.BeginInvoke(new Action(() => { _lastShotFile = DateTime.Now; Add([e.FullPath]); ScreenshotAdded?.Invoke(e.FullPath); }));
             };
             _shots.EnableRaisingEvents = true;
         }
         catch (Exception ex) { _log.Warn("shelf", "can't watch screenshots: " + ex.Message); }
     }
+
+    bool _shotsOn;
+    DateTime _lastShotFile = DateTime.MinValue;
+    string ShotsDir => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_file) ?? ".", "shelf-screenshots");
+
+    /// <summary>
+    /// A screenshot copied without saving (Win+Shift+S, PrtScn, Snipping Tool's Copy): PCC keeps a copy
+    /// in its own folder and puts it on the Shelf. Only images from Windows' screenshot tools, never
+    /// pictures copied from other apps. If Snipping Tool also saved it to Screenshots, that copy is used.
+    /// </summary>
+    void MaybeClipboardShot(IDataObject data)
+    {
+        if (!_shotsOn || !data.GetDataPresent(DataFormats.Bitmap)) return;
+        if (!FromScreenshotTool()) return;
+        BitmapSource? img = null;
+        try { img = Clipboard.GetImage(); } catch { }
+        if (img == null) return;
+        img.Freeze();
+        var copiedAt = DateTime.Now;
+        // Give Snipping Tool a moment to save its own file; use that one if it does.
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            if (_lastShotFile >= copiedAt.AddSeconds(-3)) return;
+            try
+            {
+                Directory.CreateDirectory(ShotsDir);
+                var path = System.IO.Path.Combine(ShotsDir, $"Screenshot {copiedAt:yyyy-MM-dd HHmmss}.png");
+                using (var fs = File.Create(path)) { var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); enc.Save(fs); }
+                Add([path]);
+                ScreenshotAdded?.Invoke(path);
+            }
+            catch (Exception ex) { _log.Warn("shelf", "couldn't keep the copied screenshot: " + ex.Message); }
+        };
+        t.Start();
+    }
+
+    static bool FromScreenshotTool()
+    {
+        try
+        {
+            var owner = GetClipboardOwner();
+            if (owner == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(owner, out uint pid);
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName.ToLowerInvariant() is "snippingtool" or "screenclippinghost" or "screensketch";
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Deletes PCC's own kept screenshots that are no longer on the Shelf.</summary>
+    void TidyShots()
+    {
+        try
+        {
+            if (!Directory.Exists(ShotsDir)) return;
+            foreach (var f in Directory.GetFiles(ShotsDir, "*.png"))
+                if (!_shelf.Contains(f, StringComparer.OrdinalIgnoreCase)) File.Delete(f);
+        }
+        catch { }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
     static string? ScreenshotsFolder()
     {
@@ -126,11 +193,13 @@ public sealed class IslandShelf
     /// <summary>The clipboard changed: remember what's on it (text or files).</summary>
     public void OnClipboard()
     {
-        if (!ClipboardOn || DateTime.Now < _ignoreClipUntil) return;
+        if (DateTime.Now < _ignoreClipUntil) return;
         try
         {
             var data = Clipboard.GetDataObject();
             if (data == null) return;
+            MaybeClipboardShot(data);
+            if (!ClipboardOn) return;
             // Password managers ask clipboard watchers to look away.
             if (data.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing")) return;
             if (data.GetDataPresent("CanIncludeInClipboardHistory") && data.GetData("CanIncludeInClipboardHistory") is MemoryStream ms && ms.Length >= 4 && BitConverter.ToInt32(ms.ToArray(), 0) == 0) return;

@@ -395,7 +395,7 @@ public partial class IslandWindow
         var v = _view;
         // Today: notes, tasks and channels; Messages: channels only.
         var modes = _lastTab == "messages" ? v.Modes.Where(m => m.Id is not ("note" or "task")).ToList()
-            : v.Modes.Where(m => m.Id is "note" or "task").Concat(Tools).Concat(v.Modes.Where(m => m.Id is not ("note" or "task"))).ToList();
+            : v.Modes.Where(m => m.Id is "note" or "task").Concat(v.Capture ? Tools : []).Concat(v.Modes.Where(m => m.Id is not ("note" or "task"))).ToList();
         if (!here || modes.Count == 0) { ComposeBar.Visibility = Visibility.Collapsed; return; }
         ComposeBar.Visibility = Visibility.Visible;
         if (!modes.Any(m => m.Id == _composeMode)) _composeMode = modes[0].Id;

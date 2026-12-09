@@ -61,7 +61,7 @@ const PREF_DEFAULTS = {
   islandPosition: 'center',   // 'left' | 'center' | 'right'
   islandHide: 'shrink',       // when another app's window is in front: 'never' | 'fullscreen' (hide for full screen) |
                               // 'shrink' (that, and become a small handle over maximised windows) | 'maximized' (hide for both)
-  islandCapture: true,
+  islandCapture: false,       // the island's text box (note, task, sum, remind); off unless wanted
   // The native app's island (PCC 3): where and how it shows. Electron PCC ignores these.
   islandEdge: 'top',          // 'top' | 'left' | 'right' (a small tab in the middle of a side edge)
   islandAllScreens: false,    // an island on every screen

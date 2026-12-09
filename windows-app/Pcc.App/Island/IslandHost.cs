@@ -226,8 +226,23 @@ public sealed class IslandHost
             if (value == null) return;
             AddTab(value);
             value.SetUse(_micUse, _camUse);
+            value.Meeting = CurrentClass;
             value.CallChanged += app => { if (app != null && _opt.Popups && _opt.Tabs.Contains("call") && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("mic", "", "Call started · " + app)); };
         }
+    }
+
+    /// <summary>The class going on right now (from the timetable the dashboard sends), for the Call tab's meeting clock.</summary>
+    (string, DateTime)? CurrentClass()
+    {
+        if (!_hasState || !_state.TryGetProperty("classes", out var cl) || cl.ValueKind != JsonValueKind.Array) return null;
+        long now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        foreach (var c in cl.EnumerateArray())
+        {
+            if (!c.TryGetProperty("start", out var st) || !c.TryGetProperty("end", out var en) || !st.TryGetInt64(out var s0) || !en.TryGetInt64(out var e0)) continue;
+            if (s0 <= now && now < e0)
+                return (c.TryGetProperty("subject", out var sj) ? sj.GetString() ?? "Class" : "Class", DateTimeOffset.FromUnixTimeMilliseconds(e0).LocalDateTime);
+        }
+        return null;
     }
 
     IslandWeb? _web;

@@ -32,6 +32,9 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // PCC.exe --agent-hook codex PORT: passes a Codex hook on to the island (see Island/IslandAgents.cs); first, so it's quick.
+        if (args.Length >= 3 && args[0] == "--agent-hook") { Environment.Exit(Island.IslandAgents.Relay(args[1], args[2])); return; }
+
         // Install / update / uninstall steps run here and exit early when the installer asks.
         VelopackApp.Build().Run();
 

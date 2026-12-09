@@ -22,9 +22,8 @@ namespace Pcc.App.Island;
 public sealed class IslandAgents : IIslandTab
 {
     public enum State { Working, Done, NeedsYou }
-    public sealed class Agent { public string Id = "", Project = "", Note = ""; public State State; public DateTime Since = DateTime.Now; }
+    public sealed class Agent { public string Id = "", Project = "", Note = "", Tool = "Claude Code"; public State State; public DateTime Since = DateTime.Now, Seen = DateTime.Now; }
 
-    static readonly string[] Events = ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd"];
     readonly Log _log;
     readonly int _port;
     readonly Dictionary<string, Agent> _agents = new();
@@ -37,7 +36,6 @@ public sealed class IslandAgents : IIslandTab
     public event Action<string, string>? Alert;
 
     string Url => $"http://127.0.0.1:{_port}/pcc-agents";
-    static string Settings => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json");
 
     public IslandAgents(Log log, int port) { _log = log; _port = port; }
 
@@ -80,6 +78,7 @@ public sealed class IslandAgents : IIslandTab
                 var s = c.GetStream();
                 var buf = new byte[64 * 1024];
                 int got = 0, headEnd = -1, length = 0;
+                string source = "claude";
                 while (got < buf.Length)
                 {
                     int n = await s.ReadAsync(buf.AsMemory(got));
@@ -92,6 +91,7 @@ public sealed class IslandAgents : IIslandTab
                         {
                             var head = Encoding.ASCII.GetString(buf, 0, headEnd);
                             if (!head.StartsWith("POST /pcc-agents")) break;
+                            source = head.Split("\r\n")[0].Contains("source=codex") ? "codex" : "claude";
                             var cl = head.Split("\r\n").FirstOrDefault(h => h.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
                             length = cl != null && int.TryParse(cl[15..].Trim(), out var len) ? len : 0;
                         }
@@ -103,7 +103,7 @@ public sealed class IslandAgents : IIslandTab
                 if (headEnd >= 0 && length > 0 && got >= headEnd + 4 + length)
                 {
                     var body = Encoding.UTF8.GetString(buf, headEnd + 4, length);
-                    Application.Current?.Dispatcher.BeginInvoke(new Action(() => Hook(body)));
+                    Application.Current?.Dispatcher.BeginInvoke(new Action(() => Hook(body, source)));
                 }
             }
             catch { }
@@ -112,80 +112,124 @@ public sealed class IslandAgents : IIslandTab
 
     static int IndexOf(byte[] b, int len, ReadOnlySpan<byte> what) => b.AsSpan(0, len).IndexOf(what);
 
-    /// <summary>One hook call from Claude Code.</summary>
-    public void Hook(string json)
+    /// <summary>One hook call from Claude Code or Codex.</summary>
+    public void Hook(string json, string source = "claude")
     {
         try
         {
-            using var d = JsonDocument.Parse(json);
+            using var d = JsonDocument.Parse(json.TrimStart('﻿'));
             var r = d.RootElement;
-            string ev = r.TryGetProperty("hook_event_name", out var e) ? e.GetString() ?? "" : "";
-            string id = r.TryGetProperty("session_id", out var si) ? si.GetString() ?? "" : "";
-            string cwd = r.TryGetProperty("cwd", out var cw) ? cw.GetString() ?? "" : "";
+            string Str(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            string ev = Str("hook_event_name"), id = Str("session_id"), cwd = Str("cwd");
             if (id == "") return;
+            string who = source == "codex" ? "Codex" : "Claude";
             if (ev == "SessionEnd") { _agents.Remove(id); Bump(); return; }
             if (!_agents.TryGetValue(id, out var a)) _agents[id] = a = new Agent { Id = id };
+            a.Tool = source == "codex" ? "Codex" : "Claude Code";
             if (cwd != "") a.Project = Path.GetFileName(cwd.TrimEnd('\\', '/'));
-            if (a.Project == "") a.Project = "Claude Code";
+            if (a.Project == "") a.Project = a.Tool;
+            a.Seen = DateTime.Now;
             var was = a.State;
             switch (ev)
             {
                 case "UserPromptSubmit": a.State = State.Working; a.Note = ""; break;
-                case "Stop": a.State = State.Done; a.Note = ""; Alert?.Invoke(a.Project, "Claude finished"); break;
-                case "Notification":
+                case "Stop": a.State = State.Done; a.Note = ""; Alert?.Invoke(a.Project, who + " finished"); break;
+                case "Notification":   // Claude Code: it's waiting on you
                     a.State = State.NeedsYou;
-                    a.Note = r.TryGetProperty("message", out var m) ? m.GetString() ?? "" : "";
-                    Alert?.Invoke(a.Project, a.Note != "" ? a.Note : "Claude needs you");
+                    a.Note = Str("message");
+                    Alert?.Invoke(a.Project, a.Note != "" ? a.Note : who + " needs you");
+                    break;
+                case "PermissionRequest":   // Codex: about to ask before running something
+                    a.State = State.NeedsYou;
+                    a.Note = r.TryGetProperty("tool_input", out var ti) && ti.ValueKind == JsonValueKind.Object && ti.TryGetProperty("description", out var de) && de.ValueKind == JsonValueKind.String
+                        ? de.GetString() ?? "" : "";
+                    a.Note = a.Note != "" ? "Asks: " + a.Note : "Waiting for your OK";
+                    Alert?.Invoke(a.Project, who + " needs your OK");
                     break;
                 case "SessionStart": a.State = State.Done; break;
             }
             if (a.State != was || ev == "SessionStart") a.Since = DateTime.Now;
+            // Sessions that went quiet hours ago (closed without saying so) leave the list.
+            foreach (var old in _agents.Values.Where(x => x.State != State.Working && DateTime.Now - x.Seen > TimeSpan.FromHours(3)).ToList()) _agents.Remove(old.Id);
             Bump();
         }
         catch (Exception ex) { _log.Warn("agents", "odd hook call: " + ex.Message); }
     }
 
-    // ===== Claude Code's settings =====
-
-    /// <summary>Whether PCC's hooks are in Claude Code's settings.</summary>
-    public bool Connected
-    {
-        get
-        {
-            try { return File.Exists(Settings) && File.ReadAllText(Settings).Contains("/pcc-agents"); } catch { return false; }
-        }
-    }
-
-    void Connect(bool on)
+    /// <summary>PCC.exe --agent-hook codex PORT: Codex runs this for each hook; it passes the hook on to the island, quietly.</summary>
+    public static int Relay(string source, string port)
     {
         try
         {
-            JsonObject root = File.Exists(Settings) ? JsonNode.Parse(File.ReadAllText(Settings), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject ?? new() : new();
-            if (File.Exists(Settings)) File.Copy(Settings, Settings + ".pcc-backup", true);
+            using var stdin = Console.OpenStandardInput();
+            using var ms = new MemoryStream();
+            stdin.CopyTo(ms);
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            var content = new System.Net.Http.ByteArrayContent(ms.ToArray());
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+            http.PostAsync($"http://127.0.0.1:{int.Parse(port)}/pcc-agents?source={Uri.EscapeDataString(source)}", content).Wait(2500);
+        }
+        catch { }
+        return 0;   // never in Codex's way, even when PCC is closed
+    }
+
+    // ===== Claude Code's and Codex's settings =====
+
+    static readonly string[] ClaudeEvents = ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd"];
+    static readonly string[] CodexEvents = ["SessionStart", "UserPromptSubmit", "Stop", "PermissionRequest", "SessionEnd"];
+
+    static string ClaudeFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json");
+    static string CodexHome => Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } h ? h : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+    static string CodexFile => Path.Combine(CodexHome, "hooks.json");
+    static bool CodexInstalled => Directory.Exists(CodexHome);
+
+    static bool Has(string file, string mark) { try { return File.Exists(file) && File.ReadAllText(file).Contains(mark); } catch { return false; } }
+
+    /// <summary>Whether PCC's hooks are in Claude Code's settings.</summary>
+    public bool Connected => Has(ClaudeFile, "/pcc-agents");
+    public bool CodexConnected => Has(CodexFile, "--agent-hook");
+
+    void Connect(bool on) => Edit(ClaudeFile, ClaudeEvents, "/pcc-agents", on,
+        () => new JsonObject { ["type"] = "http", ["url"] = Url, ["timeout"] = 5 }, "Claude Code");
+
+    void ConnectCodex(bool on)
+    {
+        string exe = Environment.ProcessPath ?? "PCC.exe";
+        string cmd = $"\"{exe}\" --agent-hook codex {_port}";
+        Edit(CodexFile, CodexEvents, "--agent-hook", on,
+            () => new JsonObject { ["type"] = "command", ["command"] = cmd, ["commandWindows"] = cmd, ["timeout"] = 3 }, "Codex");
+        if (on) Alert?.Invoke("Codex", "One more step: type /hooks in Codex and trust PCC's hooks");
+    }
+
+    /// <summary>Takes PCC's hooks out of a settings file (found by mark) and, when on, puts fresh ones in. Keeps a backup first.</summary>
+    void Edit(string file, string[] events, string mark, bool on, Func<JsonObject> handler, string name)
+    {
+        try
+        {
+            JsonObject root = File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject ?? new() : new();
+            if (File.Exists(file)) File.Copy(file, file + ".pcc-backup", true);
             var hooks = root["hooks"] as JsonObject;
             if (hooks == null) { if (!on) return; root["hooks"] = hooks = new JsonObject(); }
-            foreach (var ev in Events)
+            foreach (var ev in events)
             {
-                // Take PCC's entries out (so Connect twice doesn't add twice) …
                 if (hooks[ev] is JsonArray list)
                 {
                     for (int i = list.Count - 1; i >= 0; i--)
-                        if (list[i]?.ToJsonString().Contains("/pcc-agents") == true) list.RemoveAt(i);
+                        if (list[i]?.ToJsonString().Contains(mark) == true) list.RemoveAt(i);
                     if (list.Count == 0) hooks.Remove(ev);
                 }
-                // … and put them back when connecting.
                 if (on)
                 {
                     if (hooks[ev] is not JsonArray l2) hooks[ev] = l2 = new JsonArray();
-                    l2.Add(new JsonObject { ["hooks"] = new JsonArray(new JsonObject { ["type"] = "http", ["url"] = Url, ["timeout"] = 5 }) });
+                    l2.Add(new JsonObject { ["hooks"] = new JsonArray(handler()) });
                 }
             }
             if (hooks.Count == 0) root.Remove("hooks");
-            Directory.CreateDirectory(Path.GetDirectoryName(Settings)!);
-            File.WriteAllText(Settings, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            _log.Info("agents", on ? "connected Claude Code (backup: settings.json.pcc-backup)" : "disconnected Claude Code");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            _log.Info("agents", on ? $"connected {name} (backup: {Path.GetFileName(file)}.pcc-backup)" : $"disconnected {name}");
         }
-        catch (Exception ex) { _log.Warn("agents", "couldn't change Claude Code's settings: " + ex.Message); }
+        catch (Exception ex) { _log.Warn("agents", $"couldn't change {name}'s settings: " + ex.Message); }
         Bump();
     }
 
@@ -195,22 +239,31 @@ public sealed class IslandAgents : IIslandTab
 
     public void Build(string tab, IslandWindow w, UIElementCollection body)
     {
-        bool connected = Connected;
+        bool claude = Connected, codex = CodexConnected;
         if (_agents.Count == 0)
         {
-            w.Empty("Terminal", "No agents running", connected
-                ? "Start Claude Code and its sessions show up here."
-                : "Connect Claude Code to see its sessions here and get a heads-up when one finishes.");
+            w.Empty("Terminal", "No agents running", claude || codex
+                ? "Start " + (claude && codex ? "Claude Code or Codex" : claude ? "Claude Code" : "Codex") + " and its sessions show up here."
+                : "Connect Claude Code or Codex to see their sessions here and get a heads-up when one finishes.");
         }
         else
         {
             foreach (var a in _agents.Values.OrderBy(a => a.State == State.NeedsYou ? 0 : a.State == State.Working ? 1 : 2).ThenByDescending(a => a.Since))
                 body.Add(Row(w, a));
         }
-        var b = new Button { Content = connected ? "Disconnect Claude Code" : "Connect Claude Code", Style = (Style)w.FindResource("Chip"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0),
-            ToolTip = connected ? "Takes PCC's hooks out of Claude Code's settings" : "Adds hooks to Claude Code's settings.json (a backup is kept). Needs Claude Code 2.1.63 or newer." };
-        b.Click += (_, e) => { e.Handled = true; Connect(!connected); };
-        body.Add(b);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+        var b = new Button { Content = claude ? "Disconnect Claude Code" : "Connect Claude Code", Style = (Style)w.FindResource("Chip"), Margin = new Thickness(0, 0, 3, 0),
+            ToolTip = claude ? "Takes PCC's hooks out of Claude Code's settings" : "Adds hooks to Claude Code's settings.json (a backup is kept). Needs Claude Code 2.1.63 or newer." };
+        b.Click += (_, e) => { e.Handled = true; Connect(!claude); };
+        row.Children.Add(b);
+        if (CodexInstalled || codex)
+        {
+            var c = new Button { Content = codex ? "Disconnect Codex" : "Connect Codex", Style = (Style)w.FindResource("Chip"), Margin = new Thickness(3, 0, 0, 0),
+                ToolTip = codex ? "Takes PCC's hooks out of Codex's hooks.json" : "Adds hooks to Codex's hooks.json (a backup is kept). Then type /hooks in Codex and trust PCC's once." };
+            c.Click += (_, e) => { e.Handled = true; ConnectCodex(!codex); };
+            row.Children.Add(c);
+        }
+        body.Add(row);
     }
 
     UIElement Row(IslandWindow w, Agent a)
@@ -224,7 +277,7 @@ public sealed class IslandAgents : IIslandTab
         g.Children.Add(new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Fill = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left });
         var s = new StackPanel();
         s.Children.Add(new TextBlock { Text = a.Project, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        string what = a.State switch { State.Working => "Working…", State.NeedsYou => a.Note != "" ? a.Note : "Needs you", _ => "Done, your turn" };
+        string what = a.Tool + " · " + a.State switch { State.Working => "Working…", State.NeedsYou => a.Note != "" ? a.Note : "Needs you", _ => "Done, your turn" };
         s.Children.Add(new TextBlock { Text = what, FontSize = 11.5, Foreground = (Brush)w.FindResource("Dim"), TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(s, 1); g.Children.Add(s);
         var d = DateTime.Now - a.Since;

@@ -176,7 +176,7 @@ public sealed class IslandShelf : IIslandTab
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
-    static string? ScreenshotsFolder()
+    internal static string? ScreenshotsFolder()
     {
         // Windows' own Screenshots folder (it can be moved), else Pictures\Screenshots.
         try

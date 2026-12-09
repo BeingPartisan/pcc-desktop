@@ -422,7 +422,7 @@ public partial class IslandWindow : Window
             "today" => 330,
             "web" or "notifications" => 232,
             "agents" => 220,
-            "launcher" => 160,
+            "launcher" => 180,
             "phone" => 216,
             "call" => 176,
             _ => ComposeBar.Visibility == Visibility.Visible ? 262 : 214,

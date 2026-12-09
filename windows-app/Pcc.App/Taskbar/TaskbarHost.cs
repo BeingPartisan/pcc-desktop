@@ -26,6 +26,10 @@ internal sealed class TaskbarHost
     readonly string _pinsFile;
     readonly Func<(float volume, bool muted)?> _volume;
     TaskbarWindow? _win;
+    PreviewWindow? _preview;
+    AppSlot? _hoverApp;
+    double _hoverX, _hoverTop;
+    DateTime _hoverSince, _hoverGone;
     DispatcherTimer? _timer;
     HwndSource? _hook;
     uint _shellMsg;
@@ -83,6 +87,17 @@ internal sealed class TaskbarHost
         _win.AppMenu += OnAppMenu;
         _win.ButtonClicked += OnButton;
         _win.HoverChanged += h => { _hovering = h; if (!h) _leftAt = DateTime.Now; };
+        _preview = new PreviewWindow();
+        _preview.Chosen += h => { ShellWindows.Activate(h); _win.PreviewFor = null; Refresh(); };
+        _preview.CloseWanted += h => { ShellWindows.Close(h); Application.Current?.Dispatcher.BeginInvoke(() => Refresh(), DispatcherPriority.Background); };
+        _win.AppHover += (app, x, top) =>
+        {
+            if (app?.Key != _hoverApp?.Key) _hoverSince = DateTime.Now;
+            if (app == null && _hoverApp != null) _hoverGone = DateTime.Now;
+            _hoverApp = app; _hoverX = x; _hoverTop = top;
+            // Already open: follow the pointer from app to app straight away.
+            if (app != null && _preview.Open && app.Windows.Count > 0) { _preview.ShowFor(app, x, top); _win.PreviewFor = app.Key; }
+        };
         _win.SourceInitialized += (_, _) =>
         {
             // Windows tells "shell hook" windows when windows open, close, come forward or flash.
@@ -99,6 +114,7 @@ internal sealed class TaskbarHost
         {
             ticks++;
             StepTuck();
+            StepPreview();
             if (ticks % 20 == 0) Refresh();
             if (ticks % 20 == 10) { KeepOnTop(); if (_hideWindows && DateTime.Now > _peekUntil && !Peeking() && ShellWindows.WindowsBarVisible) ShellWindows.HideWindowsBar(); }
         };
@@ -120,6 +136,7 @@ internal sealed class TaskbarHost
             _hook?.RemoveHook(WndProc);
             _win.Close();
         }
+        _preview?.HideNow(); _preview?.Close(); _preview = null;
         _win = null;
         RestoreWindowsBar();
         _log.Info("taskbar", "off");
@@ -235,6 +252,12 @@ internal sealed class TaskbarHost
             });
         }
         _win.SetApps(slots);
+        if (_preview?.Open == true && _preview.ShowingFor is AppSlot shown)
+        {
+            var now = slots.FirstOrDefault(x => Same(x.Key, shown.Key));
+            if (now == null || now.Windows.Count == 0) { _preview.HideSoon(); _win.PreviewFor = null; }
+            else _preview.ShowFor(now, _hoverX, _hoverTop);
+        }
         _win.SetActive(ShellWindows.GetForegroundWindow(), _flashing);
         _win.SetStatus(WifiIcon(), VolumeIcon(), BatteryIcon());
     }
@@ -277,6 +300,7 @@ internal sealed class TaskbarHost
 
     void OnAppClick(AppSlot a, MouseButton b)
     {
+        _preview?.HideNow(); if (_win != null) _win.PreviewFor = null;
         if (b == MouseButton.Middle || a.Windows.Count == 0) { ShellWindows.Launch(a.Launch); return; }
         var fg = ShellWindows.GetForegroundWindow();
         int at = a.Windows.FindIndex(w => w.Handle == fg);
@@ -336,6 +360,23 @@ internal sealed class TaskbarHost
             case "clock": case "bell": ShellWindows.WinKey('N'); break;
             case "desktop": ShellWindows.ToggleDesktop(); break;
             case "tray": _peekUntil = DateTime.Now.AddSeconds(6); ShellWindows.PeekWindowsBar(); break;
+        }
+    }
+
+    // ===== Previews =====
+
+    // Open after the pointer rests on an app for a moment; close once it has left both the bar and the panel.
+    void StepPreview()
+    {
+        if (_preview == null || _win == null) return;
+        if (_hoverApp is AppSlot app && app.Windows.Count > 0)
+        {
+            if (!_preview.Open && (DateTime.Now - _hoverSince).TotalMilliseconds >= 350) { _preview.ShowFor(app, _hoverX, _hoverTop); _win.PreviewFor = app.Key; }
+        }
+        else if (_preview.Open && !_preview.PointerInside && (DateTime.Now - _hoverGone).TotalMilliseconds >= 300)
+        {
+            _preview.HideSoon();
+            _win.PreviewFor = null;
         }
     }
 

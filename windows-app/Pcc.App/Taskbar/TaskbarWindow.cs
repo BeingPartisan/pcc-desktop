@@ -48,6 +48,10 @@ internal sealed class TaskbarWindow : Window
     public event Action<AppSlot>? AppMenu;
     public event Action<string>? ButtonClicked;   // start, tray, quick, clock, bell, desktop
     public event Action<bool>? HoverChanged;
+    /// <summary>The app under the pointer changed (null = none): its middle and the bar's top, in screen pixels.</summary>
+    public event Action<AppSlot?, double, double>? AppHover;
+    /// <summary>The previews are showing for this app: its name stays hidden.</summary>
+    public string? PreviewFor { get => _view.PreviewFor; set { _view.PreviewFor = value; _view.InvalidateVisual(); } }
 
     public TaskbarWindow()
     {
@@ -285,6 +289,7 @@ internal sealed class TaskbarWindow : Window
         void DrawTip(DrawingContext dc, double top)
         {
             if (_hover == null || _pressed != null) return;
+            if (_hover.Kind == "app" && _hover.App!.Key == PreviewFor) return;
             string text = TipText(_hover);
             if (text == "") return;
             if (_tipText == null || _tipFor != text)
@@ -421,6 +426,7 @@ internal sealed class TaskbarWindow : Window
         protected override void OnMouseLeave(MouseEventArgs e) => Animate();
 
         // Where the pointer really is, in this element's units (null when it's off the window).
+        public string? PreviewFor;
         public double? FakeX;   // test command: pretend the pointer is here
         Point? Cursor()
         {
@@ -458,6 +464,19 @@ internal sealed class TaskbarWindow : Window
         }
 
         void ShowTip() => InvalidateVisual();
+
+        AppSlot? _reported;
+        void ReportHover()
+        {
+            var app = _hover?.Kind == "app" ? _hover.App : null;
+            if (app == null && _reported == null) return;
+            if (app == null || !Native.GetWindowRect(_w._hwnd, out var r)) { _reported = null; _w.AppHover?.Invoke(null, 0, 0); return; }
+            double k = (r.Right - r.Left) / Math.Max(1, ActualWidth);
+            var rect = _placed.FirstOrDefault(x => x.slot == _hover).rect;
+            double bump = Dock ? 24 * (DockSize - 1) * _peak : 0;
+            _reported = app;
+            _w.AppHover?.Invoke(app, r.Left + (rect.X + rect.Width / 2) * k, r.Top + (BarRect.Top - bump) * k);
+        }
 
         static string TipText(Slot s) => s.Kind switch
         {
@@ -502,6 +521,7 @@ internal sealed class TaskbarWindow : Window
                 if (s != _hover) { _hover = s; ShowTip(); }
             }
             else if (_hover != null) { _hover = null; InvalidateVisual(); }
+            ReportHover();
             double target = over ? 1 : 0;
             _peak += (target - _peak) * (1 - Math.Exp(-dt * 14));
             if (Math.Abs(target - _peak) < 0.002) _peak = target;

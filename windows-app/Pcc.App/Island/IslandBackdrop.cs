@@ -78,12 +78,25 @@ public sealed class IslandBackdrop : IDisposable
             return;
         }
         var now = (x, y, w, h);
-        if (now == _last && _shown) return;
+        if (now == _last && _shown)
+        {
+            // Windows can reshuffle the stack (a full-screen app coming and going): every half second, make sure
+            // the blur is still under the island and not over it (it would hide the island behind a blurred box).
+            if (Environment.TickCount64 - _lastStack > 500)
+            {
+                _lastStack = Environment.TickCount64;
+                Monitors.SetWindowPos(island, new IntPtr(-1) /* topmost */, 0, 0, 0, 0, Monitors.SWP_NOMOVE | Monitors.SWP_NOSIZE | Monitors.SWP_NOACTIVATE);
+                Monitors.SetWindowPos(_hwnd, island, 0, 0, 0, 0, Monitors.SWP_NOMOVE | Monitors.SWP_NOSIZE | Monitors.SWP_NOACTIVATE);
+            }
+            return;
+        }
         _last = now;
         // Under the island (insert after it = just below it in the stack).
         Monitors.SetWindowPos(_hwnd, island, x, y, w, h, Monitors.SWP_NOACTIVATE | Monitors.SWP_SHOWWINDOW);
         _shown = true;
     }
+
+    long _lastStack;
 
     public void Dispose() => _win.Close();
 }

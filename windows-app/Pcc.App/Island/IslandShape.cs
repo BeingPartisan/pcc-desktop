@@ -53,7 +53,8 @@ public sealed class IslandShape : FrameworkElement
         var g = new StreamGeometry();
         using (var c = g.Open())
         {
-            double x = b.X, w = b.Width, h = b.Height, e = Ear;
+            // The ears can't reach below where the bottom corners start, or they poke out under a thin bar.
+            double x = b.X, w = b.Width, h = b.Height, e = Math.Max(0, Math.Min(Ear, h - r));
             c.BeginFigure(new Point(x - e, 0), true, true);
             c.QuadraticBezierTo(new Point(x, 0), new Point(x, e), true, true);
             c.LineTo(new Point(x, h - r), true, true);

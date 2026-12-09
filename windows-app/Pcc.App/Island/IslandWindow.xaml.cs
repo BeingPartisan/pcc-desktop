@@ -424,7 +424,7 @@ public partial class IslandWindow : Window
             "agents" => 220,
             "launcher" => 180,
             "phone" => 216,
-            "call" => 196,
+            "call" => 176,
             _ => ComposeBar.Visibility == Visibility.Visible ? 262 : 214,
         };
         if (_lastTab == "messages" && _composing) h = 300;

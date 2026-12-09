@@ -86,6 +86,8 @@ internal sealed class TaskbarHost
     void Start()
     {
         _on = true;
+        // Remember Windows' own bar setting before PCC's tray starts (after that, the question would reach PCC's tray, not Windows).
+        if (_hideWindows && !_settings.Get("taskbarHidWindows", false)) _settings.Set("taskbarWindowsState", ShellWindows.WindowsBarState());
         _pins = LoadPins();
         _win = new TaskbarWindow { Style = _style, Dock = _dock };
         _win.AppClicked += OnAppClick;
@@ -171,6 +173,9 @@ internal sealed class TaskbarHost
 
     // ===== Windows' own taskbar =====
 
+    string GuardFlag => Path.Combine(Path.GetDirectoryName(_pinsFile)!, "taskbar-windows-hidden.flag");
+    bool _guarded;
+
     void HideWindowsBar()
     {
         if (!_settings.Get("taskbarHidWindows", false))
@@ -178,11 +183,20 @@ internal sealed class TaskbarHost
             _settings.Set("taskbarWindowsState", ShellWindows.WindowsBarState());
             _settings.Set("taskbarHidWindows", true);
         }
+        // A watcher brings Windows' bar back if PCC ends without doing it.
+        if (!_guarded)
+        {
+            try { File.WriteAllText(GuardFlag, Environment.ProcessId.ToString()); } catch { }
+            _guarded = TaskbarGuard.Start(_settings.Get("taskbarWindowsState", 2), GuardFlag);
+            _log.Info("taskbar", _guarded ? "watcher on: Windows' taskbar comes back even if PCC is ended" : "the watcher could not start");
+        }
         ShellWindows.HideWindowsBar();
     }
 
     void RestoreWindowsBar()
     {
+        try { File.Delete(GuardFlag); } catch { }
+        _guarded = false;
         if (!_settings.Get("taskbarHidWindows", false)) return;
         ShellWindows.ShowWindowsBar(_settings.Get("taskbarWindowsState", 2));
         _settings.Set("taskbarHidWindows", false);

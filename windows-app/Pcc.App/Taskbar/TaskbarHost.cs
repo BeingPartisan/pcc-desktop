@@ -90,6 +90,7 @@ internal sealed class TaskbarHost
         _win = new TaskbarWindow { Style = _style, Dock = _dock };
         _win.AppClicked += OnAppClick;
         _win.AppMenu += OnAppMenu;
+        _win.AppsReordered += OnReorder;
         _win.ButtonClicked += OnButton;
         _win.HoverChanged += h => { _hovering = h; if (!h) _leftAt = DateTime.Now; };
         _preview = new PreviewWindow();
@@ -406,6 +407,21 @@ internal sealed class TaskbarHost
         }
     }
 
+    // ===== Dragged into a new order =====
+
+    void OnReorder(List<AppSlot> apps)
+    {
+        _preview?.HideNow(); if (_win != null) _win.PreviewFor = null;
+        string PinKey(Pin p) => p.AppId != "" ? p.AppId : p.Target != "" ? p.Target : p.Path;
+        var pinned = apps.Where(a => a.Pinned).Select(a => a.Key).ToList();
+        _pins = _pins.OrderBy(p => { int i = pinned.FindIndex(k => Same(k, PinKey(p))); return i < 0 ? int.MaxValue : i; }).ToList();
+        SavePins(_pins);
+        var rest = apps.Where(a => !a.Pinned).Select(a => a.Key).ToList();
+        _order.Sort((a, b) => rest.FindIndex(k => Same(k, a)).CompareTo(rest.FindIndex(k => Same(k, b))));
+        _log.Info("taskbar", "apps moved: " + string.Join(", ", apps.Select(a => a.Name)));
+        Refresh();
+    }
+
     // ===== Tray icons =====
 
     void ShowTray()
@@ -538,6 +554,7 @@ internal sealed class TaskbarHost
 
     public void FakeHover(int? app) => _win?.FakeHover(app);
     public void FakeClick(string button) => OnButton(button);
+    public void FakeDrag(int from, int to, bool drop) => _log.Info("taskbar", "drag: " + (_win?.FakeDrag(from, to, drop) ?? "off"));
     public void FakeTrayClick(string name, bool right)
     {
         var t = _tray?.Items().FirstOrDefault(i => i.Title.Contains(name, StringComparison.OrdinalIgnoreCase));

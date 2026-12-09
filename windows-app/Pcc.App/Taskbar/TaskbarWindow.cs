@@ -46,6 +46,8 @@ internal sealed class TaskbarWindow : Window
 
     public event Action<AppSlot, MouseButton>? AppClicked;
     public event Action<AppSlot>? AppMenu;
+    /// <summary>An app was dragged to a new place: the apps in their new order.</summary>
+    public event Action<List<AppSlot>>? AppsReordered;
     public event Action<string>? ButtonClicked;   // start, tray, quick, clock, bell, desktop
     /// <summary>A tray icon on the bar was clicked: which, with which button, where it is on screen (pixels).</summary>
     public event Action<TrayItem, MouseButton, Rect>? TrayClicked;
@@ -102,6 +104,8 @@ internal sealed class TaskbarWindow : Window
 
     /// <summary>Test command: pretend the pointer is over the Nth app (or nowhere).</summary>
     public void FakeHover(int? app) { _view.Fake(app); }
+    /// <summary>Test command: hold the Nth app as if dragged over the Mth place (drop = let go there).</summary>
+    public string FakeDrag(int from, int to, bool drop) => _view.FakeDrag(from, to, drop);
 
     /// <summary>Where the bar is heading: 0 = in place, 1 = tucked away below the screen edge. It slides there every frame.</summary>
     public double TuckTarget { get => _view.TuckTarget; set { if (_view.TuckTarget == value) return; _view.TuckTarget = value; _view.Animate(); } }
@@ -122,6 +126,7 @@ internal sealed class TaskbarWindow : Window
 
     internal void RaiseApp(AppSlot a, MouseButton b) => AppClicked?.Invoke(a, b);
     internal void RaiseMenu(AppSlot a) => AppMenu?.Invoke(a);
+    internal void RaiseReorder(List<AppSlot> apps) => AppsReordered?.Invoke(apps);
     internal void RaiseButton(string id) => ButtonClicked?.Invoke(id);
     internal void RaiseTray(TrayItem t, MouseButton b, Rect at) => TrayClicked?.Invoke(t, b, at);
 
@@ -194,6 +199,9 @@ internal sealed class TaskbarWindow : Window
             _slots.Add(new Slot("bell", 34));
             _slots.Add(new Slot("desktop", 12));
             if (_hover != null) _hover = _slots.FirstOrDefault(s => s.Kind == _hover.Kind && s.App?.Key == _hover.App?.Key && s.TrayIcon?.Key == _hover.TrayIcon?.Key);
+            Slot? Again(Slot? old) => old == null ? null : _slots.FirstOrDefault(s => s.Kind == old.Kind && s.App?.Key == old.App?.Key && s.TrayIcon?.Key == old.TrayIcon?.Key);
+            _dragging = Again(_dragging);
+            _pressed = Again(_pressed);
             _time = Text(time, 12.5, FontWeights.SemiBold, Text1);
             _date = Text(date, 11, FontWeights.Regular, Text2);
             WantWidth = Pad * 2 + _slots.Sum(s => s.Width) + Gap * (_slots.Count - 1) + 2 * (Flare + 200);   // room for a long name (up to 396 wide) over the end apps
@@ -216,18 +224,19 @@ internal sealed class TaskbarWindow : Window
         Rect Arrange(out double bulge, out double bulgeX, out double bulgeR)
         {
             _placed.Clear();
+            var order = DragOrder();
             double baseW = Pad * 2 + _slots.Sum(s => s.Width) + Gap * (_slots.Count - 1);
             double cx = ActualWidth / 2;
             double left0 = cx - baseW / 2;
             // The swell, worked out on where the slots would be without it.
             var scales = new double[_slots.Count];
             double x = left0 + Pad, extra = 0, maxS = 1;
-            for (int i = 0; i < _slots.Count; i++)
+            for (int i = 0; i < order.Count; i++)
             {
-                var s = _slots[i];
+                var s = order[i];
                 double c = x + s.Width / 2;
                 double sc = 1;
-                if (Dock && s.Swells && _pointer is Point p && _peak > 0.001)
+                if (Dock && s.Swells && _dragging == null && _pointer is Point p && _peak > 0.001)
                 {
                     double d = Math.Abs(p.X - c);
                     if (d < Reach) sc = 1 + (DockSize - 1) * 0.5 * (1 + Math.Cos(Math.PI * d / Reach)) * _peak;
@@ -241,16 +250,53 @@ internal sealed class TaskbarWindow : Window
             double bottom = ActualHeight - (Style == "island" ? 8 : 0) + Tuck * (BarH + 16);
             var bar = new Rect(cx - width / 2, bottom - BarH, width, BarH);
             x = bar.Left + Pad;
-            for (int i = 0; i < _slots.Count; i++)
+            for (int i = 0; i < order.Count; i++)
             {
-                double w = _slots[i].Width + (scales[i] - 1) * _slots[i].Width * 0.6;
-                _placed.Add((new Rect(x, bar.Top, w, BarH), _slots[i], scales[i]));
+                double w = order[i].Width + (scales[i] - 1) * order[i].Width * 0.6;
+                _placed.Add((new Rect(x, bar.Top, w, BarH), order[i], scales[i]));
                 x += w + Gap;
             }
             bulge = Dock ? 24 * (DockSize - 1) * _peak : 0;
             bulgeX = _pointer?.X ?? cx;
             bulgeR = Reach + extra / 2 + 30;
             return bar;
+        }
+
+        // ===== Dragging an app to a new place =====
+
+        Slot? _dragging;
+        double _downX, _dragX;
+        int _dropAt = -1;   // where among the apps it would land
+
+        // The slots with the dragged app moved to where it would drop: among its own kind (pins with pins).
+        List<Slot> DragOrder()
+        {
+            if (_dragging == null) return _slots;
+            var apps = _slots.Where(s => s.Kind == "app").ToList();
+            int from = apps.IndexOf(_dragging);
+            if (from < 0) return _slots;
+            var others = apps.Where(s => s != _dragging).ToList();
+            // Where the pointer is, measured on the bar laid out without the dragged app.
+            double left = BarRect.Left + Pad + _slots[0].Width + Gap;
+            int at = 0;
+            for (int i = 0; i < others.Count; i++) { if (_dragX > left + (others[i].Width + Gap) / 2) at = i + 1; left += others[i].Width + Gap; }
+            int pins = others.Count(s => s.App!.Pinned);
+            at = _dragging.App!.Pinned ? Math.Min(at, pins) : Math.Max(at, pins);
+            _dropAt = at;
+            others.Insert(at, _dragging);
+            var list = new List<Slot>(_slots.Count);
+            int k = 0;
+            foreach (var s in _slots) list.Add(s.Kind == "app" ? others[k++] : s);
+            return list;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            Animate();
+            if (_pressed?.Kind != "app" || e.LeftButton != MouseButtonState.Pressed) return;
+            double x = e.GetPosition(this).X;
+            if (_dragging == null && Math.Abs(x - _downX) > 6) { _dragging = _pressed; _hover = null; }
+            if (_dragging != null) { _dragX = x; InvalidateVisual(); }
         }
 
         // ===== Drawing =====
@@ -271,7 +317,7 @@ internal sealed class TaskbarWindow : Window
                 switch (s.Kind)
                 {
                     case "start": DrawStart(dc, r.X + r.Width / 2, mid - 2, sc); break;
-                    case "app": DrawApp(dc, r, s.App!, sc); break;
+                    case "app": if (s != _dragging) DrawApp(dc, r, s.App!, sc); break;
                     case "divider": dc.DrawLine(Divider, new Point(Math.Round(r.X + r.Width / 2) + 0.5, mid - 10), new Point(Math.Round(r.X + r.Width / 2) + 0.5, mid + 10)); break;
                     case "tray": DrawIcon(dc, "ChevronUp", r.X + r.Width / 2, mid, 14, Text2); break;
                     case "trayicon": if (s.TrayIcon!.Icon != null) dc.DrawImage(s.TrayIcon.Icon, new Rect(Math.Round(r.X + r.Width / 2 - 8), Math.Round(mid - 8), 16, 16)); break;
@@ -292,6 +338,11 @@ internal sealed class TaskbarWindow : Window
                 }
             }
             dc.Pop();
+            if (_dragging != null)   // the dragged app follows the pointer, lifted a little
+            {
+                var r = _placed.FirstOrDefault(x => x.slot == _dragging).rect;
+                DrawApp(dc, new Rect(_dragX - r.Width / 2, r.Y - 6, r.Width, r.Height), _dragging.App!, 1.1);
+            }
             DrawTip(dc, bar.Top - bulge);
         }
 
@@ -299,7 +350,7 @@ internal sealed class TaskbarWindow : Window
         // the text + 24 (at most 396 wide, then "…"), kept 8 px inside the edges. As NotchPixel does it.
         void DrawTip(DrawingContext dc, double top)
         {
-            if (_hover == null || _pressed != null) return;
+            if (_hover == null || _pressed != null || _dragging != null) return;
             if (_hover.Kind == "app" && _hover.App!.Key == PreviewFor) return;
             string text = TipText(_hover);
             if (text == "") return;
@@ -432,7 +483,6 @@ internal sealed class TaskbarWindow : Window
             BarRect.Contains(h.HitPoint) || (Dock && _peak > 0.05 && new Rect(BarRect.X, BarRect.Y - Room, BarRect.Width, Room).Contains(h.HitPoint) && SlotAt(new Point(h.HitPoint.X, BarRect.Y + 1)) != null)
                 ? new PointHitTestResult(this, h.HitPoint) : null;
 
-        protected override void OnMouseMove(MouseEventArgs e) => Animate();
         protected override void OnMouseEnter(MouseEventArgs e) => Animate();
         protected override void OnMouseLeave(MouseEventArgs e) => Animate();
 
@@ -453,6 +503,7 @@ internal sealed class TaskbarWindow : Window
         protected override void OnMouseDown(MouseButtonEventArgs e)
         {
             _pressed = _hover;
+            _downX = e.GetPosition(this).X;
             InvalidateVisual();
             CaptureMouse();
             e.Handled = true;
@@ -463,6 +514,15 @@ internal sealed class TaskbarWindow : Window
             ReleaseMouseCapture();
             var s = _pressed;
             _pressed = null;
+            if (_dragging != null)
+            {
+                var moved = DragOrder().Where(x => x.Kind == "app").Select(x => x.App!).ToList();
+                _dragging = null;
+                InvalidateVisual();
+                e.Handled = true;
+                if (!moved.SequenceEqual(Apps)) _w.RaiseReorder(moved);
+                return;
+            }
             InvalidateVisual();
             if (s == null || s != _hover) return;
             e.Handled = true;
@@ -521,6 +581,20 @@ internal sealed class TaskbarWindow : Window
 
         // Every frame while the pointer is near: read it, ease the swell towards it (NotchPixel's
         // numbers), and redraw. Stops by itself once the pointer has gone and the swell has settled.
+        public string FakeDrag(int from, int to, bool drop)
+        {
+            var apps = _placed.Where(x => x.slot.Kind == "app").ToList();
+            if (from < 0 || from >= apps.Count || to < 0 || to >= apps.Count) return $"no such app ({apps.Count} placed)";
+            if (_dragging == null) { _dragging = apps[from].slot; _dragX = apps[to].rect.X + apps[to].rect.Width / 2 + (to > from ? 4 : -4); }
+            InvalidateVisual();
+            if (!drop) return $"holding at {_dragX:0}, would drop at {_dropAt}";
+            var moved = DragOrder().Where(x => x.Kind == "app").Select(x => x.App!).ToList();
+            _dragging = null;
+            InvalidateVisual();
+            if (!moved.SequenceEqual(Apps)) _w.RaiseReorder(moved);
+            return $"dropped at {_dropAt}: " + string.Join(", ", moved.Select(a => a.Name));
+        }
+
         public void Fake(int? app)
         {
             var apps = _placed.Where(x => x.slot.Kind == "app").ToList();

@@ -99,7 +99,7 @@ public sealed class Host
         try { await _media.StartAsync(); } catch (Exception ex) { _log.Warn("island", "no media sessions: " + ex.Message); }
         _island = new IslandHost(_media, _volume, _settings, _log, _bridge, () => _dash is { IsActive: true }, () => _dash?.ShowAndFocus())
         {
-            Shelf = new IslandShelf(_paths.File("shelf.json"), _log),
+            Shelf = new IslandShelf(_paths.File("shelf.json"), _log, _paths.File("snippets.dat")),
         };
         _island.UpdateAction += type => _updates?.FromIsland(type);
         // The island's bars and music look hear the system sound only while they need it.

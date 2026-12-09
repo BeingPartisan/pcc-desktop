@@ -23,8 +23,11 @@ public sealed record ClipItem(string Kind, string Text, string[] Files, DateTime
 
 public sealed class IslandShelf
 {
-    const int MaxClips = 40, MaxShelf = 30;
+    const int MaxClips = 40, MaxShelf = 30, MaxSnippets = 40;
     readonly string _file;
+    // Saved snippets: text you bookmark from the clipboard; kept across restarts, encrypted for this Windows user.
+    readonly Pcc.App.Platform.Secrets.FileSecret? _snipFile;
+    readonly List<string> _snippets = new();
     readonly Log _log;
     readonly List<string> _shelf = new();
     readonly List<ClipItem> _clips = new();
@@ -35,9 +38,15 @@ public sealed class IslandShelf
     public event Action? Changed;
     public bool ClipboardOn { get; set; } = true;
 
-    public IslandShelf(string file, Log log)
+    public IslandShelf(string file, Log log, string? snippetsFile = null)
     {
         _file = file; _log = log;
+        if (snippetsFile != null)
+        {
+            _snipFile = new Pcc.App.Platform.Secrets.FileSecret(snippetsFile, "pcc-island-snippets");
+            try { if (_snipFile.Load() is string j) _snippets.AddRange(JsonSerializer.Deserialize<string[]>(j) ?? []); }
+            catch (Exception ex) { _log.Warn("shelf", "couldn't read saved snippets: " + ex.Message); }
+        }
         try
         {
             if (File.Exists(file))
@@ -113,6 +122,36 @@ public sealed class IslandShelf
     }
 
     public void ClearClips() { _clips.Clear(); Bump(); }
+
+    // ===== Saved snippets =====
+
+    public bool IsSaved(string text) => _snippets.Contains(text);
+
+    /// <summary>Which clipboard cards show: all, text, link, files or saved.</summary>
+    public void SetFilter(string f) { _filter = f; Bump(); }
+
+    public void ToggleSaved(string text)
+    {
+        if (!_snippets.Remove(text))
+        {
+            _snippets.Insert(0, text);
+            while (_snippets.Count > MaxSnippets) _snippets.RemoveAt(_snippets.Count - 1);
+        }
+        SaveSnippets();
+    }
+
+    void SaveSnippets()
+    {
+        try { _snipFile?.Save(_snippets.Count == 0 ? null : JsonSerializer.Serialize(_snippets)); }
+        catch (Exception ex) { _log.Warn("shelf", "couldn't save snippets: " + ex.Message); }
+        Bump();
+    }
+
+    void CopySnippet(string text)
+    {
+        try { _ignoreClipUntil = DateTime.Now.AddMilliseconds(600); Clipboard.SetText(text); }
+        catch (Exception ex) { _log.Warn("clipboard", "couldn't copy: " + ex.Message); }
+    }
 
     // ===== Drawing the pages =====
 
@@ -258,7 +297,7 @@ public sealed class IslandShelf
     void BuildClipboard(IslandWindow w, UIElementCollection body)
     {
         var chips = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (id, label) in new[] { ("all", "All"), ("text", "Text"), ("link", "Links"), ("files", "Files") })
+        foreach (var (id, label) in new[] { ("all", "All"), ("text", "Text"), ("link", "Links"), ("files", "Files"), ("saved", "Saved") })
         {
             var b = Pill(w, label, () => { _filter = id; Bump(); }, on: _filter == id);
             b.Margin = new Thickness(0, 0, 6, 0);
@@ -266,13 +305,21 @@ public sealed class IslandShelf
         }
         var head = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         head.Children.Add(chips);
-        if (_clips.Count > 0)
+        if (_clips.Count > 0 && _filter != "saved")
         {
             var clear = Pill(w, "Clear", ClearClips);
             clear.HorizontalAlignment = HorizontalAlignment.Right;
             head.Children.Add(clear);
         }
         body.Add(head);
+        if (_filter == "saved")
+        {
+            if (_snippets.Count == 0) { w.Empty("Bookmark", "No snippets yet", "Bookmark a text card and it stays here, even after PCC closes."); return; }
+            var srow = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var t in _snippets) srow.Children.Add(SnippetCard(t));
+            body.Add(Sideways(srow));
+            return;
+        }
         var shown = _clips.Where(c => _filter == "all" || c.Kind == _filter).ToList();
         if (shown.Count == 0)
         {
@@ -299,7 +346,21 @@ public sealed class IslandShelf
         kind.Children.Add(new Icon { Kind = c.Kind switch { "link" => "Link", "files" => "File", _ => "Type" }, Size = 11, Foreground = Dim });
         kind.Children.Add(new TextBlock { Text = c.Kind switch { "link" => "Link", "files" => "Files", _ => "Text" }, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Dim, Margin = new Thickness(4, 0, 0, 0) });
         tg.Children.Add(kind);
-        tg.Children.Add(new TextBlock { Text = (newest ? "● " : "") + Ago(c.At), FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Dim, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+        var when = new TextBlock { Text = (newest ? "● " : "") + Ago(c.At), FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Dim, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        tg.Children.Add(when);
+        if (c.Kind != "files")
+        {
+            // Bookmark: shows on hover (or always once saved); keeps the text in Saved.
+            bool saved = IsSaved(c.Text);
+            var mark = new Border { Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(3, 2, 0, 2),
+                ToolTip = saved ? "Saved. Click to forget it" : "Save it as a snippet", Visibility = saved ? Visibility.Visible : Visibility.Collapsed,
+                Child = new Icon { Kind = saved ? "BookmarkCheck" : "Bookmark", Size = 12, Foreground = saved ? Brushes.White : Dim } };
+            mark.MouseLeftButtonUp += (_, e) => { e.Handled = true; ToggleSaved(c.Text); };
+            tg.Children.Add(mark);
+            card.MouseEnter += (_, _) => { mark.Visibility = Visibility.Visible; when.Visibility = Visibility.Hidden; };
+            card.MouseLeave += (_, _) => { if (!saved) mark.Visibility = Visibility.Collapsed; when.Visibility = saved ? Visibility.Hidden : Visibility.Visible; };
+            if (saved) when.Visibility = Visibility.Hidden;
+        }
         top.Child = tg;
         g.Children.Add(top);
         var text = new TextBlock { Text = c.Text.Length > 300 ? c.Text[..300] : c.Text, FontSize = 12, FontWeight = newest ? FontWeights.Normal : FontWeights.Medium, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(9, 7, 9, 0) };
@@ -312,6 +373,34 @@ public sealed class IslandShelf
         card.MouseEnter += (_, _) => card.Background = new SolidColorBrush(Tones.TileHover);
         card.MouseLeave += (_, _) => card.Background = TileBg;
         card.MouseLeftButtonUp += (_, e) => { e.Handled = true; CopyBack(c); };
+        return card;
+    }
+
+    UIElement SnippetCard(string t)
+    {
+        var card = new Border { Width = 116, Height = 108, CornerRadius = new CornerRadius(14), Background = TileBg, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, ToolTip = "Click to copy" };
+        var g = new Grid();
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
+        g.RowDefinitions.Add(new RowDefinition());
+        var top = new Border { Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2D)), CornerRadius = new CornerRadius(14, 14, 0, 0) };
+        var tg = new Grid { Margin = new Thickness(9, 0, 7, 0) };
+        var kind = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        kind.Children.Add(new Icon { Kind = "Bookmark", Size = 11, Foreground = Dim });
+        kind.Children.Add(new TextBlock { Text = LooksLikeLink(t) ? "Link" : "Snippet", FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Dim, Margin = new Thickness(4, 0, 0, 0) });
+        tg.Children.Add(kind);
+        var x = new Border { Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(4, 2, 0, 2), ToolTip = "Remove this snippet",
+            Child = new Icon { Kind = "X", Size = 12, Foreground = Dim } };
+        x.MouseLeftButtonUp += (_, e) => { e.Handled = true; ToggleSaved(t); };
+        tg.Children.Add(x);
+        top.Child = tg;
+        g.Children.Add(top);
+        var text = new TextBlock { Text = t.Length > 300 ? t[..300] : t, FontSize = 12, FontWeight = FontWeights.Medium, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(9, 7, 9, 9) };
+        Grid.SetRow(text, 1);
+        g.Children.Add(text);
+        card.Child = g;
+        card.MouseEnter += (_, _) => card.Background = new SolidColorBrush(Tones.TileHover);
+        card.MouseLeave += (_, _) => card.Background = TileBg;
+        card.MouseLeftButtonUp += (_, e) => { e.Handled = true; CopySnippet(t); };
         return card;
     }
 

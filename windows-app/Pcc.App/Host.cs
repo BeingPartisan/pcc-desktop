@@ -13,6 +13,7 @@ using Pcc.App.Dashboard;
 using Pcc.App.Island;
 using Pcc.App.Platform;
 using Pcc.Core;
+using Pcc.Core.Data;
 
 namespace Pcc.App;
 
@@ -31,13 +32,18 @@ public sealed class Host
     Hotkey? _hotkey;
     Autostart? _autostart;
     DashboardWindow? _dash;
-    IslandWindow? _island;
+    IslandHost? _island;
     MediaWatcher? _media;
     VolumeWatcher? _volume;
-    DispatcherTimer? _snoozeTimer;
-    DateTime _snoozedUntil = DateTime.MinValue;
-    JsonElement _islandConfig;
-    bool _islandEnabled;
+    RelayFeatures? _relay;
+    MailCampusFeatures? _mailCampus;
+    DataFeatures? _data;
+    LookFeatures? _look;
+    LauncherFeatures? _launcher;
+    UpdateFeatures? _updates;
+    WallpaperFeatures? _wall;
+    SettingsStore? _config;
+    JsonElement? _islandConfig;
 
     public Host(Application app, AppPaths paths, Options options, SingleInstance single)
     {
@@ -57,7 +63,19 @@ public sealed class Host
         _app.DispatcherUnhandledException += (_, e) => { _log.Error("app", "unexpected: " + e.Exception); e.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => _log.Error("app", "crash: " + e.ExceptionObject);
 
+        ImportFromElectron();
         RegisterAppCalls();
+        _relay = new RelayFeatures(_paths, _log, _bridge, testCopy: !_paths.IsDefault || _options.Dev);
+        _config = new SettingsStore(_paths.File("pcc-config.json"));   // same shape as Electron's pcc-config.json
+        _mailCampus = new MailCampusFeatures(_paths, _config, _log, _bridge, () => _dash);
+        _data = new DataFeatures(_paths, _config, _log, _bridge, () => _settings.Get("hotkey", DefaultHotkey), RestoreHotkey, () => _dash);
+        _look = new LookFeatures(_paths, _log, _bridge, () => _dash, name => { if (_tray != null) _tray.Tooltip = name; });
+        _look.DarkChanged += dark => _dash?.SetDark(dark);
+        _launcher = new LauncherFeatures(_paths, _config, _log, _bridge, () => _dash);
+        _updates = new UpdateFeatures(_log, _bridge, _app.Dispatcher, () => _dash is not { IsVisible: true } || _dash.WindowState == WindowState.Minimized,
+            (title, body, _) => _tray?.Notify(title, body, () => _dash?.ShowAndFocus()));
+        _updates.IslandUpdate += u => _island?.SetUpdate(u);
+        _updates.Quitting += Quit;
         RegisterIslandCalls();
 
         _tray = new Tray(_paths.IsDefault ? "PCC" : "PCC (test copy)", TrayMenu);
@@ -79,10 +97,25 @@ public sealed class Host
         _media = new MediaWatcher();
         try { _volume = new VolumeWatcher(); } catch (Exception ex) { _log.Warn("island", "no volume control: " + ex.Message); }
         try { await _media.StartAsync(); } catch (Exception ex) { _log.Warn("island", "no media sessions: " + ex.Message); }
+        _island = new IslandHost(_media, _volume, _settings, _log, _bridge, () => _dash is { IsActive: true }, () => _dash?.ShowAndFocus())
+        {
+            Shelf = new IslandShelf(_paths.File("shelf.json"), _log),
+        };
+        _island.UpdateAction += type => _updates?.FromIsland(type);
+        // The island's bars and music look hear the system sound only while they need it.
+        _island.Bands = n => Pcc.App.Audio.AudioTap.Shared.Listening ? Pcc.App.Audio.AudioTap.Shared.Bands(n) : null;
+        _island.ListenWanted += on => { if (on) Pcc.App.Audio.AudioTap.Shared.Acquire(_island); else Pcc.App.Audio.AudioTap.Shared.Release(_island); };
+        if (_look != null) _look.PowerMoment += type => { _island?.Power(type); if (type.StartsWith("charger")) _wall?.SetPerf(JsonSerializer.SerializeToElement(PerfProfile())); };
+        // Desktop mode and the music visualiser (nothing runs until one is switched on).
+        _wall = new WallpaperFeatures(_paths, _log, _bridge, _media, _ => JsonSerializer.Serialize(PerfProfile())) { Dev = _options.Dev };
+        if (_islandConfig is JsonElement earlyViz) _wall.ConfigureVisualizer(earlyViz);
+        if (_updates != null) _updates.Status += s => _wall?.SetUpdate(s);
+        if (_islandConfig is JsonElement early) _island.Configure(early);
 
         // The dashboard loads straight away (hidden when starting with Windows), like Electron PCC,
         // because it still does the thinking for the island and sync.
-        _dash = new DashboardWindow(_paths, _bridge, _log, _settings, _options.Dev);
+        _dash = new DashboardWindow(_paths, _bridge, _log, _settings, _options.Dev) { ImportFile = PendingStorageFile, Files = _look.Files };
+        _dash.PageLoaded += () => _ = FinishImport();
         if (!_options.Hidden) _dash.Show();
         else { _dash.WindowState = WindowState.Minimized; _dash.ShowInTaskbar = false; _dash.Show(); _dash.Hide(); _dash.ShowInTaskbar = true; _dash.WindowState = WindowState.Normal; }
         try { await _dash.Load(); }
@@ -92,6 +125,7 @@ public sealed class Host
             MessageBox.Show("PCC needs Microsoft Edge WebView2, which comes with Windows 11. It couldn't start:\n\n" + ex.Message, "PCC", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
+        _updates?.Start();
         if (_options.Dev) DevCommands.Watch(_paths, this);
     }
 
@@ -100,7 +134,7 @@ public sealed class Host
     void RegisterAppCalls()
     {
         _bridge.Handle("getAppVersion", _ => Version);
-        _bridge.Handle("isDevDevice", _ => File.Exists(_paths.File("pcc-broadcast-key.pem")) || (AppPaths.ElectronData is { } e && File.Exists(Path.Combine(e, "pcc-broadcast-key.pem"))));
+        _bridge.Handle("isDevDevice", _ => _paths.KeyFile("pcc-broadcast-key.pem") != null);
         _bridge.Handle("showNotification", a =>
         {
             string title = Bridge.Str(a, 0), body = Bridge.Str(a, 1);
@@ -140,7 +174,9 @@ public sealed class Host
                 if (c.TryGetProperty("batterySaver", out var bs) && bs.ValueKind is JsonValueKind.True or JsonValueKind.False) _settings.Set("perfBatterySaver", bs.GetBoolean());
                 if (c.TryGetProperty("pauseGaming", out var pg) && pg.ValueKind is JsonValueKind.True or JsonValueKind.False) _settings.Set("perfPauseGaming", pg.GetBoolean());
             }
-            return PerfProfile();
+            var profile = PerfProfile();
+            _wall?.SetPerf(JsonSerializer.SerializeToElement(profile));
+            return profile;
         });
         _bridge.Handle("perfUsage", _ => PerfUsage());
     }
@@ -184,7 +220,7 @@ public sealed class Host
 
     static object LogJson(LogEntry e) => new { level = e.Level, message = e.Source == "app" ? e.Message : $"{e.Source}: {e.Message}", meta = (object?)null, timestamp = e.Time };
 
-    // --- window.pcc: the island (Phase 1: today's trial island; full parity comes in Phase 2) ---
+    // --- window.pcc: the island ---
 
     void RegisterIslandCalls()
     {
@@ -192,10 +228,10 @@ public sealed class Host
         {
             if (Bridge.Obj(a, 0) is JsonElement c)
             {
-                _islandConfig = c.Clone();
-                bool enabled = c.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.True;
-                string pos = c.TryGetProperty("position", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString()! : "center";
-                _app.Dispatcher.Invoke(() => ApplyIsland(enabled, pos));
+                var cfg = c.Clone();
+                _islandConfig = cfg;
+                _app.Dispatcher.Invoke(() => _island?.Configure(cfg));
+                _wall?.ConfigureVisualizer(cfg);
             }
             return new { ok = true };
         });
@@ -204,7 +240,8 @@ public sealed class Host
             if (a.Length > 0 && a[0].ValueKind == JsonValueKind.Object)
             {
                 var s = a[0].Clone();
-                _app.Dispatcher.BeginInvoke(new Action(() => _island?.SetToday(s)));
+                _app.Dispatcher.BeginInvoke(new Action(() => _island?.SetState(s)));
+                if (s.TryGetProperty("accent", out var ac) && ac.ValueKind == JsonValueKind.String) _wall?.SetAccent(ac.GetString());
             }
             return (object?)null;
         });
@@ -213,39 +250,16 @@ public sealed class Host
             _app.Dispatcher.Invoke(() => Snooze(Bridge.Num(a, 0)));
             return new { snoozed = IsSnoozed };
         });
-        _bridge.Handle("islandCelebrate", a => { _log.Info("island", "celebration (not drawn yet): " + Bridge.Str(a, 0)); return (object?)null; });
-    }
-
-    bool IsSnoozed => _snoozedUntil > DateTime.Now;
-
-    void ApplyIsland(bool enabled, string position)
-    {
-        _islandEnabled = enabled;
-        if (!enabled) { _island?.Close(); _island = null; return; }
-        if (_island == null && _media != null)
+        _bridge.Handle("islandCelebrate", a =>
         {
-            _island = new IslandWindow(_media, _volume, _settings.Get("islandNotch", false), position);
-            _island.OpenPccRequested += () => _dash?.ShowAndFocus();
-            _island.ShapeChanged += notch => _settings.Set("islandNotch", notch);
-            if (!IsSnoozed) _island.Show();
-        }
-        else _island?.SetPosition(position);
+            string kind = Bridge.Str(a, 0) ?? "confetti";
+            _app.Dispatcher.BeginInvoke(new Action(() => _island?.Celebrate(kind)));
+            return (object?)null;
+        });
     }
 
-    public void Snooze(double minutes)
-    {
-        _snoozeTimer?.Stop();
-        _snoozedUntil = minutes > 0 ? DateTime.Now.AddMinutes(minutes) : DateTime.MinValue;
-        if (minutes > 0)
-        {
-            _island?.Hide();
-            _log.Info("island", $"Island hidden for {minutes} minutes");
-            _snoozeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(minutes) };
-            _snoozeTimer.Tick += (_, _) => Snooze(0);
-            _snoozeTimer.Start();
-        }
-        else if (_islandEnabled) _island?.Show();
-    }
+    bool IsSnoozed => _island?.IsSnoozed == true;
+    public void Snooze(double minutes) => _island?.Snooze(minutes);
 
     // --- Tray menu (the same choices as Electron PCC's) ---
 
@@ -253,7 +267,7 @@ public sealed class Host
     {
         yield return new Tray.Action("Open PCC", () => _dash?.ShowAndFocus());
         yield return new Tray.Separator();
-        if (_islandEnabled)
+        if (_island?.Enabled == true)
         {
             yield return IsSnoozed ? new Tray.Action("Show the island now", () => Snooze(0)) : new Tray.Action("Hide the island for an hour", () => Snooze(60));
             yield return new Tray.Separator();
@@ -263,18 +277,75 @@ public sealed class Host
         foreach (var (mode, label) in new[] { ("saver", "Battery saver"), ("balanced", "Balanced"), ("best", "Best quality") })
             yield return new Tray.Action(label, () => { _settings.Set("perfChosen", mode); _bridge.Emit("onIslandAction", new { type = "perf-mode", mode }); }, Checked: chosen == mode);
         yield return new Tray.Separator();
-        yield return new Tray.Action("Check for Updates", () => { _dash?.ShowAndFocus(); _log.Info("app", "updates arrive in Phase 2"); });
+        yield return new Tray.Action("Check for Updates", () => { _dash?.ShowAndFocus(); _updates?.Check(true); });
         yield return new Tray.Separator();
         yield return new Tray.Action("Quit", Quit);
     }
 
     // --- For DevCommands ---
     public DashboardWindow? Dashboard => _dash;
-    public IslandWindow? IslandWin => _island;
+    public IslandWindow? IslandWin => _island?.Window;
+    public IslandHost? IslandCtl => _island;
     public Log Logger => _log;
     public Bridge BridgeApi => _bridge;
     public Application App => _app;
     public void NotifyTest(string text) => _tray?.Notify("PCC", text);
+
+    // --- Moving across from Electron PCC (once, on the first start) ---
+    string PendingStorageFile => _paths.File("electron-import-dashboard.json");
+    string[] _importMissed = [];
+
+    void ImportFromElectron()
+    {
+        // A test copy only imports from a folder it's pointed at; the real copy from Electron PCC's own.
+        string? from = _paths.IsDefault ? AppPaths.ElectronData : _options.ImportFrom;
+        if (!ElectronImport.Due(_paths, from)) return;
+        try
+        {
+            var r = ElectronImport.Run(from!, _paths, _log, b =>
+            {
+                try { return System.Security.Cryptography.ProtectedData.Unprotect(b, null, System.Security.Cryptography.DataProtectionScope.CurrentUser); }
+                catch { return null; }
+            });
+            if (r.Hotkey != null && Hotkey.TryParse(r.Hotkey, out _, out _)) _settings.Set("hotkey", r.Hotkey);
+            if (r.SyncCode != null)
+            {
+                // Straight into native PCC's own encryption; sync.json was just written by the import.
+                var file = _paths.File("sync.json");
+                var o = (File.Exists(file) ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)) as System.Text.Json.Nodes.JsonObject : null) ?? new();
+                o["codeProtected"] = Secrets.Protect(r.SyncCode, "PCC sync code");
+                File.WriteAllText(file, o.ToJsonString());
+            }
+            if (r.MailPassword != null) new Secrets.FileSecret(_paths.File("mail-password.dpapi"), "PCC mail app password").Save(r.MailPassword);
+            // The dashboard's data goes in when the page first opens (see DashboardWindow.ImportScript).
+            if (r.Storage != null) File.WriteAllText(PendingStorageFile, JsonSerializer.Serialize(r.Storage));
+            _importMissed = r.Missed.ToArray();
+            ElectronImport.Mark(_paths, from!, r);
+        }
+        catch (Exception ex) { _log.Error("import", "moving across from Electron PCC failed: " + ex.Message); }
+    }
+
+    /// <summary>After the page has loaded: once it has the imported data, the waiting copy is deleted.</summary>
+    async Task FinishImport()
+    {
+        if (_dash == null || !File.Exists(PendingStorageFile)) return;
+        if (await _dash.Eval("localStorage.getItem('__importedFromElectron')") is var v && v != "null" && !v.StartsWith("ERROR"))
+        {
+            try { File.Delete(PendingStorageFile); } catch { }
+            _log.Info("import", "dashboard data is in");
+            if (_importMissed.Length > 0)
+                await _dash.Eval("typeof showToast === 'function' && showToast(" + JsonSerializer.Serialize(
+                    "Moved across from the old PCC. Couldn't bring: " + string.Join(", ", _importMissed) + ". Set those again in Settings.") + ")");
+        }
+    }
+
+    /// <summary>A shortcut from a backup or from Electron PCC: saved, and used now if PCC is running.</summary>
+    public void RestoreHotkey(string accelerator)
+    {
+        if (!Hotkey.TryParse(accelerator, out _, out _)) return;
+        _settings.Set("hotkey", accelerator);
+        _app.Dispatcher.Invoke(() => { if (_hotkey != null && !_hotkey.Register(accelerator)) _log.Warn("app", $"shortcut {accelerator} is taken by another app"); });
+    }
 
     public void Quit()
     {
@@ -284,6 +355,11 @@ public sealed class Host
         _island?.Close();
         _dash?.Unload();
         _volume?.Dispose();
+        _relay?.Dispose();
+        _look?.Dispose();
+        _updates?.Dispose();
+        _wall?.Dispose();
+        Pcc.App.Audio.AudioTap.Shared.Dispose();
         _app.Shutdown();
     }
 }

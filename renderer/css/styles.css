@@ -70,6 +70,8 @@
 /* ---------- Base ---------- */
 *{box-sizing:border-box;}
 
+/* Settings only the native app (PCC 3) has: hidden in Electron PCC */
+html:not([data-native]) .native-only{display:none !important;}
 body{
   margin:0;
   /* Semi-transparent so the Windows 11 backdrop blur shows through */

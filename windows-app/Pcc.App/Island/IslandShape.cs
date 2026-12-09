@@ -22,10 +22,15 @@ public sealed class IslandShape : FrameworkElement
     public double Radius { get => (double)GetValue(RadiusProperty); set => SetValue(RadiusProperty, value); }
 
     public bool Notch { get; set; }
-    public double TopGap { get; set; } = 8;      // pill only: space above it
+    /// <summary>left, center or right inside the window (the window itself sits at that side of the screen).</summary>
+    public string Align { get; set; } = "center";
+    public double SideGap { get; set; } = 18;   // room left/right for the glow when not centred
+    /// <summary>On a side edge of the screen: centred top to bottom.</summary>
+    public bool Side { get; set; }
+    public double TopGap { get; set; } = 6;      // pill only: space above it
     public double Ear { get; set; } = 10;        // notch only: the curve joining the top edge
     public Brush Fill { get; set; } = new SolidColorBrush(Color.FromRgb(12, 12, 16));
-    public Pen Edge { get; set; } = new Pen(new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)), 1);
+    public Pen Edge { get; set; } = new Pen(new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)), 1);   // NotchPixel's faint 8% edge
 
     public event Action? ShapeMoved;
     void Moved() => ShapeMoved?.Invoke();
@@ -35,8 +40,8 @@ public sealed class IslandShape : FrameworkElement
     {
         get
         {
-            double x = (ActualWidth - ShapeWidth) / 2;
-            return new Rect(x, Notch ? 0 : TopGap, ShapeWidth, ShapeHeight);
+            double x = Align == "left" ? SideGap : Align == "right" ? ActualWidth - ShapeWidth - SideGap : (ActualWidth - ShapeWidth) / 2;
+            return new Rect(x, Side ? Math.Round((ActualHeight - ShapeHeight) / 2) : Notch ? 0 : TopGap, ShapeWidth, ShapeHeight);
         }
     }
 

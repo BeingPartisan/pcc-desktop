@@ -7,4 +7,13 @@
     <RootNamespace>Pcc.Core</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Free (MIT): Ed25519 signatures and X25519 key agreement, which .NET doesn't include. -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.*" />
+    <!-- Free (MIT): QR codes for "Link a phone". -->
+    <PackageReference Include="QRCoder" Version="1.*" />
+    <!-- Free (MIT): reading the inbox over IMAP (Inbox page). -->
+    <PackageReference Include="MailKit" Version="4.*" />
+  </ItemGroup>
+
 </Project>

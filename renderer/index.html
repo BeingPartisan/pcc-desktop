@@ -785,7 +785,87 @@
             <div class="setting-name">Hide when another app is in front</div>
             <div class="setting-desc" data-fun="Full screen hides it for games, videos and presentations, so no photobombing. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case.">Full screen hides it for games, videos and presentations. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case.</div>
           </div>
-          <div class="setting-control"><div class="segmented" data-pref="islandHide"><button data-value="never" onclick="setPref('islandHide', 'never')">Never</button><button data-value="fullscreen" onclick="setPref('islandHide', 'fullscreen')">Full screen</button><button data-value="shrink" onclick="setPref('islandHide', 'shrink')">Shrink</button><button data-value="maximized" onclick="setPref('islandHide', 'maximized')">Maximised</button></div></div>
+          <div class="setting-control"><div class="segmented" data-pref="islandHide"><button data-value="never" onclick="setPref('islandHide', 'never')">Never</button><button data-value="fullscreen" onclick="setPref('islandHide', 'fullscreen')">Full screen</button><button data-value="shrink" onclick="setPref('islandHide', 'shrink')">Shrink</button><button data-value="maximized" onclick="setPref('islandHide', 'maximized')">Maximised</button><button data-value="slim" class="native-only" onclick="setPref('islandHide', 'slim')">Slim strip</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Edge</div>
+            <div class="setting-desc" data-fun="Top is the classic. On a side it hides as a tiny tab and slides out when you point at it. Very secret agent.">Top is the classic. On a side it rests as a small tab in the middle of that edge and opens when you point at it.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandEdge"><button data-value="top" onclick="setPref('islandEdge', 'top')">Top</button><button data-value="left" onclick="setPref('islandEdge', 'left')">Left</button><button data-value="right" onclick="setPref('islandEdge', 'right')">Right</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-all-screens">On every screen</label>
+            <div class="setting-desc" data-fun="One island per monitor. For the multi-monitor flex.">An island at the top of each screen, not just the main one.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-all-screens" type="checkbox" class="switch" data-pref="islandAllScreens" onchange="setPref('islandAllScreens', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-hover-only">Hidden until you point at it</label>
+            <div class="setting-desc" data-fun="Invisible until your pointer wanders up there. Still shows pop-ups, messages and break reminders, because it’s not a ghost, just shy.">It stays invisible until the pointer comes near. Pop-ups, new messages and break reminders still show.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-hover-only" type="checkbox" class="switch" data-pref="islandHoverOnly" onchange="setPref('islandHoverOnly', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Island colours</div>
+            <div class="setting-desc" data-fun="Classic black is the clean look. My theme paints it in your PCC colours, because you have taste.">Classic is black and white. My theme uses your PCC colour theme.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandStyle"><button data-value="classic" onclick="setPref('islandStyle', 'classic')">Classic</button><button data-value="theme" onclick="setPref('islandStyle', 'theme')">My theme</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">When nothing’s up</div>
+            <div class="setting-desc" data-fun="Thin bar keeps it lowkey until something happens. Quote and clock keeps it chatty.">A thin bar at the top until something happens, or a quote and the clock.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandRest"><button data-value="strip" onclick="setPref('islandRest', 'strip')">Thin bar</button><button data-value="line" onclick="setPref('islandRest', 'line')">Quote and clock</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-blur">Blur behind it</label>
+            <div class="setting-desc" data-fun="Real Windows frosted glass behind the island. Fancy.">Windows' frosted-glass blur behind the island.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-blur" type="checkbox" class="switch" data-pref="islandBlur" onchange="setPref('islandBlur', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-popups">Pop-ups</label>
+            <div class="setting-desc" data-fun="Tiny pop-ups for Caps Lock, Num Lock, copying, the mic, brightness, the charger and Bluetooth. PCC never looks at what you copied, pinky promise.">Small pop-ups for Caps Lock and Num Lock, copying something, the mic going mute or live, brightness, the charger and battery, and Bluetooth devices. PCC never reads what you copied. Volume always pops up.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-popups" type="checkbox" class="switch" data-pref="islandPopups" onchange="setPref('islandPopups', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Song progress</div>
+            <div class="setting-desc" data-fun="How the progress bar on the Music tab vibes.">How the song's progress looks on the island's Music tab.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandProgress"><button data-value="line" onclick="setPref('islandProgress', 'line')">Line</button><button data-value="wave" onclick="setPref('islandProgress', 'wave')">Wave</button><button data-value="dots" onclick="setPref('islandProgress', 'dots')">Dots</button><button data-value="glow" onclick="setPref('islandProgress', 'glow')">Glow</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-lyrics">Lyrics</label>
+            <div class="setting-desc" data-fun="Synced lyrics on the island, karaoke style. To find them, PCC sends the song's title, artist and length to LRCLIB (a free lyrics site). Nothing about you.">Synced lyrics on the island while a song plays. To find them, PCC sends the song's title, artist and length to LRCLIB (lrclib.net, a free lyrics site). Nothing else is sent.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-lyrics" type="checkbox" class="switch" data-pref="islandLyrics" onchange="setPref('islandLyrics', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-ignore-apps">Leave out music from</label>
+            <div class="setting-desc" data-fun="Apps whose sound shouldn’t hog the island, like a browser’s random autoplay. Separate them with commas.">Apps whose music or video shouldn't show on the island (a browser, say), separated by commas, for example: chrome, msedge</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-ignore-apps" type="text" placeholder="chrome, msedge" onchange="setPref('islandIgnoreApps', this.value)" /></div>
         </div>
 
         <div class="setting-row">

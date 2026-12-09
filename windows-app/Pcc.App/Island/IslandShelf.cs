@@ -1,0 +1,311 @@
+// The island's Shelf (files dropped on it wait there until dragged out) and Clipboard history
+// (what you copied lately, click to copy it again). Shared by every island window.
+// The shelf keeps only the files' paths (in shelf.json); the clipboard history lives in memory only
+// and skips anything a password manager marks as private.
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using Pcc.Core;
+
+namespace Pcc.App.Island;
+
+public sealed record ClipItem(string Kind, string Text, string[] Files, DateTime At);
+
+public sealed class IslandShelf
+{
+    const int MaxClips = 40, MaxShelf = 30;
+    readonly string _file;
+    readonly Log _log;
+    readonly List<string> _shelf = new();
+    readonly List<ClipItem> _clips = new();
+    string _filter = "all";
+    int _version;
+    DateTime _ignoreClipUntil = DateTime.MinValue;
+
+    public event Action? Changed;
+    public bool ClipboardOn { get; set; } = true;
+
+    public IslandShelf(string file, Log log)
+    {
+        _file = file; _log = log;
+        try
+        {
+            if (File.Exists(file))
+                _shelf.AddRange((JsonSerializer.Deserialize<string[]>(File.ReadAllText(file)) ?? []).Where(p => File.Exists(p) || Directory.Exists(p)));
+        }
+        catch (Exception ex) { _log.Warn("shelf", "couldn't read the shelf: " + ex.Message); }
+    }
+
+    void Save()
+    {
+        try { File.WriteAllText(_file, JsonSerializer.Serialize(_shelf)); } catch (Exception ex) { _log.Warn("shelf", "couldn't save the shelf: " + ex.Message); }
+        Bump();
+    }
+
+    void Bump() { _version++; Changed?.Invoke(); }
+
+    // ===== Shelf =====
+
+    public void Add(IEnumerable<string> paths)
+    {
+        foreach (var p in paths)
+        {
+            _shelf.Remove(p);
+            _shelf.Insert(0, p);
+        }
+        while (_shelf.Count > MaxShelf) _shelf.RemoveAt(_shelf.Count - 1);
+        Save();
+    }
+
+    public void Remove(string path) { _shelf.Remove(path); Save(); }
+    public void ClearShelf() { _shelf.Clear(); Save(); }
+
+    // ===== Clipboard =====
+
+    /// <summary>The clipboard changed: remember what's on it (text or files).</summary>
+    public void OnClipboard()
+    {
+        if (!ClipboardOn || DateTime.Now < _ignoreClipUntil) return;
+        try
+        {
+            var data = Clipboard.GetDataObject();
+            if (data == null) return;
+            // Password managers ask clipboard watchers to look away.
+            if (data.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing")) return;
+            if (data.GetDataPresent("CanIncludeInClipboardHistory") && data.GetData("CanIncludeInClipboardHistory") is MemoryStream ms && ms.Length >= 4 && BitConverter.ToInt32(ms.ToArray(), 0) == 0) return;
+            ClipItem? item = null;
+            if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+                item = new ClipItem("files", string.Join("\n", files.Select(System.IO.Path.GetFileName)), files, DateTime.Now);
+            else if (data.GetDataPresent(DataFormats.UnicodeText) && data.GetData(DataFormats.UnicodeText) is string t && t.Trim() != "")
+                item = new ClipItem(LooksLikeLink(t) ? "link" : "text", t.Length > 20000 ? t[..20000] : t, [], DateTime.Now);
+            if (item == null) return;
+            _clips.RemoveAll(c => c.Kind == item.Kind && c.Text == item.Text);
+            _clips.Insert(0, item);
+            while (_clips.Count > MaxClips) _clips.RemoveAt(_clips.Count - 1);
+            Bump();
+        }
+        catch { /* the clipboard is busy; next time */ }
+    }
+
+    static bool LooksLikeLink(string t) => !t.Contains('\n') && (t.Trim().StartsWith("http://") || t.Trim().StartsWith("https://") || t.Trim().StartsWith("www."));
+
+    void CopyBack(ClipItem c)
+    {
+        try
+        {
+            _ignoreClipUntil = DateTime.Now.AddMilliseconds(600);
+            if (c.Kind == "files") { var sc = new StringCollection(); sc.AddRange(c.Files); Clipboard.SetFileDropList(sc); }
+            else Clipboard.SetText(c.Text);
+            // It's the newest again.
+            _clips.Remove(c); _clips.Insert(0, c with { At = DateTime.Now }); Bump();
+        }
+        catch (Exception ex) { _log.Warn("clipboard", "couldn't copy: " + ex.Message); }
+    }
+
+    public void ClearClips() { _clips.Clear(); Bump(); }
+
+    // ===== Drawing the pages =====
+
+    public string Key(string tab) => tab is "shelf" or "clipboard" ? $"{tab}{_version}|{_filter}|{DateTime.Now:HHmm}" : "";
+
+    public void Build(string tab, IslandWindow w, UIElementCollection body)
+    {
+        if (tab == "shelf") BuildShelf(w, body);
+        else if (tab == "clipboard") BuildClipboard(w, body);
+    }
+
+    static readonly Brush Dim = new SolidColorBrush(Color.FromArgb(0x99, 0xEF, 0xED, 0xE8));
+    static readonly Brush TileBg = new SolidColorBrush(Tones.Tile);
+
+    static Grid Header(string title, params UIElement[] right)
+    {
+        var g = new Grid { Margin = new Thickness(4, 0, 0, 8) };
+        g.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var r = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        foreach (var e in right) r.Children.Add(e);
+        g.Children.Add(r);
+        return g;
+    }
+
+    static Button Pill(IslandWindow w, string text, Action click, bool on = false)
+    {
+        var b = new Button { Content = text, Style = (Style)w.FindResource("Chip"), Tag = on ? "on" : null, Margin = new Thickness(6, 0, 0, 0) };
+        b.Click += (_, e) => { e.Handled = true; click(); };
+        return b;
+    }
+
+    void BuildShelf(IslandWindow w, UIElementCollection body)
+    {
+        body.Add(Header("Shelf", _shelf.Count > 0 ? Pill(w, "Clear", ClearShelf) : new FrameworkElement()));
+        if (_shelf.Count == 0)
+        {
+            // The dashed drop zone.
+            var zone = new Grid { Height = 84 };
+            zone.Children.Add(new Rectangle { RadiusX = 18, RadiusY = 18, Stroke = new SolidColorBrush(Color.FromArgb(0x66, 0xEF, 0xED, 0xE8)), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 } });
+            var s = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            s.Children.Add(new Icon { Kind = "Download", Size = 18, HorizontalAlignment = HorizontalAlignment.Center });
+            s.Children.Add(new TextBlock { Text = "Drop files here", FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) });
+            s.Children.Add(new TextBlock { Text = "They’ll chill here till you need them", FontSize = 11.5, Foreground = Dim, HorizontalAlignment = HorizontalAlignment.Center });
+            zone.Children.Add(s);
+            body.Add(zone);
+            return;
+        }
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var p in _shelf) row.Children.Add(FileTile(p));
+        body.Add(Sideways(row));
+    }
+
+    /// <summary>A horizontal strip: the wheel scrolls it sideways (instead of switching tabs).</summary>
+    static ScrollViewer Sideways(UIElement content)
+    {
+        var sv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content, Focusable = false };
+        sv.PreviewMouseWheel += (_, e) => { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta * 0.6); e.Handled = true; };
+        return sv;
+    }
+
+    UIElement FileTile(string path)
+    {
+        var tile = new Border { Width = 80, Height = 84, CornerRadius = new CornerRadius(14), Background = TileBg, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, ToolTip = path };
+        var g = new Grid();
+        var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
+        s.Children.Add(new Image { Source = ShellIcon(path), Width = 36, Height = 36, HorizontalAlignment = HorizontalAlignment.Center });
+        s.Children.Add(new TextBlock { Text = System.IO.Path.GetFileName(path.TrimEnd('\\')), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
+        g.Children.Add(s);
+        var x = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(Tones.Chip), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 5, 0),
+            Child = new Icon { Kind = "X", Size = 10 }, Visibility = Visibility.Hidden, ToolTip = "Take it off the shelf" };
+        x.MouseLeftButtonUp += (_, e) => { e.Handled = true; Remove(path); };
+        g.Children.Add(x);
+        tile.Child = g;
+        tile.MouseEnter += (_, _) => { tile.Background = new SolidColorBrush(Tones.TileHover); x.Visibility = Visibility.Visible; };
+        tile.MouseLeave += (_, _) => { tile.Background = TileBg; x.Visibility = Visibility.Hidden; };
+        // Drag it out to wherever it's going; a double click opens it.
+        Point? down = null;
+        tile.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount == 2) { e.Handled = true; Open(path); return; }
+            down = e.GetPosition(tile);
+        };
+        tile.PreviewMouseMove += (_, e) =>
+        {
+            if (down is not Point d || e.LeftButton != MouseButtonState.Pressed) return;
+            var p = e.GetPosition(tile);
+            if (Math.Abs(p.X - d.X) < 4 && Math.Abs(p.Y - d.Y) < 4) return;
+            down = null;
+            try { DragDrop.DoDragDrop(tile, new DataObject(DataFormats.FileDrop, new[] { path }), DragDropEffects.Copy | DragDropEffects.Move); } catch { }
+        };
+        tile.PreviewMouseLeftButtonUp += (_, _) => down = null;
+        return tile;
+    }
+
+    static void Open(string path)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
+    }
+
+    static readonly Dictionary<string, ImageSource?> Icons = new();
+    static ImageSource? ShellIcon(string path)
+    {
+        string key = Directory.Exists(path) ? "<dir>" : System.IO.Path.GetExtension(path).ToLowerInvariant() is var ext && ext is ".exe" or ".lnk" or ".ico" ? path : System.IO.Path.GetExtension(path).ToLowerInvariant();
+        if (Icons.TryGetValue(key, out var img)) return img;
+        try
+        {
+            var info = new SHFILEINFO();
+            if (SHGetFileInfo(path, 0, ref info, (uint)System.Runtime.InteropServices.Marshal.SizeOf(info), 0x100 /* SHGFI_ICON */) != IntPtr.Zero && info.hIcon != IntPtr.Zero)
+            {
+                img = Imaging.CreateBitmapSourceFromHIcon(info.hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                img.Freeze();
+                DestroyIcon(info.hIcon);
+            }
+        }
+        catch { img = null; }
+        Icons[key] = img;
+        return img;
+    }
+
+    void BuildClipboard(IslandWindow w, UIElementCollection body)
+    {
+        var chips = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (id, label) in new[] { ("all", "All"), ("text", "Text"), ("link", "Links"), ("files", "Files") })
+        {
+            var b = Pill(w, label, () => { _filter = id; Bump(); }, on: _filter == id);
+            b.Margin = new Thickness(0, 0, 6, 0);
+            chips.Children.Add(b);
+        }
+        var head = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        head.Children.Add(chips);
+        if (_clips.Count > 0)
+        {
+            var clear = Pill(w, "Clear", ClearClips);
+            clear.HorizontalAlignment = HorizontalAlignment.Right;
+            head.Children.Add(clear);
+        }
+        body.Add(head);
+        var shown = _clips.Where(c => _filter == "all" || c.Kind == _filter).ToList();
+        if (shown.Count == 0)
+        {
+            w.Empty("Clipboard", _clips.Count == 0 ? "Nothing copied yet" : "Nothing like that", "Copy something and it shows up here. Only kept until PCC closes.");
+            return;
+        }
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        bool first = true;
+        foreach (var c in shown) { row.Children.Add(ClipCard(c, first)); first = false; }
+        body.Add(Sideways(row));
+    }
+
+    UIElement ClipCard(ClipItem c, bool newest)
+    {
+        var card = new Border { Width = 116, Height = 124, CornerRadius = new CornerRadius(14), Background = TileBg, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(newest ? 1.5 : 0), BorderBrush = new SolidColorBrush(Color.FromArgb(0xE6, 0xEF, 0xED, 0xE8)), ToolTip = "Click to copy it again" };
+        var g = new Grid();
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
+        g.RowDefinitions.Add(new RowDefinition());
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var top = new Border { Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2D)), CornerRadius = new CornerRadius(12.5, 12.5, 0, 0) };
+        var tg = new Grid { Margin = new Thickness(9, 0, 9, 0) };
+        var kind = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        kind.Children.Add(new Icon { Kind = c.Kind switch { "link" => "Link", "files" => "File", _ => "Type" }, Size = 11, Foreground = Dim });
+        kind.Children.Add(new TextBlock { Text = c.Kind switch { "link" => "Link", "files" => "Files", _ => "Text" }, FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Dim, Margin = new Thickness(4, 0, 0, 0) });
+        tg.Children.Add(kind);
+        tg.Children.Add(new TextBlock { Text = (newest ? "● " : "") + Ago(c.At), FontSize = 11, FontWeight = FontWeights.Medium, Foreground = Dim, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+        top.Child = tg;
+        g.Children.Add(top);
+        var text = new TextBlock { Text = c.Text.Length > 300 ? c.Text[..300] : c.Text, FontSize = 12, FontWeight = newest ? FontWeights.Normal : FontWeights.Medium, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(9, 7, 9, 0) };
+        Grid.SetRow(text, 1);
+        g.Children.Add(text);
+        var foot = new TextBlock { Text = c.Kind == "files" ? $"{c.Files.Length} file{(c.Files.Length == 1 ? "" : "s")}" : $"{c.Text.Length} chars", FontSize = 11, Foreground = Dim, Margin = new Thickness(9, 2, 9, 7) };
+        Grid.SetRow(foot, 2);
+        g.Children.Add(foot);
+        card.Child = g;
+        card.MouseEnter += (_, _) => card.Background = new SolidColorBrush(Tones.TileHover);
+        card.MouseLeave += (_, _) => card.Background = TileBg;
+        card.MouseLeftButtonUp += (_, e) => { e.Handled = true; CopyBack(c); };
+        return card;
+    }
+
+    static string Ago(DateTime at)
+    {
+        var d = DateTime.Now - at;
+        return d.TotalMinutes < 1 ? "Now" : d.TotalHours < 1 ? $"{(int)d.TotalMinutes}m" : d.TotalDays < 1 ? $"{(int)d.TotalHours}h" : $"{(int)d.TotalDays}d";
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    struct SHFILEINFO
+    {
+        public IntPtr hIcon; public int iIcon; public uint dwAttributes;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+    }
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern IntPtr SHGetFileInfo(string pszPath, uint attr, ref SHFILEINFO psfi, uint cb, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+}

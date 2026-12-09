@@ -2,6 +2,7 @@
 //   PCC.exe [--hidden] [--data <folder>] [--dev]
 //     --hidden   start in the tray (used when starting with Windows)
 //     --data     keep everything in this folder instead of %APPDATA%\PCC (for testing)
+//     --import-from <folder>  (test copies only) move across from this Electron PCC folder instead
 //     --dev      developer extras: F12 opens the dashboard's DevTools, test commands in <data>\debug\cmd.txt
 using System;
 using System.Linq;
@@ -12,14 +13,17 @@ using Velopack;
 
 namespace Pcc.App;
 
-public sealed record Options(bool Hidden, string? Data, bool Dev)
+public sealed record Options(bool Hidden, string? Data, bool Dev, string? ImportFrom = null)
 {
     public static Options Parse(string[] args)
     {
         string? data = null;
         int i = Array.IndexOf(args, "--data");
         if (i >= 0 && i + 1 < args.Length) data = args[i + 1];
-        return new Options(args.Contains("--hidden"), data, args.Contains("--dev"));
+        string? from = null;
+        int j = Array.IndexOf(args, "--import-from");
+        if (j >= 0 && j + 1 < args.Length) from = args[j + 1];
+        return new Options(args.Contains("--hidden"), data, args.Contains("--dev"), from);
     }
 }
 

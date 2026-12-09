@@ -33,6 +33,10 @@ public sealed class DashboardWindow : Window
     bool _quitting;
 
     public bool Ready { get; private set; }
+    /// <summary>Dashboard data moved across from Electron PCC, waiting to go into the page (or null).</summary>
+    public string? ImportFile { get; set; }
+    /// <summary>Custom images, sounds and the wallpaper, served to the page (see LocalFiles).</summary>
+    public LocalFiles? Files { get; set; }
     public event Action? PageLoaded;
 
     public DashboardWindow(AppPaths paths, Bridge bridge, Log log, SettingsStore settings, bool dev)
@@ -62,23 +66,50 @@ public sealed class DashboardWindow : Window
         cw.Settings.IsGeneralAutofillEnabled = false;
         cw.Settings.IsPasswordAutosaveEnabled = false;
         await cw.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript.Source);
+        await cw.AddScriptToExecuteOnDocumentCreatedAsync(WindowControls.Script);
+        if (ImportFile != null && File.Exists(ImportFile))
+            await cw.AddScriptToExecuteOnDocumentCreatedAsync(ImportScript(File.ReadAllText(ImportFile)));
         cw.WebMessageReceived += OnMessage;
+        cw.AddWebResourceRequestedFilter($"https://{LocalFiles.Host}/*", CoreWebView2WebResourceContext.All);
+        cw.WebResourceRequested += (_, e) =>
+        {
+            var file = Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var u) ? Files?.Resolve(u) : null;
+            try
+            {
+                e.Response = file == null
+                    ? cw.Environment.CreateWebResourceResponse(null, 404, "Not found", "")
+                    : cw.Environment.CreateWebResourceResponse(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), 200, "OK",
+                        $"Content-Type: {LocalFiles.ContentType(file)}\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: https://{Host}");
+            }
+            catch { e.Response = cw.Environment.CreateWebResourceResponse(null, 404, "Not found", ""); }
+        };
 
         // Links to websites open in the normal browser, never inside PCC.
         cw.NewWindowRequested += (_, e) => { e.Handled = true; OpenExternal(e.Uri); };
         cw.NavigationStarting += (_, e) =>
         {
-            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Host != Host) { e.Cancel = true; OpenExternal(e.Uri); }
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Host != Host && u.Host != LocalFiles.Host) { e.Cancel = true; OpenExternal(e.Uri); }
         };
         cw.NavigationCompleted += (_, e) =>
         {
             Ready = e.IsSuccess;
             _log.Info("dashboard", e.IsSuccess ? "loaded" : "failed to load: " + e.WebErrorStatus);
+            PostWindowState();
             PageLoaded?.Invoke();
         };
         await WatchPageErrors(cw);
         cw.Navigate($"https://{Host}/renderer/index.html");
     }
+
+    // Puts the imported data in before PCC's own scripts read it, once (the flag stops it repeating).
+    static string ImportScript(string json) => $$"""
+        (() => {
+          if (window !== window.top || location.host !== '{{Host}}' || localStorage.getItem('__importedFromElectron')) return;
+          const data = {{json}};
+          for (const [k, v] of Object.entries(data)) { try { localStorage.setItem(k, v); } catch (e) { console.error('import: could not restore ' + k, e); } }
+          localStorage.setItem('__importedFromElectron', String(Date.now()));
+        })();
+        """;
 
     // Errors in the page go to PCC's log (they'd otherwise vanish).
     async Task WatchPageErrors(CoreWebView2 cw)
@@ -118,6 +149,7 @@ public sealed class DashboardWindow : Window
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var root = doc.RootElement;
+            if (root.TryGetProperty("win", out var win)) { WindowControls.Handle(this, win.GetString() ?? ""); return; }
             id = root.GetProperty("id").GetInt32();
             string name = root.GetProperty("name").GetString() ?? "";
             var args = root.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Array
@@ -127,6 +159,23 @@ public sealed class DashboardWindow : Window
         catch (Exception ex) { _log.Error("bridge", "bad message: " + ex.Message); }
         if (id >= 0) Post(new { id, result });
     }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        WindowControls.Attach(this);
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        PostWindowState();
+    }
+
+    /// <summary>Dark or light window frame, following PCC's theme.</summary>
+    public void SetDark(bool dark) => WindowControls.SetDark(this, dark);
+
+    void PostWindowState() => Post(new { winState = new { max = WindowState == WindowState.Maximized } });
 
     void OnEmit(string listener, object? payload)
     {

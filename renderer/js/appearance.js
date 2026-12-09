@@ -62,6 +62,17 @@ const PREF_DEFAULTS = {
   islandHide: 'shrink',       // when another app's window is in front: 'never' | 'fullscreen' (hide for full screen) |
                               // 'shrink' (that, and become a small handle over maximised windows) | 'maximized' (hide for both)
   islandCapture: true,
+  // The native app's island (PCC 3): where and how it shows. Electron PCC ignores these.
+  islandEdge: 'top',          // 'top' | 'left' | 'right' (a small tab in the middle of a side edge)
+  islandAllScreens: false,    // an island on every screen
+  islandHoverOnly: false,     // hidden until the pointer comes near
+  islandBlur: false,          // real Windows blur behind it (NotchPixel's default look is solid)
+  islandStyle: 'classic',     // 'classic' (black and white, like NotchPixel) | 'theme' (your colour theme)
+  islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
+  islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups
+  islandProgress: 'line',     // the song's progress bar: 'line' | 'wave' | 'dots' | 'glow'
+  islandLyrics: false,        // synced lyrics from LRCLIB (sends the song's title, artist and length)
+  islandIgnoreApps: '',       // music from these apps (comma-separated, e.g. "chrome, msedge") stays off the island
   musicBars: true,            // little bars that move to the music in the island's line
   soundsOn: true,             // Settings > Sounds: rules that play a sound or celebrate when something happens (sounds.js)
   soundsVolume: 70,
@@ -328,6 +339,8 @@ function renderAppearanceSettings(){
   });
   // Switches
   document.querySelectorAll('input.switch[data-pref]').forEach(input => { input.checked = !!p[input.dataset.pref]; });
+  const ignoreApps = document.getElementById('pref-island-ignore-apps');
+  if(ignoreApps && document.activeElement !== ignoreApps) ignoreApps.value = p.islandIgnoreApps || '';
 
   const accent = currentAccent();
   const usingPreset = !p.accentFromWindows && ACCENT_PRESETS.some(a => a.value.toLowerCase() === p.accent.toLowerCase());

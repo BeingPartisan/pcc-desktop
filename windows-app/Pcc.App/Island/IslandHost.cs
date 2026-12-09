@@ -1,0 +1,307 @@
+// Runs the island: makes and closes its window(s) as Settings say (one per screen if chosen),
+// hides them by the chosen rule (full-screen apps, maximised windows), shrinks them to a handle
+// or a slim strip, hides them on request (snooze), counts time at the keyboard for the break
+// nudge, shows pop-ups (volume, Caps Lock, Copied, mic, brightness, battery, Bluetooth), and
+// passes the island's buttons on: music is handled here, the rest goes to the dashboard as
+// onIslandAction (the same action objects as Electron PCC's island sends).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows.Threading;
+using Pcc.App.Platform;
+using Pcc.Core;
+using Pcc.Core.Island;
+
+namespace Pcc.App.Island;
+
+public sealed class IslandHost
+{
+    const int IdleResetSeconds = 5 * 60;     // this long away counts as a break taken
+    static readonly TimeSpan NudgeShown = TimeSpan.FromMinutes(3);
+
+    readonly MediaWatcher _media;
+    readonly VolumeWatcher? _volume;
+    readonly SettingsStore _settings;
+    readonly Log _log;
+    readonly Bridge _bridge;
+    readonly Func<bool> _dashActive;
+    readonly Action _showDash;
+    readonly DispatcherTimer _activity;
+    readonly List<IslandWindow> _wins = new();     // the main screen's first
+    readonly HashSet<IslandWindow> _listening = new();
+    SystemSignals? _signals;
+    JsonElement _state;
+    bool _hasState;
+    IslandUpdate? _update;
+    IslandNudge? _nudge;
+    DateTime _nudgeUntil, _snoozedUntil;
+    DispatcherTimer? _snoozeTimer;
+    int _activeMinutes;
+    IReadOnlyList<string> _micUse = [], _camUse = [];
+
+    // Settings from the dashboard (islandConfigure)
+    public bool Enabled { get; private set; }
+    bool _showMedia = true, _breaks = true, _allScreens;
+    string _position = "center", _hide = "fullscreen";
+    int _breakMinutes = 90;
+    IslandOptions _opt = new();
+
+    public Func<int, float[]?>? Bands { get; set; }
+    public event Action<bool>? ListenWanted;
+    /// <summary>The island's Download / Restart buttons for an update.</summary>
+    public event Action<string>? UpdateAction;
+
+    public IslandHost(MediaWatcher media, VolumeWatcher? volume, SettingsStore settings, Log log, Bridge bridge, Func<bool> dashActive, Action showDash)
+    {
+        _media = media; _volume = volume; _settings = settings; _log = log; _bridge = bridge; _dashActive = dashActive; _showDash = showDash;
+        Foreground.Watch();
+        Foreground.Changed += _ => ApplyVisibility();
+        _activity = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _activity.Tick += (_, _) => TrackActivity();
+        _activity.Start();
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(SyncScreens));
+    }
+
+    public IslandWindow? Window => _wins.FirstOrDefault();
+    public bool IsSnoozed => _snoozedUntil > DateTime.Now;
+
+    static string S(JsonElement c, string name, string fallback) => c.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : fallback;
+    static bool B(JsonElement c, string name, bool fallback) => c.TryGetProperty(name, out var v) ? v.ValueKind == JsonValueKind.True || (v.ValueKind != JsonValueKind.False && fallback) : fallback;
+
+    public void Configure(JsonElement c)
+    {
+        Enabled = B(c, "enabled", false);
+        _showMedia = B(c, "media", true);
+        _position = S(c, "position", "center") is "left" or "right" ? S(c, "position", "center") : "center";
+        _hide = S(c, "hide", "fullscreen");
+        _breaks = B(c, "breaks", true);
+        _breakMinutes = c.TryGetProperty("breakMinutes", out var bm) && bm.ValueKind == JsonValueKind.Number ? Math.Clamp(bm.GetInt32(), 15, 600) : 90;
+        _allScreens = B(c, "allScreens", false);
+        string[] ignore = c.TryGetProperty("ignoreApps", out var ia) && ia.ValueKind == JsonValueKind.Array
+            ? ia.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!.Trim()).Where(x => x != "").ToArray()
+            : S(c, "ignoreApps", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        _opt = new IslandOptions
+        {
+            Edge = S(c, "edge", "top") is "left" or "right" ? S(c, "edge", "top") : "top",
+            HoverOnly = B(c, "hoverOnly", false),
+            Blur = B(c, "blur", false),
+            Lyrics = B(c, "lyrics", false),
+            Progress = S(c, "progress", "line") is "wave" or "dots" or "glow" ? S(c, "progress", "line") : "line",
+            IgnoreApps = ignore,
+            Popups = B(c, "popups", true),
+            Rest = S(c, "rest", "strip") == "line" ? "line" : "strip",
+        };
+        if (!_breaks) { _activeMinutes = 0; SetNudge(null); }
+
+        if (!Enabled)
+        {
+            foreach (var w in _wins.ToList()) w.Close();
+            _wins.Clear();
+            _signals?.Dispose(); _signals = null;
+            return;
+        }
+        if (_signals == null)
+        {
+            try
+            {
+                _signals = new SystemSignals(System.Windows.Application.Current.Dispatcher, _log);
+                _signals.Popped += p =>
+                {
+                    if (p.Kind == "brightness" && p.Value is double bv) foreach (var w in _wins) w.OnBrightness(bv);
+                    if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(p);
+                };
+                _signals.ClipboardChanged += () => Shelf?.OnClipboard();
+                _signals.InUse += (mic, cam) => { _micUse = mic; _camUse = cam; foreach (var w in _wins) w.SetInUse(mic, cam); };
+            }
+            catch (Exception ex) { _log.Warn("island", "pop-ups unavailable: " + ex.Message); }
+        }
+        SyncScreens();
+        foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); if (_hasState) w.SetState(Merge(_state)); }
+        ApplyVisibility();
+    }
+
+    /// <summary>One window on the main screen, plus one on each other screen if chosen.</summary>
+    IslandShelf? _shelf;
+    /// <summary>The Shelf and Clipboard history, shared by every island.</summary>
+    public IslandShelf? Shelf
+    {
+        get => _shelf;
+        set { _shelf = value; if (value != null) value.Changed += () => { foreach (var w in _wins) w.RefreshPage(); }; }
+    }
+
+    void SyncScreens()
+    {
+        if (!Enabled) return;
+        var screens = Monitors.All();
+        var wanted = new List<string?> { null };
+        if (_allScreens) wanted.AddRange(screens.Where(m => !m.Primary).Select(m => (string?)m.Key));
+        foreach (var w in _wins.Where(w => !wanted.Contains(w.ScreenKey)).ToList()) { _wins.Remove(w); w.Close(); }
+        foreach (var key in wanted.Where(k => _wins.All(w => w.ScreenKey != k)))
+        {
+            var w = new IslandWindow(_media, _volume, _settings.Get("islandNotch", false), _position, _settings.Get("islandTab", ""), key);
+            w.OpenPccRequested += _showDash;
+            w.ShapeChanged += notch => { _settings.Set("islandNotch", notch); foreach (var o in _wins) if (o != w) o.SetNotch(notch); };
+            w.TabChanged += tab => _settings.Set("islandTab", tab);
+            w.ActionRequested += OnAction;
+            if (Shelf != null)
+            {
+                w.ExtraKey = Shelf.Key;
+                w.ExtraBuild = (tab, body) => Shelf.Build(tab, w, body);
+                w.FilesDropped += Shelf.Add;
+            }
+            w.Bands = n => Bands?.Invoke(n);
+            w.ListenWanted += on => SetListening(w, on);
+            w.Closed += (_, _) => SetListening(w, false);
+            w.SetOptions(_opt);
+            if (_hasState) w.SetState(Merge(_state));
+            w.SetUpdate(_update);
+            w.SetNudge(_nudge);
+            w.SetInUse(_micUse, _camUse);
+            if (key == null) _wins.Insert(0, w); else _wins.Add(w);
+            if (!IsSnoozed) w.Show();
+        }
+    }
+
+    void SetListening(IslandWindow w, bool on)
+    {
+        bool before = _listening.Count > 0;
+        if (on) _listening.Add(w); else _listening.Remove(w);
+        bool after = _listening.Count > 0;
+        if (before != after) ListenWanted?.Invoke(after);
+    }
+
+    // The "media" switch rides along with the snapshot, so the island knows whether to show music.
+    JsonElement Merge(JsonElement state)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(state.GetRawText())!.AsObject();
+        node["media"] = _showMedia;
+        return JsonDocument.Parse(node.ToJsonString()).RootElement;
+    }
+
+    public void SetState(JsonElement state)
+    {
+        _state = state.Clone(); _hasState = true;
+        var merged = Merge(_state);
+        foreach (var w in _wins) w.SetState(merged);
+    }
+
+    public void SetUpdate(IslandUpdate? update) { _update = update; foreach (var w in _wins) w.SetUpdate(update); }
+
+    public void Celebrate(string kind)
+    {
+        if (IsSnoozed) return;
+        foreach (var w in _wins) w.Celebrate(kind is "party" or "dance" ? kind : "confetti");
+    }
+
+    /// <summary>Charger and battery moments, as pop-ups.</summary>
+    public void Power(string type)
+    {
+        if (!_opt.Popups || IsSnoozed) return;
+        var (_, pct, _) = LookFeatures.Battery();
+        var pop = type switch
+        {
+            "charger-in" => new Pop("battery", "", "Charging", pct / 100.0, pct + "%"),
+            "charger-out" => new Pop("battery", "", "On battery", pct / 100.0, pct + "%"),
+            "battery-low" => new Pop("battery", "", "Battery low", null, pct + "%"),
+            "battery-full" => new Pop("battery", "", "Battery full", null, "100%"),
+            _ => null,
+        };
+        if (pop != null) foreach (var w in _wins) w.ShowPop(pop);
+    }
+
+    // --- hiding ---
+
+    void ApplyVisibility()
+    {
+        if (_wins.Count == 0) return;
+        string front = Foreground.Current;
+        bool hide = (_hide is "fullscreen" or "shrink" or "slim" && front == "fullscreen") || (_hide == "maximized" && front is "fullscreen" or "maximized");
+        // Over PCC itself it's just a handle: everything it shows is in the app anyway,
+        // and a full island would sit on PCC's own buttons. (The island itself in front doesn't count.)
+        bool overSelf = front == "self" && _dashActive();
+        bool islandFront = front == "self" && !overSelf;
+        foreach (var w in _wins)
+        {
+            if (!islandFront)
+            {
+                bool shrinkHere = _hide is "shrink" or "slim" && front == "maximized";
+                w.SetMini(overSelf || shrinkHere, _hide == "slim" && shrinkHere && !overSelf ? "slim" : "handle");
+            }
+            w.SetHiddenByRule(hide);
+        }
+    }
+
+    public void Snooze(double minutes)
+    {
+        _snoozeTimer?.Stop();
+        _snoozedUntil = minutes > 0 ? DateTime.Now.AddMinutes(minutes) : DateTime.MinValue;
+        if (minutes > 0)
+        {
+            foreach (var w in _wins) { w.CloseIsland(); w.Hide(); }
+            _log.Info("island", $"Island hidden for {minutes} minutes");
+            _snoozeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(minutes) };
+            _snoozeTimer.Tick += (_, _) => Snooze(0);
+            _snoozeTimer.Start();
+        }
+        else if (Enabled) foreach (var w in _wins) w.Show();
+    }
+
+    // --- the break nudge: once a minute, count it as "in use" if the keyboard or mouse moved within the last minute ---
+
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize, dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+
+    public static double IdleSeconds()
+    {
+        var i = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        return GetLastInputInfo(ref i) ? unchecked((uint)Environment.TickCount - i.dwTime) / 1000.0 : 0;
+    }
+
+    void TrackActivity()
+    {
+        if (!Enabled || !_breaks) { _activeMinutes = 0; return; }
+        double idle = IdleSeconds();
+        if (idle >= IdleResetSeconds) _activeMinutes = 0;
+        else if (idle < 60) _activeMinutes++;
+        if (_nudge != null && DateTime.Now > _nudgeUntil) SetNudge(null);
+        if (_activeMinutes >= _breakMinutes)
+        {
+            _activeMinutes = 0;
+            _nudgeUntil = DateTime.Now + NudgeShown;
+            SetNudge(new IslandNudge(_breakMinutes));
+        }
+    }
+
+    /// <summary>Shows (or clears) the break nudge. Also used by DevCommands to test it.</summary>
+    public void SetNudge(IslandNudge? n) { _nudge = n; foreach (var w in _wins) w.SetNudge(n); }
+
+    // --- buttons ---
+
+    void OnAction(object action)
+    {
+        var a = JsonSerializer.SerializeToElement(action);
+        string type = S(a, "type", "");
+        switch (type)
+        {
+            case "media":
+                switch (S(a, "command", "")) { case "prev": _media.Previous(); break; case "next": _media.Next(); break; default: _media.Toggle(); break; }
+                return;
+            case "update-download": case "update-install": UpdateAction?.Invoke(type); return;
+            case "dismiss-nudge": SetNudge(null); return;
+            case "snooze": Snooze(double.TryParse(S(a, "minutes", "60"), out var m) ? m : 60); return;
+            case "open": _showDash(); break;
+        }
+        // Everything else (timer, quick notes, messages, workspaces, eggs) is the dashboard's to carry out.
+        _bridge.Emit("onIslandAction", action);
+    }
+
+    public void Close()
+    {
+        _activity.Stop();
+        foreach (var w in _wins) w.Close();
+        _wins.Clear();
+        _signals?.Dispose();
+    }
+}

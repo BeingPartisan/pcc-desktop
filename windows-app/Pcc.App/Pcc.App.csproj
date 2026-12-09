@@ -25,6 +25,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
     <PackageReference Include="Velopack" Version="1.*" />
+    <!-- Free (MIT): hearing what the speakers play (WASAPI loopback), for the music visualiser and the island. -->
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <!-- Free (MIT, Microsoft): WMI, for the island's brightness pop-up. -->
+    <PackageReference Include="System.Management" Version="10.*" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,6 +37,8 @@
 
   <ItemGroup>
     <Resource Include="pcc.ico" />
+    <Resource Include="Fonts\*.ttf" />
+    <None Include="Fonts\Geist-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="pcc.ico" CopyToOutputDirectory="PreserveNewest" />
     <!-- The dashboard and its pictures and sounds, from the shared folders at the repo root. -->
     <Content Include="..\..\renderer\**\*" Link="web\renderer\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

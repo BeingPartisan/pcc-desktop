@@ -1,7 +1,7 @@
 // Developer test hooks (only with --dev): lines written to <data>\debug\cmd.txt are carried out,
 // so PCC can be tested without moving the mouse. Results go to the log (logs\pcc.log).
 //   show | hide | unload | js <script> | shot <file.png> | island open|close|tab <name>|notch|pill|hud
-//   notify <text> | snooze <minutes> | built | quit
+//   notify <text> | snooze <minutes> | built | close-signin | quit
 using System;
 using System.IO;
 using System.Linq;
@@ -60,7 +60,14 @@ public static class DevCommands
                             case "notch": isl.SetNotch(true); break;
                             case "pill": isl.SetNotch(false); break;
                             case "hud": isl.ShowVolumeHud(0.5f, false); break;
+                            case "nudge": host.IslandCtl?.SetNudge(new Pcc.Core.Island.IslandNudge(90)); break;
+                            case "party": case "dance": case "confetti": isl.Celebrate(parts[0]); break;
+                            case "mini": isl.SetMini(parts.Length < 2 || parts[1] != "off"); break;
+                            case "update": host.IslandCtl?.SetUpdate(new Pcc.Core.Island.IslandUpdate(parts.Length > 1 ? parts[1] : "available", "3.0.1", 40)); break;
                         }
+                        break;
+                    case "close-signin":
+                        foreach (var win in host.App.Windows.OfType<System.Windows.Window>().Where(x => x.Title == "Sign in to Digiicampus").ToList()) win.Close();
                         break;
                     case "quit": host.Quit(); return;
                 }

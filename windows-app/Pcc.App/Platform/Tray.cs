@@ -22,6 +22,9 @@ public sealed class Tray : IDisposable
 
     public event System.Action? Clicked;
 
+    /// <summary>The hover text (Windows allows up to 127 characters).</summary>
+    public string Tooltip { set => _icon.Text = value.Length > 127 ? value[..127] : value; }
+
     public Tray(string tooltip, Func<IEnumerable<Item>> buildMenu)
     {
         _build = buildMenu;

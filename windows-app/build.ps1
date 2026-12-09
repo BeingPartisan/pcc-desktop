@@ -1,4 +1,4 @@
-﻿# Builds PCC for Windows (native) and packs it into an installer with Velopack.
+# Builds PCC for Windows (native) and packs it into an installer with Velopack.
 #   .\build.ps1                 -> releases\test\  (channel "test": never offered to real PCC users)
 #   .\build.ps1 -Channel win    -> releases\win\   (the real channel; only when a release is agreed)
 # Output: PCC-<channel>-Setup.exe (installs to %LOCALAPPDATA%\PCC, fetches .NET 10 Desktop if missing),
@@ -27,6 +27,8 @@ if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 if ($Channel -eq 'test' -and (Test-Path $out)) { Remove-Item $out -Recurse -Force }
 
 Write-Host "Testing PCC's core..."
+# With Node installed, the checks against Electron PCC's own crypto must really run.
+if (Get-Command node -ErrorAction SilentlyContinue) { $env:PCC_REQUIRE_NODE = '1' }
 & $Dotnet test "$here\Pcc.Tests\Pcc.Tests.csproj" -c Release -v q --nologo
 if ($LASTEXITCODE) { throw 'Tests failed: nothing was packed.' }
 

@@ -1,20 +1,23 @@
-// The native island: rests as a small pill (or notch) at the top of the screen, opens
-// when the pointer rests on it, shows a volume pop-up when the volume changes, and
-// gets out of the way of full-screen apps. While resting it never takes a click:
-// clicks go straight through to whatever is underneath.
+// The native island: rests as a small pill (or notch) at the top of the screen, opens into a
+// tabbed card (Today, Music, Messages, Mail, Controls) when the pointer rests on it, shows a
+// volume pop-up when the volume changes, and gets out of the way by the rules chosen in Settings.
+// What it says comes from Pcc.Core.Island.IslandModel (the same as Electron PCC's island);
+// this file draws it. While resting it never takes a click: clicks go straight through.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Pcc.App.Platform;
+using Pcc.Core.Island;
 
 namespace Pcc.App.Island;
 
@@ -22,43 +25,129 @@ public partial class IslandWindow : Window
 {
     enum Mode { Closed, Hud, Open }
 
+    static readonly string[] TabOrder = { "music", "messages", "mail", "shelf", "clipboard", "today", "controls" };
+
     Mode _mode = Mode.Closed;
     IntPtr _hwnd;
     readonly DispatcherTimer _tick;
     readonly MediaWatcher _mediaWatcher;
     readonly VolumeWatcher? _volume;
     MediaInfo? _media;
-    DateTime _hoverSince = DateTime.MaxValue, _awaySince = DateTime.MaxValue, _hudUntil, _lastSlow;
-    bool _hidden, _sliderSync, _pinned;   // pinned: opened for testing, stays until closed
-    string _position;
-    string _lastTab = "";
-    JsonElement? _today;
+    DateTime _hoverSince = DateTime.MaxValue, _awaySince = DateTime.MaxValue, _hudUntil, _lastSlow, _lastFrame = DateTime.Now;
+    bool _sliderSync, _pinned, _composing, _mini, _hiddenByRule;
+    string _position, _lastTab;
+    string _composeMode = "note", _sentNote = "";
+    DispatcherTimer? _sentTimer;
+    JsonElement _state;
+    bool _hasState;
+    IslandUpdate? _update;
+    IslandNudge? _nudge;
+    IslandView _view = new();
+    Color[] _albumColors = { Color.FromRgb(138, 180, 255), Color.FromRgb(255, 143, 199), Color.FromRgb(134, 198, 255) };
+    readonly double[] _eq = new double[4];
+    IslandOptions _opt = new();
+    string? _screenKey;                 // which screen (Monitors key); null = the main one
+    IslandBackdrop? _backdrop;
+    List<LyricLine>? _lyrics;
+    string _lyricsFor = "", _lyric = "";
+    double _rootTarget = 1;
+    string _miniKind = "handle";        // handle | slim
 
+    /// <summary>A button was pressed: the same action objects as Electron's island sends.</summary>
+    public event Action<object>? ActionRequested;
     public event Action? OpenPccRequested;
     public event Action<bool>? ShapeChanged;
+    public event Action<string>? TabChanged;
+    /// <summary>System sound levels (n bands 0..1), or null when nothing is listening.</summary>
+    public Func<int, float[]?>? Bands { get; set; }
+    /// <summary>Asks for the system sound to be listened to (true) or not (false).</summary>
+    public event Action<bool>? ListenWanted;
     public bool IsNotch => Shape.Notch;
 
-    public IslandWindow(MediaWatcher media, VolumeWatcher? volume, bool notch, string position)
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+
+    /// <summary>Files were dropped on the island.</summary>
+    public event Action<string[]>? FilesDropped;
+
+    /// <summary>The Shelf or Clipboard changed: draw the open page again.</summary>
+    public void RefreshPage() { _pageKey = ""; if (_mode == Mode.Open) RenderPage(); }
+
+    protected override void OnDragEnter(DragEventArgs e)
+    {
+        base.OnDragEnter(e);
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) && ExtraBuild != null) { if (_mode != Mode.Open) OpenIsland(); if (_lastTab != "shelf") SelectTab("shelf"); }
+    }
+
+    protected override void OnDragOver(DragEventArgs e)
+    {
+        base.OnDragOver(e);
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    protected override void OnDrop(DragEventArgs e)
+    {
+        base.OnDrop(e);
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) FilesDropped?.Invoke(files);
+        e.Handled = true;
+    }
+
+    public IslandWindow(MediaWatcher media, VolumeWatcher? volume, bool notch, string position, string lastTab = "", string? screenKey = null)
     {
         InitializeComponent();
+        _screenKey = screenKey;
+        _rawMedia = media.Current;
         _mediaWatcher = media;
         _volume = volume;
         _position = position;
+        _lastTab = TabOrder.Contains(lastTab) ? lastTab : "";
         Shape.Notch = notch;
-        (notch ? ShapeNotch : ShapePill).IsChecked = true;
+        Shape.Align = position;
+        SetupControls();
+        ShapePick.Select(notch ? "notch" : "pill");
+        AllowDrop = true;
         Shape.ShapeMoved += UpdateHost;
         Shape.SizeChanged += (_, _) => UpdateHost();
 
-        media.Changed += OnMedia;
+        media.Changed += m => Dispatcher.BeginInvoke(new Action(() => { _rawMedia = m; OnMedia(Filter(m)); }));
         if (volume != null)
         {
             volume.Changed += (v, m, ours) => Dispatcher.BeginInvoke(new Action(() => OnVolume(v, m, ours)));
             SyncSlider(volume.Volume, volume.Muted);
         }
+        Deactivated += (_, _) => StopComposing();
 
         _tick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         _tick.Tick += (_, _) => Tick();
-        Loaded += (_, _) => { Place(); SetShapeSize(CompactSize(), false); ShowCompact(); _tick.Start(); };
+        Loaded += (_, _) => { Place(); OnMedia(Filter(_rawMedia)); Refresh(); SetShapeSize(CompactSize(), false); ShowCompact(); _tick.Start(); };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplays;
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(new Action(Place), DispatcherPriority.Background);
+        IsVisibleChanged += (_, _) => StepBackdrop();
+        Closed += (_, _) => { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplays; _backdrop?.Dispose(); _backdrop = null; };
+    }
+
+    void OnDisplays(object? s, EventArgs e) => Dispatcher.BeginInvoke(new Action(Place));
+    MediaInfo? _rawMedia;
+
+    // Music from apps chosen to be left out doesn't show (a browser's video, say).
+    MediaInfo? Filter(MediaInfo? m) =>
+        m == null || _opt.IgnoreApps.Any(a => a != "" && m.App.Contains(a, StringComparison.OrdinalIgnoreCase)) ? null : m;
+
+    /// <summary>The island's look and place from Settings.</summary>
+    public void SetOptions(IslandOptions o)
+    {
+        var old = _opt;
+        _opt = o;
+        Shape.Side = o.Edge != "top";
+        if (Shape.Side && Shape.Notch) Shape.Notch = false;
+        if (old.Edge != o.Edge) Place();
+        if (!o.Blur) { _backdrop?.Dispose(); _backdrop = null; }
+        ApplyFill();
+        if (old.Lyrics != o.Lyrics) { _lyricsFor = ""; _lyrics = null; _lyric = ""; }
+        if (!old.IgnoreApps.SequenceEqual(o.IgnoreApps)) OnMedia(Filter(_rawMedia));
+        Progress.Look = o.Progress;
+        if (_mode == Mode.Closed) SetShapeSize(CompactSize(), true);
+        Refresh();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -68,27 +157,222 @@ public partial class IslandWindow : Window
         Native.SetExStyle(_hwnd, Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT, 0);
     }
 
-    // --- Where and how big ---
+    // ===== What to show =====
 
+    public void SetState(JsonElement state) { _state = state.Clone(); _hasState = true; ApplyAccent(); Refresh(); }
+    public void SetUpdate(IslandUpdate? update) { _update = update; Refresh(); }
+    public void SetNudge(IslandNudge? nudge) { _nudge = nudge; Refresh(); }
+
+    /// <summary>Apps using the mic / camera right now: a dot on the pill (green for the camera, orange for the mic, like phones).</summary>
+    public void SetInUse(System.Collections.Generic.IReadOnlyList<string> mic, System.Collections.Generic.IReadOnlyList<string> cam)
+    {
+        bool any = mic.Count + cam.Count > 0;
+        var color = cam.Count > 0 ? Color.FromRgb(48, 209, 88) : Color.FromRgb(255, 159, 10);
+        UseDot.Fill = InUseDot.Fill = new SolidColorBrush(color);
+        UseDot.Visibility = InUse.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        var parts = new System.Collections.Generic.List<string>();
+        if (cam.Count > 0) parts.Add("Camera: " + string.Join(", ", cam));
+        if (mic.Count > 0) parts.Add("Mic: " + string.Join(", ", mic));
+        InUseText.Text = string.Join(" · ", parts);
+        InUse.ToolTip = InUseText.Text;
+        if (_mode == Mode.Closed) SetShapeSize(CompactSize(), true);
+    }
+
+    /// <summary>Shown as a small handle (over PCC itself, or over a maximised window when the rule says shrink).</summary>
+    public void SetMini(bool mini, string kind = "handle")
+    {
+        if (_mini == mini && _miniKind == kind) return;
+        _mini = mini;
+        _miniKind = kind;
+        // The slim strip sits right at the top edge.
+        Shape.TopGap = mini && kind == "slim" ? 2 : 6;
+        UpdateHost();
+        if (_mode == Mode.Closed) { SetShapeSize(CompactSize(), true); _wasQuiet = Quiet; Fade(Compact, Quiet ? 0 : 1, 160); Compact.IsHitTestVisible = false; }
+        Refresh();
+    }
+
+    /// <summary>Hidden by a rule (a full-screen app, a maximised window): fades away, comes back.</summary>
+    public void SetHiddenByRule(bool hidden)
+    {
+        if (_hiddenByRule == hidden) return;
+        _hiddenByRule = hidden;
+        // (the tick fades it; never while it's open or being typed in)
+    }
+
+    /// <summary>"classic" = NotchPixel's black and white (the default); "theme" = PCC's colour theme.</summary>
+    string IslandStyle => _hasState && _state.TryGetProperty("islandStyle", out var st) && st.ValueKind == JsonValueKind.String && st.GetString() == "theme" ? "theme" : "classic";
+
+    void ApplyAccent()
+    {
+        if (!_hasState) return;
+        if (IslandStyle == "classic")
+        {
+            Resources["Accent"] = new SolidColorBrush(Colors.White);
+            Resources["AccentInk"] = new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0C));
+            Resources["Dim"] = new SolidColorBrush(Color.FromArgb(0x99, 0xEF, 0xED, 0xE8));
+            Foreground = new SolidColorBrush(Color.FromRgb(0xEF, 0xED, 0xE8));
+            Glow.Color = Color.FromRgb(0xF5, 0xF5, 0xF7);
+            _themeFill = Color.FromRgb(0x0B, 0x0B, 0x0C);
+            ApplyFill();
+            return;
+        }
+        Color? Parse(string name) { try { return _state.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.String ? (Color)ColorConverter.ConvertFromString(a.GetString()!) : null; } catch { return null; } }
+        if (Parse("accent") is Color ac) { Resources["Accent"] = new SolidColorBrush(ac); Glow.Color = ac; }
+        if (Parse("accentInk") is Color ink) Resources["AccentInk"] = new SolidColorBrush(ink);
+        // PCC's colour theme reaches the island: its body, text and dim text (always the dark version).
+        if (_state.TryGetProperty("islandTheme", out var th) && th.ValueKind == JsonValueKind.Object)
+        {
+            Color? T(string n) { try { return th.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? (Color)ColorConverter.ConvertFromString(v.GetString()!) : null; } catch { return null; } }
+            _themeFill = T("fill") ?? _themeFill;
+            if (T("ink") is Color ti) Foreground = new SolidColorBrush(ti);
+            if (T("dim") is Color td) Resources["Dim"] = new SolidColorBrush(td);
+        }
+        ApplyFill();
+    }
+
+    Color _themeFill = Color.FromRgb(0x0B, 0x0B, 0x0B);
+    Color? _fillTint;   // the album's colour, mixed in while the pill shows the track
+    void ApplyFill()
+    {
+        var c = _themeFill;
+        if (_fillTint is Color t) c = Color.FromRgb((byte)(c.R + (t.R - c.R) * 0.22), (byte)(c.G + (t.G - c.G) * 0.22), (byte)(c.B + (t.B - c.B) * 0.22));
+        // With the blur behind it, the body is see-through so the blur shows.
+        Shape.Fill = new SolidColorBrush(Color.FromArgb(_opt.Blur ? (IslandStyle == "classic" ? (byte)0xEB : (byte)0xC4) : (byte)0xFF, c.R, c.G, c.B));
+        Shape.InvalidateVisual();
+    }
+
+    IslandMedia MediaNow() => _media == null ? IslandMedia.None : new IslandMedia(_media.Playing ? "playing" : "paused", _media.Title, _media.Artist);
+
+    /// <summary>Works out what to say and updates the pill (and the open page). Every 0.5 s and on every change.</summary>
+    void Refresh()
+    {
+        var state = _hasState ? _state : default;
+        bool showMedia = !_hasState || !_state.TryGetProperty("media", out var mm) || mm.ValueKind != JsonValueKind.False;
+        var media = showMedia ? MediaNow() : IslandMedia.None;
+        _view = IslandModel.Build(state, media, _update, _nudge, DateTime.Now, _composeMode, _sentNote);
+        if (_view.Wish && _wishTold != DateTime.Now.ToString("yyyyMMddHH")) { _wishTold = DateTime.Now.ToString("yyyyMMddHH"); Act(new { type = "egg", id = "wish" }); }
+
+        var line = _view.Pill;
+        CompactText.Text = line.ShowsTrack && _lyric != "" ? _lyric : line.Text;
+        CompactRight.Text = line.Side;
+        bool track = line.ShowsTrack && _media?.Art != null;
+        CompactArt.Visibility = track ? Visibility.Visible : Visibility.Collapsed;
+        CompactArtBrush.ImageSource = track ? _media!.Art : null;
+        Dot.Visibility = track ? Visibility.Collapsed : Visibility.Visible;
+        Color? tint = line.ShowsTrack && _mode == Mode.Closed ? _albumColors[0] : null;
+        if (tint != _fillTint) { _fillTint = tint; ApplyFill(); }
+        bool lookOn = LookActive();
+        Eq.Visibility = _view.MusicBars && !lookOn && line.ShowsTrack && media.Playing ? Visibility.Visible : Visibility.Collapsed;
+        ListenWanted?.Invoke(media.Playing && (_view.MusicBars || _view.MusicLook != "off"));
+
+        // Badges on the tabs
+        int unread = _hasState && _state.TryGetProperty("unreadCount", out var u) && u.ValueKind == JsonValueKind.Number ? u.GetInt32() : 0;
+        MsgBadge.Visibility = unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TabMessages.ToolTip = unread > 0 ? $"Messages ({unread})" : "Messages";
+        MailBadge.Visibility = _view.MailCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TabMail.ToolTip = _view.MailCount > 0 ? $"Mail ({_view.MailCount})" : "Mail";
+
+        // The break nudge: a slow glow around the island (party/dance glows take over while they run).
+        if (_celebrateUntil < DateTime.Now)
+        {
+            if (_nudge != null && _glowMode != "nudge")
+            {
+                _glowMode = "nudge";
+                Glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.1, 0.95, TimeSpan.FromSeconds(1.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
+            }
+            else if (_nudge == null && _glowMode == "nudge") { _glowMode = null; Glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300))); }
+        }
+
+        RefreshControls();
+        if (_mode == Mode.Closed && Quiet != _wasQuiet) { _wasQuiet = Quiet; Fade(Compact, Quiet ? 0 : 1, 160, Quiet ? 0 : 140); Compact.IsHitTestVisible = false; }
+        if (_mode == Mode.Closed && !_shapeAnimating) SetShapeSize(CompactSize(), true);
+        if (_mode == Mode.Open) RenderPage();
+    }
+    string _wishTold = "";
+    string? _glowMode;
+    bool _shapeAnimating;
+
+    bool LookActive() => _view.MusicLook != "off" && _media?.Playing == true && MediaNow().Has;
+
+    // ===== Where and how big =====
+
+    /// <summary>Puts the window on its screen: top (left, centre or right) or the middle of a side edge.</summary>
     void Place()
     {
-        double sw = SystemParameters.PrimaryScreenWidth;
-        double cx = _position == "left" ? sw * 0.30 : sw / 2;
-        Left = Math.Round(cx - Width / 2);
-        Top = 0;
+        if (_hwnd == IntPtr.Zero) return;
+        var all = Monitors.All();
+        var m = all.FirstOrDefault(x => x.Key == _screenKey) ?? all.FirstOrDefault();
+        if (m == null) return;
+        double k = m.Scale;
+        var work = m.Work;
+        Shape.Align = _opt.Edge switch { "left" => "left", "right" => "right", _ => _position };
+        Shape.SideGap = _opt.Edge == "top" ? 18 : 6;
+        int w = (int)Math.Round(Width * k), h = (int)Math.Round(Height * k);
+        int x, y;
+        if (_opt.Edge == "left") { x = work.Left; y = work.Top + (work.Bottom - work.Top - h) / 2; }
+        else if (_opt.Edge == "right") { x = work.Right - w; y = work.Top + (work.Bottom - work.Top - h) / 2; }
+        else
+        {
+            x = _position == "left" ? work.Left + (int)Math.Round((6 - Shape.SideGap) * k)
+              : _position == "right" ? work.Right - w - (int)Math.Round((6 - Shape.SideGap) * k)
+              : work.Left + (work.Right - work.Left - w) / 2;
+            y = work.Top;   // the pill sits TopGap (6) below the top, like NotchPixel
+        }
+        Monitors.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Monitors.SWP_NOZORDER | Monitors.SWP_NOACTIVATE);
+        UpdateHost();
     }
 
+    public string? ScreenKey => _screenKey;
+
+    double _compactW = 200;
     (double w, double h, double r) CompactSize()
     {
-        bool music = _media != null;
-        double w = music ? 260 : 200;
-        return Shape.Notch ? (w + 10, 32, 14) : (w, 34, 17);
+        bool fresh = _view.Pill.Pulse && _view.Pill.Side.StartsWith('+');
+        if (Shape.Side) return (10, 72, 5);   // on a side edge it rests as a small tab
+        // Nothing happening: NotchPixel's thin bar against the top edge.
+        if (Strip && !_mini) { Shape.TopGap = 0; return (96, 5, 2.5); }
+        Shape.TopGap = _mini && _miniKind == "slim" ? 2 : 6;
+        if (_mini && !fresh)
+            return _miniKind == "slim" ? (220, 4, 2) : LookActive() ? (96, 18, 9) : (64, 9, 6);
+        // As wide as the line needs, 150 to 300 px (like Electron's pill).
+        var ft = new FormattedText(CompactText.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(CompactText.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), CompactText.FontSize, Brushes.White, 1);
+        var side = new FormattedText(CompactRight.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(CompactRight.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), CompactRight.FontSize, Brushes.White, 1);
+        double w = 28 + 16 + ft.WidthIncludingTrailingWhitespace + (CompactRight.Text != "" ? side.Width + 10 : 0) + (Eq.Visibility == Visibility.Visible ? 28 : 0) + (UseDot.Visibility == Visibility.Visible ? 14 : 0);
+        _compactW = Math.Clamp(Math.Ceiling(w), 150, 300);
+        // NotchPixel: 36 tall with fully round ends (the notch hangs flush, 32 tall).
+        return Shape.Notch ? (_compactW + 10, 32, 14) : (_compactW, 36, 18);
     }
-    (double w, double h, double r) HudSize() => Shape.Notch ? (300, 36, 16) : (290, 38, 19);
-    (double w, double h, double r) OpenSize() => (460, 236, Shape.Notch ? 30 : 28);
+    (double w, double h, double r) HudSize(double w = 236) => Shape.Notch ? (w + 10, 36, 16) : (w, 36, 18);
+    /// <summary>Resting as the thin bar: the "nothing's up" look is on and nothing's up.</summary>
+    bool Strip => _opt.Rest == "strip" && _view.Idle && !Shape.Side && _nudge == null;
+    /// <summary>The resting line is hidden (handle, strip or side tab).</summary>
+    bool Quiet => _mini || Shape.Side || Strip;
+    bool _wasQuiet;
 
+    (double w, double h, double r) OpenSize()
+    {
+        Shape.TopGap = 6;
+        double h = _lastTab switch
+        {
+            "music" => 166,
+            "controls" => 204,
+            "shelf" => 166,
+            "clipboard" => 196,
+            "today" => 292,
+            _ => ComposeBar.Visibility == Visibility.Visible ? 262 : 214,
+        };
+        if (_lastTab == "messages" && _composing) h = 300;
+        Expanded.Width = 400; Expanded.Height = h;
+        return (400, h, 36);
+    }
+
+    (double w, double h, double r) _target;
     void SetShapeSize((double w, double h, double r) s, bool animate, bool opening = false)
     {
+        if (animate && s == _target) return;
+        _target = s;
         if (!animate)
         {
             Shape.BeginAnimation(IslandShape.ShapeWidthProperty, null);
@@ -97,14 +381,17 @@ public partial class IslandWindow : Window
             Shape.ShapeWidth = s.w; Shape.ShapeHeight = s.h; Shape.Radius = s.r;
             return;
         }
-        var dur = TimeSpan.FromMilliseconds(opening ? 420 : 300);
-        IEasingFunction ease = opening ? new BackEase { Amplitude = 0.22, EasingMode = EasingMode.EaseOut } : new CubicEase { EasingMode = EasingMode.EaseOut };
-        Shape.BeginAnimation(IslandShape.ShapeWidthProperty, new DoubleAnimation(s.w, dur) { EasingFunction = ease });
+        var dur = TimeSpan.FromMilliseconds(opening ? 420 : 400);
+        IEasingFunction ease = opening ? new BackEase { Amplitude = 0.12, EasingMode = EasingMode.EaseOut } : new QuarticEase { EasingMode = EasingMode.EaseOut };
+        var wa = new DoubleAnimation(s.w, dur) { EasingFunction = ease };
+        _shapeAnimating = true;
+        wa.Completed += (_, _) => _shapeAnimating = false;
+        Shape.BeginAnimation(IslandShape.ShapeWidthProperty, wa);
         Shape.BeginAnimation(IslandShape.ShapeHeightProperty, new DoubleAnimation(s.h, dur) { EasingFunction = ease });
         Shape.BeginAnimation(IslandShape.RadiusProperty, new DoubleAnimation(s.r, dur) { EasingFunction = ease });
     }
 
-    // The content area follows the outline as it animates, clipped to it.
+    // The content area follows the outline as it animates, clipped to it; the music look sits behind the line.
     void UpdateHost()
     {
         var b = Shape.Body;
@@ -114,6 +401,12 @@ public partial class IslandWindow : Window
         var g = Shape.BodyGeometry().Clone();
         g.Transform = new TranslateTransform(-b.X, -b.Y);
         Host.Clip = g;
+        bool handleLook = _mini && _mode == Mode.Closed && LookActive();
+        var lb = handleLook ? new Rect(b.X - 8, b.Y - 6, b.Width + 16, b.Height + 12) : new Rect(b.X, b.Y, b.Width, Math.Min(b.Height, 34));
+        Look.Margin = new Thickness(lb.X, lb.Y, 0, 0);
+        Look.Width = Math.Max(1, lb.Width);
+        Look.Height = Math.Max(1, lb.Height);
+        Look.Clip = handleLook ? null : new RectangleGeometry(new Rect(0, 0, lb.Width, lb.Height), Math.Min(Shape.Radius, lb.Height / 2), Math.Min(Shape.Radius, lb.Height / 2));
     }
 
     static void Fade(UIElement el, double to, int ms, int delay = 0)
@@ -123,7 +416,7 @@ public partial class IslandWindow : Window
         el.IsHitTestVisible = to > 0.5;
     }
 
-    // --- Opening and closing ---
+    // ===== Opening and closing =====
 
     public void OpenIsland(bool pin = false)
     {
@@ -131,19 +424,20 @@ public partial class IslandWindow : Window
         if (_mode == Mode.Open) return;
         _mode = Mode.Open;
         Native.SetExStyle(_hwnd, 0, Native.WS_EX_TRANSPARENT);
-        if (_hidden) { _hidden = false; Root.Opacity = 1; }
         string tab = _lastTab != "" ? _lastTab : (_media != null ? "music" : "today");
         SelectTab(tab);
         SetShapeSize(OpenSize(), true, opening: true);
         Fade(Compact, 0, 120);
         Fade(Hud, 0, 120);
         Fade(Expanded, 1, 220, 90);
+        UpdateHost();
     }
 
     public void CloseIsland()
     {
         _pinned = false;
         if (_mode == Mode.Closed) return;
+        StopComposing();
         _mode = Mode.Closed;
         Native.SetExStyle(_hwnd, Native.WS_EX_TRANSPARENT, 0);
         SetShapeSize(CompactSize(), true);
@@ -154,34 +448,80 @@ public partial class IslandWindow : Window
     {
         Fade(Expanded, 0, 120);
         Fade(Hud, 0, 120);
-        Fade(Compact, 1, 200, 110);
+        Fade(Compact, Quiet ? 0 : 1, 200, 110);
         Compact.IsHitTestVisible = false;
+        Shape.Opacity = 1;
     }
 
-    public void ShowVolumeHud(float vol, bool muted)
+    public void ShowVolumeHud(float vol, bool muted) =>
+        ShowPop(new Pop("volume", VolumeGlyph(vol, muted), "Volume", muted ? 0 : vol, muted ? "Muted" : ((int)Math.Round(vol * 100)).ToString()));
+
+    /// <summary>The Lucide icon for a pop-up ("" = use its own glyph).</summary>
+    static string PopIcon(Pop p) => p.Kind switch
     {
-        HudGlyph.Text = VolumeGlyph(vol, muted);
-        HudText.Text = muted ? "Muted" : ((int)Math.Round(vol * 100)).ToString();
-        HudFill.RenderTransform = new ScaleTransform(muted ? 0 : vol, 1);
-        _hudUntil = DateTime.Now.AddMilliseconds(1600);
-        if (_mode == Mode.Open) return;
+        "volume" => p.Side == "Muted" || p.Value <= 0.001 ? "VolumeX" : p.Value < 0.5 ? "Volume1" : "Volume2",
+        "brightness" => "Sun",
+        "battery" => p.Text == "Charging" ? "BatteryCharging" : "Battery",
+        "bluetooth" => "Headphones",
+        "caps" => "Type",
+        "num" => "Keyboard",
+        "copied" => "Copy",
+        "mic" => p.Text.Contains("muted", StringComparison.OrdinalIgnoreCase) ? "MicOff" : "Mic",
+        _ => "",
+    };
+
+    /// <summary>A quick pop-up in the island: volume, brightness, battery, Caps Lock, Copied...</summary>
+    public void ShowPop(Pop pop)
+    {
+        HudGlyph.Text = pop.Glyph;
+        HudIcon.Kind = PopIcon(pop);
+        HudGlyph.Visibility = HudIcon.Kind == "" ? Visibility.Visible : Visibility.Collapsed;
+        bool bar = pop.Value is double;
+        HudBar.Visibility = bar ? Visibility.Visible : Visibility.Collapsed;
+        HudLabel.Visibility = bar ? Visibility.Collapsed : Visibility.Visible;
+        HudLabel.Text = pop.Text;
+        if (bar) HudFill.RenderTransform = new ScaleTransform(Math.Clamp(pop.Value!.Value, 0, 1), 1);
+        HudText.Text = pop.Side;
+        HudText.Visibility = pop.Side != "" ? Visibility.Visible : Visibility.Collapsed;
+        _hudUntil = DateTime.Now.AddMilliseconds(bar ? 1600 : 1900);
+        if (_mode == Mode.Open || _hiddenByRule) return;
+        Shape.TopGap = 6;
+        var size = HudSize(bar ? 236 : PopWidth(pop));
         if (_mode != Mode.Hud)
         {
             _mode = Mode.Hud;
-            SetShapeSize(HudSize(), true, opening: true);
+            SetShapeSize(size, true, opening: true);
             Fade(Compact, 0, 100);
             Fade(Hud, 1, 180, 60);
             Hud.IsHitTestVisible = false;
         }
+        else SetShapeSize(size, true);
+    }
+
+    double PopWidth(Pop p)
+    {
+        var ft = new FormattedText(p.Text + "  " + p.Side, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(HudLabel.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 12.5, Brushes.White, 1);
+        return Math.Clamp(Math.Ceiling(ft.WidthIncludingTrailingWhitespace) + 80, 170, 330);
     }
 
     static string VolumeGlyph(float v, bool muted) => muted || v <= 0.001 ? "" : v < 0.34 ? "" : v < 0.67 ? "" : "";
 
-    // --- Every frame: hover, the volume pop-up's end, progress, the little bars ---
+    // ===== Every frame =====
 
     void Tick()
     {
         var now = DateTime.Now;
+        double dt = Math.Min(0.1, (now - _lastFrame).TotalSeconds);
+        _lastFrame = now;
+        StepConfetti(dt);
+        StepLook(dt);
+        StepEq();
+        StepDot();
+        StepRoot(dt);
+        StepBackdrop();
+        if (_mode == Mode.Open && _lastTab == "music") UpdateProgress(fast: true);
+
         if (!Native.GetCursorPos(out var cp)) return;
         Point p;
         try { p = PointFromScreen(new Point(cp.X, cp.Y)); } catch { return; }
@@ -189,152 +529,257 @@ public partial class IslandWindow : Window
 
         if (_mode != Mode.Open)
         {
-            var hot = body; hot.Inflate(6, 4);
-            if (!_hidden && hot.Contains(p))
+            var hot = body; hot.Inflate(6, _mini ? 8 : 4);
+            bool visible = !_hiddenByRule;
+            if (Shape.Side) hot.Inflate(6, 0);
+            if (visible && hot.Contains(p))
             {
                 if (_hoverSince == DateTime.MaxValue) _hoverSince = now;
-                else if ((now - _hoverSince).TotalMilliseconds >= 220) { _hoverSince = DateTime.MaxValue; OpenIsland(); }
+                else if ((now - _hoverSince).TotalMilliseconds >= (Strip || _mini ? 400 : 150))
+                {
+                    _hoverSince = DateTime.MaxValue;
+                    // Something being dragged over it: open on the Shelf, ready for the drop.
+                    bool dragging = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+                    OpenIsland();
+                    if (dragging && ExtraBuild != null) SelectTab("shelf");
+                }
             }
             else _hoverSince = DateTime.MaxValue;
             if (_mode == Mode.Hud && now > _hudUntil) { _mode = Mode.Closed; SetShapeSize(CompactSize(), true); ShowCompact(); }
         }
         else
         {
-            var keep = body; keep.Inflate(18, 18);
-            if (!_pinned && !keep.Contains(p) && Mouse.LeftButton != MouseButtonState.Pressed)
+            var keep = body; keep.Inflate(12, 12);
+            if (!_pinned && !_composing && !keep.Contains(p) && (GetAsyncKeyState(0x01) & 0x8000) == 0)
             {
                 if (_awaySince == DateTime.MaxValue) _awaySince = now;
-                else if ((now - _awaySince).TotalMilliseconds >= 380) { _awaySince = DateTime.MaxValue; CloseIsland(); }
+                else if ((now - _awaySince).TotalMilliseconds >= 200) { _awaySince = DateTime.MaxValue; CloseIsland(); }
             }
             else _awaySince = DateTime.MaxValue;
         }
 
-        // The little bars dance while music plays (on their own; the trial doesn't listen to the sound).
-        if (_media?.Playing == true && _mode == Mode.Closed)
-        {
-            double t = Environment.TickCount64 / 1000.0;
-            Rectangle[] bars = { Eq0, Eq1, Eq2, Eq3 };
-            for (int i = 0; i < bars.Length; i++)
-                bars[i].Height = 3 + 11 * Math.Abs(Math.Sin(t * (5.1 + i * 1.7) + i * 1.3)) * (0.6 + 0.4 * Math.Abs(Math.Sin(t * 0.9 + i)));
-        }
-
-        if ((now - _lastSlow).TotalMilliseconds >= 250)
+        if ((now - _lastSlow).TotalMilliseconds >= 500)
         {
             _lastSlow = now;
             UpdateProgress();
-            UpdateClock();
-            // Out of the way of full-screen games and videos (unless it's open).
-            bool full = Native.ForegroundIsFullScreen(_hwnd);
-            if (full != _hidden && _mode != Mode.Open)
-            {
-                _hidden = full;
-                Root.BeginAnimation(OpacityProperty, new DoubleAnimation(full ? 0 : 1, TimeSpan.FromMilliseconds(200)));
-            }
+            StepLyrics();
+            Refresh();
         }
     }
 
-    void UpdateClock()
+    void StepDot()
     {
-        if (_media != null) return;
-        var n = DateTime.Now;
-        CompactText.Text = n.ToString("h:mm tt");
-        CompactRight.Text = n.ToString("ddd d");
+        // pulse: a slow breathe; beat: a heartbeat (a message sent as a nudge)
+        double t = Environment.TickCount64 / 1000.0;
+        double s = 1, o = 1;
+        if (_view.Pill.Beat)
+        {
+            double k = t % 1.2 / 1.2;
+            s = k < 0.15 ? 1 + 4.7 * k : k < 0.3 ? 1.7 - 4.7 * (k - 0.15) : k < 0.45 ? 1 + 3.3 * (k - 0.3) : k < 0.6 ? 1.5 - 3.3 * (k - 0.45) : 1;
+        }
+        else if (_view.Pill.Pulse) { double k = (Math.Sin(t * Math.PI / 0.8) + 1) / 2; s = 0.8 + 0.2 * k; o = 0.35 + 0.65 * k; }
+        DotScale.ScaleX = DotScale.ScaleY = s;
+        Dot.Opacity = o;
     }
 
-    void UpdateProgress()
+    void StepEq()
+    {
+        if (Eq.Visibility != Visibility.Visible) return;
+        var b = Bands?.Invoke(4);
+        double t = Environment.TickCount64 / 1000.0;
+        Rectangle[] bars = { Eq0, Eq1, Eq2, Eq3 };
+        for (int i = 0; i < 4; i++)
+        {
+            double v = b != null ? Math.Min(1, Math.Pow(b[i], 1.4) * (i > 0 ? 1.15 : 1)) : 0.35 + 0.3 * Math.Sin(t * (3 + i) + i);
+            _eq[i] = v > _eq[i] ? _eq[i] + (v - _eq[i]) * 0.55 : _eq[i] * 0.85 + v * 0.15;
+            ((ScaleTransform)bars[i].RenderTransform).ScaleY = 0.15 + _eq[i] * 0.85;
+        }
+    }
+
+    void StepLook(double dt)
+    {
+        bool active = LookActive() && _mode != Mode.Open && !_hiddenByRule;
+        if (!active && Look.Opacity <= 0) return;
+        Look.Look = _view.MusicLook;
+        Look.Handle = _mini && _mode == Mode.Closed;
+        Look.Colors = _view.MusicColors switch
+        {
+            "accent" => new[] { Glow.Color, Glow.Color, Glow.Color },
+            "rainbow" => MusicLook.Rainbow(Environment.TickCount64 / 1000.0),
+            _ => _albumColors,
+        };
+        Look.Step(Bands?.Invoke(16), active, dt);
+        // As the handle, the look replaces the black pill.
+        double shapeTo = Look.Handle && active ? 0 : 1;
+        if (Math.Abs(Shape.Opacity - shapeTo) > 0.01) Shape.Opacity += (shapeTo - Shape.Opacity) * Math.Min(1, dt * 6);
+    }
+
+    TimeSpan _pos;
+    void UpdateProgress(bool fast = false)
     {
         var m = _media;
-        if (m == null || m.Duration.TotalSeconds < 1) { ProgressFill.Width = 0; PosText.Text = ""; DurText.Text = ""; return; }
+        if (m == null || m.Duration.TotalSeconds < 1) { Progress.Value = 0; Progress.Playing = false; PosText.Text = ""; DurText.Text = ""; return; }
         var pos = m.Position;
         if (m.Playing) pos += DateTimeOffset.Now - m.PositionAt;
         if (pos > m.Duration) pos = m.Duration;
         if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
-        double full = Math.Max(0, ((FrameworkElement)ProgressFill.Parent).ActualWidth);
-        ProgressFill.Width = full * pos.TotalSeconds / m.Duration.TotalSeconds;
+        Progress.Value = pos.TotalSeconds / m.Duration.TotalSeconds;
+        Progress.Playing = m.Playing;
+        Progress.Colors = _albumColors;
+        Progress.InvalidateVisual();
+        _pos = pos;
+        if (fast) return;
         PosText.Text = Fmt(pos);
-        DurText.Text = Fmt(m.Duration);
+        DurText.Text = "-" + Fmt(m.Duration - pos < TimeSpan.Zero ? TimeSpan.Zero : m.Duration - pos);
     }
 
     static string Fmt(TimeSpan t) => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
 
-    // --- Music ---
+    // Fades the whole island in and out: hidden by a rule, or "hidden until hover" while resting.
+    void StepRoot(double dt)
+    {
+        bool busy = _mode == Mode.Open || _composing || _mode == Mode.Hud || _bits.Count > 0 || _nudge != null || (_view.Pill.Pulse && _view.Pill.Side.StartsWith('+'));
+        double target;
+        if (busy) target = 1;
+        else if (_hiddenByRule) target = 0;
+        else if (_opt.HoverOnly)
+        {
+            // Shown while the pointer is near it (or near the top edge above it).
+            bool near = false;
+            if (Native.GetCursorPos(out var cp))
+            {
+                try { var p = PointFromScreen(new Point(cp.X, cp.Y)); var zone = Shape.Body; zone.Inflate(60, 40); near = zone.Contains(p); } catch { }
+            }
+            target = near ? 1 : 0;
+        }
+        else target = 1;
+        _rootTarget = target;
+        if (Math.Abs(Root.Opacity - target) > 0.005) Root.Opacity += (target - Root.Opacity) * Math.Min(1, dt * 9);
+        else Root.Opacity = target;
+    }
+
+    // The real blur, kept right under the island's body.
+    void StepBackdrop()
+    {
+        bool show = _opt.Blur && IsVisible && Root.Opacity > 0.6 && Shape.Opacity > 0.6 && _hwnd != IntPtr.Zero && !(_mini && _mode == Mode.Closed && _miniKind == "slim");
+        if (!show) { _backdrop?.Update(_hwnd, 0, 0, 0, 0, 0, false); return; }
+        _backdrop ??= new IslandBackdrop();
+        var b = Shape.Body;
+        Point tl, br;
+        try { tl = PointToScreen(b.TopLeft); br = PointToScreen(b.BottomRight); } catch { return; }
+        double k = (br.X - tl.X) / Math.Max(1, b.Width);
+        _backdrop.Update(_hwnd, (int)Math.Round(tl.X), (int)Math.Round(tl.Y), (int)Math.Round(br.X - tl.X), (int)Math.Round(br.Y - tl.Y), (int)Math.Round(Math.Min(Shape.Radius, b.Height / 2) * k), true);
+    }
+
+    // Synced lyrics (LRCLIB), when switched on: the line being sung shows in the pill and on the Music tab.
+    void StepLyrics()
+    {
+        var m = _media;
+        if (!_opt.Lyrics || m == null || m.Title == "") { if (_lyric != "") { _lyric = ""; LyricText.Visibility = Visibility.Collapsed; } return; }
+        string key = m.Title + "|" + m.Artist;
+        if (key != _lyricsFor)
+        {
+            _lyricsFor = key; _lyrics = null; _lyric = "";
+            var (t, a, d) = (m.Title, m.Artist, m.Duration);
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                var got = await Lyrics.Get(t, a, "", d);
+                Dispatcher.BeginInvoke(new Action(() => { if (_lyricsFor == key) _lyrics = got; }));
+            });
+        }
+        var pos = m.Position + (m.Playing ? DateTimeOffset.Now - m.PositionAt : TimeSpan.Zero);
+        _lyric = Lyrics.At(_lyrics, pos + TimeSpan.FromMilliseconds(250));
+        LyricText.Text = _lyric;
+        LyricText.Visibility = _lyric != "" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ===== Music =====
 
     void OnMedia(MediaInfo? m)
     {
-        bool had = _media != null;
         _media = m;
         if (m == null)
         {
-            CompactArt.Visibility = Visibility.Collapsed;
-            CompactGlyph.Visibility = Visibility.Visible;
-            Eq.Visibility = Visibility.Collapsed;
-            CompactRight.Visibility = Visibility.Visible;
             MusicSomething.Visibility = Visibility.Collapsed;
             MusicNothing.Visibility = Visibility.Visible;
             Tint.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300)));
-            UpdateClock();
         }
         else
         {
-            CompactArtBrush.ImageSource = m.Art;
-            CompactArt.Visibility = m.Art != null ? Visibility.Visible : Visibility.Collapsed;
-            CompactGlyph.Visibility = m.Art != null ? Visibility.Collapsed : Visibility.Visible;
-            CompactGlyph.Text = "";
-            CompactText.Text = string.IsNullOrEmpty(m.Artist) ? m.Title : $"{m.Title}  ·  {m.Artist}";
-            Eq.Visibility = m.Playing ? Visibility.Visible : Visibility.Collapsed;
-            CompactRight.Visibility = Visibility.Collapsed;
             MusicSomething.Visibility = Visibility.Visible;
             MusicNothing.Visibility = Visibility.Collapsed;
             SongTitle.Text = m.Title;
             SongArtist.Text = m.Artist;
             ArtBrush.ImageSource = m.Art;
-            PlayGlyph.Text = m.Playing ? "" : "";
-            var c = m.Tint;
-            TintStop.Color = Color.FromArgb(170, c.R, c.G, c.B);
-            if (_lastTab == "music" || _mode != Mode.Open) Tint.BeginAnimation(OpacityProperty, new DoubleAnimation(_lastTab == "music" ? 1 : 0, TimeSpan.FromMilliseconds(300)));
+            PlayIcon.Kind = m.Playing ? "Pause" : "Play";
+            if (MusicLook.AlbumColors(m.Art) is { } cols) _albumColors = cols;
+            var c = _albumColors[0];
+            TintStop.Color = Color.FromArgb(150, c.R, c.G, c.B);
+            TintStop2.Color = Color.FromArgb(0, _albumColors[1].R, _albumColors[1].G, _albumColors[1].B);
+            if (_mode == Mode.Open) Tint.BeginAnimation(OpacityProperty, new DoubleAnimation(_lastTab == "music" ? 1 : 0, TimeSpan.FromMilliseconds(300)));
         }
-        if (had != (m != null) && _mode == Mode.Closed) SetShapeSize(CompactSize(), true);
         UpdateProgress();
+        Refresh();
     }
 
-    void Prev_Click(object s, RoutedEventArgs e) => _mediaWatcher.Previous();
-    void Next_Click(object s, RoutedEventArgs e) => _mediaWatcher.Next();
-    void Play_Click(object s, RoutedEventArgs e) => _mediaWatcher.Toggle();
+    void Prev_Click(object s, RoutedEventArgs e) => Act(new { type = "media", command = "prev" });
+    void Next_Click(object s, RoutedEventArgs e) => Act(new { type = "media", command = "next" });
+    void Play_Click(object s, RoutedEventArgs e) => Act(new { type = "media", command = "toggle" });
+    void Look_Click(object s, RoutedEventArgs e) => Act(new { type = "music-look" });
+    void VizLayer_Click(object s, RoutedEventArgs e) => Act(new { type = "visualizer-layer" });
 
-    // --- Tabs ---
+    void RenderMusic()
+    {
+        if (_view.Media is { } md) { MediaLabel.Text = md.Label; SongTitle.Text = md.Title; SongArtist.Text = md.Artist; }
+        bool lookOn = _view.MusicLook != "off";
+        MusicTools.Visibility = _lastTab == "music" && _media != null ? Visibility.Visible : Visibility.Collapsed;
+        LookToggle.Tag = lookOn ? "on" : null;
+        LookToggle.ToolTip = lookOn ? "Stop the island moving with the music" : "Make the island move with the music";
+        VizLayer.Visibility = _view.Visualizer != "off" ? Visibility.Visible : Visibility.Collapsed;
+        bool over = _view.VisualizerLayer == "top";
+        VizLayer.Tag = over ? "on" : null;
+        VizLayer.ToolTip = over ? "Put the visualiser back on the wallpaper" : "Show the visualiser over your windows";
+    }
+
+    // ===== Tabs =====
 
     public void SelectTab(string tab)
     {
-        var rb = tab switch { "today" => TabToday, "controls" => TabControls, _ => TabMusic };
+        var rb = tab switch { "today" => TabToday, "messages" => TabMessages, "mail" => TabMail, "controls" => TabControls, "shelf" => TabShelf, "clipboard" => TabClipboard, _ => TabMusic };
         if (rb.IsChecked == true) Tab_Checked(rb, new RoutedEventArgs()); else rb.IsChecked = true;
     }
 
     void Tab_Checked(object sender, RoutedEventArgs e)
     {
         if (PageMusic == null) return;   // still loading
-        string tab = sender == TabToday ? "today" : sender == TabControls ? "controls" : "music";
+        string tab = sender == TabToday ? "today" : sender == TabMessages ? "messages" : sender == TabMail ? "mail" : sender == TabControls ? "controls"
+            : sender == TabShelf ? "shelf" : sender == TabClipboard ? "clipboard" : "music";
+        if (tab != _lastTab) TabChanged?.Invoke(tab);
         _lastTab = tab;
         PageMusic.Visibility = tab == "music" ? Visibility.Visible : Visibility.Collapsed;
-        PageToday.Visibility = tab == "today" ? Visibility.Visible : Visibility.Collapsed;
         PageControls.Visibility = tab == "controls" ? Visibility.Visible : Visibility.Collapsed;
+        PageScroll.Visibility = tab is "today" or "messages" or "mail" or "shelf" or "clipboard" ? Visibility.Visible : Visibility.Collapsed;
         Tint.BeginAnimation(OpacityProperty, new DoubleAnimation(tab == "music" && _media != null ? 1 : 0, TimeSpan.FromMilliseconds(250)));
-        if (tab == "today") RenderToday();
+        _pageKey = "";
+        PageScroll.ScrollToTop();
+        RenderPage();
+        if (tab == "controls") RefreshBrightness();
+        if (_mode == Mode.Open) SetShapeSize(OpenSize(), true);
     }
 
-    // Scrolling over the open island moves between tabs.
+    // Scrolling over the tabs moves between them; over a page that scrolls, it scrolls the page.
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (_mode != Mode.Open) return;
-        string[] order = { "music", "today", "controls" };
-        int i = Array.IndexOf(order, _lastTab);
-        i = Math.Clamp(i + (e.Delta < 0 ? 1 : -1), 0, order.Length - 1);
-        SelectTab(order[i]);
+        if (_mode != Mode.Open || e.Handled) return;
+        int i = Array.IndexOf(TabOrder, _lastTab);
+        i = Math.Clamp(i + (e.Delta < 0 ? 1 : -1), 0, TabOrder.Length - 1);
+        SelectTab(TabOrder[i]);
     }
 
-    void OpenPcc_Click(object s, RoutedEventArgs e) => OpenPccRequested?.Invoke();
+    void OpenPcc_Click(object s, RoutedEventArgs e) { Act(new { type = "open" }); OpenPccRequested?.Invoke(); }
 
-    // --- Controls ---
+    // ===== Controls =====
 
     void OnVolume(float v, bool muted, bool ours)
     {
@@ -345,113 +790,149 @@ public partial class IslandWindow : Window
     void SyncSlider(float v, bool muted)
     {
         _sliderSync = true;
-        VolSlider.Value = Math.Round(v * 100);
+        VolTile.IconKind = muted || v <= 0.001 ? "VolumeX" : v < 0.5 ? "Volume1" : "Volume2";
+        VolTile.Set(muted ? 0 : v, false, muted ? "Muted" : null);
         _sliderSync = false;
-        VolText.Text = muted ? "Muted" : ((int)Math.Round(v * 100)).ToString();
-        MuteGlyph.Text = VolumeGlyph(v, muted);
+        RefreshControls();
     }
 
-    void Vol_Changed(object s, RoutedPropertyChangedEventArgs<double> e)
+    void SetupControls()
     {
-        if (_sliderSync || _volume == null) return;
-        _volume.SetVolume((float)(e.NewValue / 100));
-        if (_volume.Muted) _volume.SetMuted(false);
-        SyncSlider(_volume.Volume, false);
+        VolTile.Changed += v =>
+        {
+            if (_sliderSync || _volume == null) return;
+            _volume.SetVolume((float)v);
+            if (_volume.Muted) _volume.SetMuted(false);
+            SyncSlider(_volume.Volume, false);
+        };
+        BrightTile.Changed += v => { _brightSetAt = DateTime.Now; System.Threading.Tasks.Task.Run(() => Brightness.Set(v)); };
+        TileFocus.Clicked += () => Act(new { type = "pomo-toggle" });
+        TileMute.Clicked += () => { if (_volume == null) return; _volume.SetMuted(!_volume.Muted); SyncSlider(_volume.Volume, _volume.Muted); };
+        TileLook.Clicked += () => Act(new { type = "music-look" });
+        TileHide30.Clicked += () => Act(new { type = "snooze", minutes = "30" });
+        TileHide120.Clicked += () => Act(new { type = "snooze", minutes = "120" });
+        TilePcc.Clicked += () => { Act(new { type = "open" }); OpenPccRequested?.Invoke(); };
+        ShapePick.SetItems(("notch", "Notch"), ("pill", "Pill"));
+        ShapePick.Picked += id => SetNotch(id == "notch");
+        RefreshControls();
     }
 
-    void Mute_Click(object s, RoutedEventArgs e)
+    DateTime _brightSetAt = DateTime.MinValue;
+    void RefreshBrightness()
     {
-        if (_volume == null) return;
-        _volume.SetMuted(!_volume.Muted);
-        SyncSlider(_volume.Volume, _volume.Muted);
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            var b = Brightness.Get();
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                BrightCol.Width = new GridLength(b == null ? 0 : 64);
+                BrightTile.Visibility = b == null ? Visibility.Collapsed : Visibility.Visible;
+                if (b is double v && (DateTime.Now - _brightSetAt).TotalSeconds > 2) BrightTile.Set(v);
+            }));
+        });
     }
 
-    void Shape_Checked(object s, RoutedEventArgs e)
+    /// <summary>Brightness changed outside (keys, Windows): the tile follows.</summary>
+    public void OnBrightness(double v) { if ((DateTime.Now - _brightSetAt).TotalSeconds > 2) BrightTile.Set(v); }
+
+    void RefreshControls()
     {
-        if (Shape == null || !IsLoaded) return;
-        SetNotch(s == ShapeNotch);
+        if (TileFocus == null) return;
+        var v = _view;
+        TileFocus.Set("Timer", v.TimerLabel != "" ? v.TimerLabel : "Focus", v.TimerRunning ? v.TimerTime : "Off", v.TimerRunning, Tones.Orange);
+        bool muted = _volume?.Muted == true;
+        TileMute.Set(muted ? "VolumeX" : "Volume2", "Mute", muted ? "Muted" : "Off", muted, Tones.Red);
+        bool look = v.MusicLook != "off";
+        TileLook.Set("Sparkles", "Music look", look ? "On" : "Off", look, Tones.Purple);
+        TileHide30.Set("EyeOff", "Hide", v.Hide30 != "" ? v.Hide30 : "30 min", false);
+        TileHide120.Set("EyeOff", "Hide", v.Hide120 != "" ? v.Hide120 : "2 hours", false);
+        TilePcc.Set("LayoutDashboard", "PCC", "Open it", false, Tones.Blue);
+        ShapePick.Select(Shape.Notch ? "notch" : "pill");
     }
 
     public void SetNotch(bool notch)
     {
         if (Shape.Notch == notch) return;
         Shape.Notch = notch;
-        (notch ? ShapeNotch : ShapePill).IsChecked = true;
+        ShapePick.Select(notch ? "notch" : "pill");
+        Place();
         Shape.InvalidateVisual();
-        UpdateHost();
         SetShapeSize(_mode == Mode.Open ? OpenSize() : _mode == Mode.Hud ? HudSize() : CompactSize(), true);
         ShapeChanged?.Invoke(notch);
     }
 
-    public void SetPosition(string pos) { _position = pos; Place(); }
+    public void SetPosition(string pos) { _position = pos is "left" or "right" ? pos : "center"; Place(); }
 
-    // --- Today, from PCC's dashboard (its island snapshot) ---
+    void Act(object action) => ActionRequested?.Invoke(action);
 
-    public void SetToday(JsonElement snapshot)
+    // ===== Celebrations =====
+
+    DateTime _celebrateUntil = DateTime.MinValue;
+    sealed class Bit { public Rectangle R = null!; public double X, Y, Vx, Vy, Rot, Vr, Life; }
+    readonly List<Bit> _bits = new();
+    static readonly Color[] Party = { Color.FromRgb(255, 143, 199), Color.FromRgb(134, 198, 255), Color.FromRgb(201, 242, 108), Color.FromRgb(244, 184, 96), Color.FromRgb(190, 150, 255) };
+
+    /// <summary>'confetti' bursts from the island; 'party' lights it up in colours too; 'dance' also makes it wiggle.</summary>
+    public void Celebrate(string kind)
     {
-        _today = snapshot.Clone();
-        if (snapshot.TryGetProperty("accent", out var a) && a.ValueKind == JsonValueKind.String)
+        var rnd = new Random();
+        var b = Shape.Body;
+        double cx = b.X + b.Width / 2, cy = b.Y + b.Height / 2;
+        int count = kind == "dance" ? 180 : 120;
+        for (int i = 0; i < count; i++)
         {
-            try { Resources["Accent"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(a.GetString()!)); } catch { }
+            double a = -Math.PI / 2 + (rnd.NextDouble() - 0.5) * Math.PI * 0.85 * 2;
+            double v = 140 + rnd.NextDouble() * 320;
+            var r = new Rectangle { Width = 4 + rnd.NextDouble() * 5, Height = 3 + rnd.NextDouble() * 4, Fill = new SolidColorBrush(Party[rnd.Next(Party.Length)]), RenderTransformOrigin = new Point(0.5, 0.5) };
+            Confetti.Children.Add(r);
+            _bits.Add(new Bit { R = r, X = cx, Y = cy, Vx = Math.Cos(a) * v, Vy = Math.Sin(a) * v * 0.6 - 60, Rot = rnd.NextDouble() * 360, Vr = (rnd.NextDouble() - 0.5) * 720, Life = 1.6 + rnd.NextDouble() * 1.2 });
         }
-        if (_lastTab == "today") RenderToday();
-    }
-
-    void RenderToday()
-    {
-        var now = DateTime.Now;
-        TodayDate.Text = now.ToString("dddd, d MMMM");
-        TodayRows.Children.Clear();
-        if (_today is not JsonElement s)
+        if (kind is "party" or "dance")
         {
-            TodaySub.Text = "Open PCC once and this fills in with your classes, timer and mail.";
-            return;
-        }
-        int rows = 0;
-        long nowMs = DateTimeOffset.Now.ToUnixTimeMilliseconds();
-
-        if (s.TryGetProperty("timer", out var t) && t.TryGetProperty("running", out var run) && run.ValueKind == JsonValueKind.True
-            && t.TryGetProperty("endsAt", out var ends) && ends.ValueKind == JsonValueKind.Number)
-        {
-            int mins = (int)Math.Ceiling((ends.GetDouble() - nowMs) / 60000);
-            AddRow("", "Focus timer", $"{Math.Max(0, mins)} min left"); rows++;
-        }
-        if (s.TryGetProperty("classes", out var cls) && cls.ValueKind == JsonValueKind.Array)
-        {
-            var next = cls.EnumerateArray().Where(c => c.GetProperty("end").GetDouble() > nowMs).Take(2);
-            foreach (var c in next)
+            double secs = kind == "dance" ? 6 : 2.4;
+            _celebrateUntil = DateTime.Now.AddSeconds(secs);
+            _glowMode = "party";
+            var colors = new ColorAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(2.4), RepeatBehavior = new RepeatBehavior(TimeSpan.FromSeconds(secs)) };
+            foreach (var (c, at) in new[] { (Party[0], 0.12), (Party[1], 0.35), (Party[2], 0.6), (Party[3], 0.85), (Party[0], 1.0) })
+                colors.KeyFrames.Add(new LinearColorKeyFrame(c, KeyTime.FromPercent(at)));
+            Glow.BeginAnimation(DropShadowEffect.ColorProperty, colors);
+            var op = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(secs) };
+            op.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromPercent(0.1)));
+            op.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromPercent(0.85)));
+            op.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+            op.Completed += (_, _) =>
             {
-                var start = DateTimeOffset.FromUnixTimeMilliseconds((long)c.GetProperty("start").GetDouble()).ToLocalTime();
-                bool on = c.GetProperty("start").GetDouble() <= nowMs;
-                string room = c.TryGetProperty("room", out var r) ? r.GetString() ?? "" : "";
-                AddRow("", c.GetProperty("subject").GetString() ?? "Class", (on ? "On now" : start.ToString("h:mm tt")) + (room != "" ? $" · {room}" : ""));
-                rows++;
-            }
+                Glow.BeginAnimation(DropShadowEffect.ColorProperty, null);
+                _glowMode = null;
+                ApplyAccent();
+                Refresh();   // back to the nudge glow if one is up
+            };
+            Glow.BeginAnimation(DropShadowEffect.OpacityProperty, op);
         }
-        if (s.TryGetProperty("mail", out var mail) && mail.TryGetProperty("count", out var mc) && mc.GetInt32() > 0)
+        if (kind == "dance")
         {
-            string latest = mail.TryGetProperty("latest", out var l) && l.ValueKind == JsonValueKind.Object ? l.GetProperty("subject").GetString() ?? "" : "";
-            AddRow("", $"{mc.GetInt32()} important email{(mc.GetInt32() == 1 ? "" : "s")}", latest); rows++;
+            var wig = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(0.5), RepeatBehavior = new RepeatBehavior(12) };
+            wig.KeyFrames.Add(new EasingDoubleKeyFrame(-4, KeyTime.FromPercent(0.25), new SineEase()));
+            wig.KeyFrames.Add(new EasingDoubleKeyFrame(4, KeyTime.FromPercent(0.75), new SineEase()));
+            wig.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1), new SineEase()));
+            Wiggle.BeginAnimation(RotateTransform.AngleProperty, wig);
         }
-        if (s.TryGetProperty("countdowns", out var cds) && cds.ValueKind == JsonValueKind.Array)
-            foreach (var c in cds.EnumerateArray().Take(2)) { AddRow("", c.GetProperty("title").GetString() ?? "", c.GetProperty("text").GetString() ?? ""); rows++; }
-
-        TodaySub.Text = rows == 0 ? "A clear day. Rare. Enjoy it." : "";
     }
 
-    void AddRow(string glyph, string main, string sub)
+    void StepConfetti(double dt)
     {
-        var g = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-        g.ColumnDefinitions.Add(new ColumnDefinition());
-        var icon = new TextBlock { Text = glyph, FontFamily = (FontFamily)FindResource("Icons"), FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
-        icon.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
-        g.Children.Add(icon);
-        var sp = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = main, FontSize = 13.5, TextTrimming = TextTrimming.CharacterEllipsis });
-        if (sub != "") sp.Children.Add(new TextBlock { Text = sub, FontSize = 12, Foreground = (Brush)FindResource("Dim"), TextTrimming = TextTrimming.CharacterEllipsis });
-        Grid.SetColumn(sp, 1);
-        g.Children.Add(sp);
-        TodayRows.Children.Add(g);
+        if (_bits.Count == 0) return;
+        for (int i = _bits.Count - 1; i >= 0; i--)
+        {
+            var b = _bits[i];
+            b.Life -= dt;
+            b.Vy += 520 * dt;          // gravity
+            b.Vx *= 1 - 0.9 * dt;      // air
+            b.X += b.Vx * dt; b.Y += b.Vy * dt; b.Rot += b.Vr * dt;
+            if (b.Life <= 0 || b.Y > ActualHeight + 10) { Confetti.Children.Remove(b.R); _bits.RemoveAt(i); continue; }
+            Canvas.SetLeft(b.R, b.X); Canvas.SetTop(b.R, b.Y);
+            b.R.RenderTransform = new RotateTransform(b.Rot);
+            b.R.Opacity = Math.Min(1, b.Life / 0.5);
+        }
     }
 }

@@ -1,0 +1,66 @@
+// Sync, Messages and Feedback: the parts that talk through the public relay (ntfy.sh).
+// The work is done in Pcc.Core.Relay; this connects it to the dashboard's window.pcc calls.
+using System;
+using System.Text.Json;
+using Pcc.App.Platform;
+using Pcc.Core;
+using Pcc.Core.Relay;
+
+namespace Pcc.App;
+
+public sealed class RelayFeatures : IDisposable
+{
+    public NtfyRelay Relay { get; }
+    public MessagingService Messaging { get; }
+    public SyncService Sync { get; }
+    public FeedbackService Feedback { get; }
+
+    // The sync code is the key to everything synced, so Windows encrypts it for this user only.
+    static string Protect(string code) => Secrets.Protect(code, "PCC sync code");
+    static string? Unprotect(string secret) => Secrets.Unprotect(secret, "PCC sync code");
+
+    public RelayFeatures(AppPaths paths, Log log, Bridge bridge, bool testCopy)
+    {
+        Relay = new NtfyRelay(log);
+        string? BroadcastKey() => paths.KeyFile("pcc-broadcast-key.pem");
+        Messaging = new MessagingService(Relay, log, bridge.Emit, BroadcastKey, Relay.Restart);
+        Sync = new SyncService(Relay, log, bridge.Emit, paths.File("sync.json"), Protect, Unprotect, () => BroadcastKey() != null);
+        Feedback = new FeedbackService(Relay, log, bridge.Emit, paths, Host.Version, testCopy ? "nativetest" : "");
+        Relay.Add(Messaging);
+        Relay.Add(Sync);
+        Relay.Add(Feedback);
+        Feedback.Start();
+
+        bridge.Handle("messagesConfigure", a =>
+        {
+            var r = Messaging.Configure(Bridge.Obj(a, 0));
+            Relay.MarkConfigured();
+            return r;
+        });
+        bridge.Handle("messagesSend", async a => await Messaging.Send(Bridge.Obj(a, 0)));
+        bridge.Handle("messagesRead", async a => await Messaging.Read(Bridge.Obj(a, 0)));
+        bridge.Handle("messagesBroadcast", async a => await Messaging.Broadcast(Bridge.Str(a, 0)));
+
+        bridge.Handle("syncStatus", _ => Sync.Status());
+        bridge.Handle("syncStart", async _ => await Sync.Start());
+        bridge.Handle("syncSend", async a => await Sync.Send(Bridge.Obj(a, 0)));
+        bridge.Handle("syncShowCode", _ => Sync.Code);
+        bridge.Handle("syncQr", a => Sync.Qr(Bridge.Bool(a, 0)));
+        bridge.Handle("syncCreate", async _ => await Sync.Create());
+        bridge.Handle("syncJoin", async a => await Sync.Join(Bridge.Str(a, 0)));
+        bridge.Handle("syncLeave", _ => Sync.Leave());
+        bridge.Handle("syncRename", a => Sync.Rename(Bridge.Str(a, 0)));
+
+        // The dashboard sends feedbackMark(id, done); Electron's preload wrapped them as { id, done }.
+        bridge.Handle("feedbackSend", async a => await Feedback.Send(Bridge.Obj(a, 0)));
+        bridge.Handle("feedbackStatus", _ => Feedback.Status());
+        bridge.Handle("feedbackList", _ => Feedback.List());
+        bridge.Handle("feedbackMark", a => Feedback.Mark(JsonSerializer.SerializeToElement(new
+        {
+            id = a.Length > 0 ? (a[0].ValueKind == JsonValueKind.String ? a[0].GetString() : a[0].GetRawText()) : null,
+            done = Bridge.Bool(a, 1),
+        })));
+    }
+
+    public void Dispose() { Feedback.Dispose(); Relay.Dispose(); }
+}

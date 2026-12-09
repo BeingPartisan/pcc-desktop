@@ -24,6 +24,8 @@ public sealed class MediaInfo
 public sealed class MediaWatcher
 {
     public event Action<MediaInfo?>? Changed;
+    /// <summary>What is playing now (null: nothing).</summary>
+    public MediaInfo? Current => _info;
     GlobalSystemMediaTransportControlsSessionManager? _mgr;
     GlobalSystemMediaTransportControlsSession? _session;
     MediaInfo? _info;

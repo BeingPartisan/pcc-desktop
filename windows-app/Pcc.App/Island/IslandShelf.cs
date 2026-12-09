@@ -173,7 +173,25 @@ public sealed class IslandShelf
     {
         var sv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content, Focusable = false };
         sv.PreviewMouseWheel += (_, e) => { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta * 0.6); e.Handled = true; };
+        // Cards cut off at either side fade out instead of ending in a hard line.
+        sv.ScrollChanged += (_, _) => EdgeFade(sv);
+        sv.SizeChanged += (_, _) => EdgeFade(sv);
         return sv;
+    }
+
+    static void EdgeFade(ScrollViewer sv)
+    {
+        double w = sv.ActualWidth;
+        if (w <= 0) return;
+        bool left = sv.HorizontalOffset > 0.5, right = sv.HorizontalOffset < sv.ScrollableWidth - 0.5;
+        if (!left && !right) { sv.OpacityMask = null; return; }
+        double f = Math.Min(0.25, 28 / w);
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+        g.GradientStops.Add(new GradientStop(left ? Colors.Transparent : Colors.Black, 0));
+        g.GradientStops.Add(new GradientStop(Colors.Black, f));
+        g.GradientStops.Add(new GradientStop(Colors.Black, 1 - f));
+        g.GradientStops.Add(new GradientStop(right ? Colors.Transparent : Colors.Black, 1));
+        sv.OpacityMask = g;
     }
 
     UIElement FileTile(string path)
@@ -269,7 +287,7 @@ public sealed class IslandShelf
 
     UIElement ClipCard(ClipItem c, bool newest)
     {
-        var card = new Border { Width = 116, Height = 124, CornerRadius = new CornerRadius(14), Background = TileBg, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand,
+        var card = new Border { Width = 116, Height = 108, CornerRadius = new CornerRadius(14), Background = TileBg, Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand,
             BorderThickness = new Thickness(newest ? 1.5 : 0), BorderBrush = new SolidColorBrush(Color.FromArgb(0xE6, 0xEF, 0xED, 0xE8)), ToolTip = "Click to copy it again" };
         var g = new Grid();
         g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });

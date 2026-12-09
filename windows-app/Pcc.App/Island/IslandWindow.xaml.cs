@@ -371,7 +371,7 @@ public partial class IslandWindow : Window
             "music" => 166,
             "controls" => 222,
             "shelf" => 166,
-            "clipboard" => 196,
+            "clipboard" => 204,
             "today" => 292,
             _ => ComposeBar.Visibility == Visibility.Visible ? 262 : 214,
         };

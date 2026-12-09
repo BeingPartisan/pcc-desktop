@@ -27,6 +27,9 @@ internal sealed class TaskbarHost
     readonly Func<(float volume, bool muted)?> _volume;
     TaskbarWindow? _win;
     PreviewWindow? _preview;
+    TrayIcons? _tray;
+    TrayPanel? _trayPanel;
+    DateTime _trayAway;
     NumberKeys? _keys;
     volatile List<AppSlot> _slots = [];
     AppSlot? _hoverApp;
@@ -108,7 +111,16 @@ internal sealed class TaskbarHost
             RegisterShellHookWindow(_win.Handle);
             _hook?.AddHook(WndProc);
         };
+        _win.TrayClicked += (t, b, at) => { _trayPanel?.HideNow(); _tray?.Click(t.Key, b, at); };
         _win.Show();
+        // PCC's own tray: apps' icons come to PCC's bar instead of Windows' (hidden) one.
+        _tray = new TrayIcons(_log);
+        _tray.Start();
+        _trayPanel = new TrayPanel();
+        _trayPanel.Clicked += (t, b, at) => _tray?.Click(t.Key, b, at);
+        _trayPanel.Shown += m => _log.Info("taskbar", "tray " + m);
+        _tray.Changed += ShowTray;
+        ShowTray();
         Refresh();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };   // the bottom edge answers within a frame or three
         int ticks = 0;
@@ -118,7 +130,8 @@ internal sealed class TaskbarHost
             StepTuck();
             StepPreview();
             StepQuick();
-            if (ticks % 20 == 0) Refresh();
+            if (ticks % 20 == 0) { Refresh(); _tray?.ReadPromoted(); TellTrayWhereBarIs(); }
+            StepTrayPanel();
             if (ticks % 20 == 10) { KeepOnTop(); if (_hideWindows && DateTime.Now > _peekUntil && !Peeking() && ShellWindows.WindowsBarVisible) ShellWindows.HideWindowsBar(); }
         };
         _timer.Start();
@@ -133,6 +146,8 @@ internal sealed class TaskbarHost
     {
         _on = false;
         _timer?.Stop(); _timer = null;
+        _trayPanel?.HideNow(); _trayPanel?.Close(); _trayPanel = null;
+        if (_tray != null) { _tray.Changed -= ShowTray; _tray.Dispose(); _tray = null; }
         _keys?.Dispose(); _keys = null;
         Foreground.Changed -= OnFront;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplays;
@@ -377,8 +392,39 @@ internal sealed class TaskbarHost
             case "quick": _quickAt = DateTime.Now; _quickMoves = 0; _quickSlot = _win?.SlotOnScreen("quick"); ShellWindows.WinKey('A'); break;
             case "clock": case "bell": ShellWindows.WinKey('N'); break;
             case "desktop": ShellWindows.ToggleDesktop(); break;
-            case "tray": _peekUntil = DateTime.Now.AddSeconds(6); ShellWindows.PeekWindowsBar(); break;
+            case "tray":
+                if (_tray?.Running == true && _trayPanel != null && _win != null)
+                {
+                    if (_trayPanel.Open) { _trayPanel.HideNow(); break; }
+                    var hidden = _tray.Items().Where(t => !t.OnBar).ToList();
+                    var at = _win.SlotOnScreen("tray");
+                    _log.Info("taskbar", $"tray arrow: {hidden.Count} hidden, arrow at {at}");
+                    if (hidden.Count > 0 && at is Rect r) { _trayAway = DateTime.Now; _trayPanel.ShowAt(hidden, r.X + r.Width / 2, r.Y); }
+                }
+                else { _peekUntil = DateTime.Now.AddSeconds(6); ShellWindows.PeekWindowsBar(); }   // no PCC tray: Windows' own
+                break;
         }
+    }
+
+    // ===== Tray icons =====
+
+    void ShowTray()
+    {
+        if (_win == null || _tray == null) return;
+        if (!_tray.Running) { _win.SetTray(null); return; }
+        var items = _tray.Items();
+        _win.SetTray(items);
+        _trayPanel?.Update(items.Where(t => !t.OnBar).ToList());
+    }
+
+    void TellTrayWhereBarIs() { if (_win != null && _tray != null) _tray.SetBar(_win.BarOnScreen()); }
+
+    // The arrow's panel closes once the pointer has been away from it and the bar for a moment, or another window comes forward.
+    void StepTrayPanel()
+    {
+        if (_trayPanel?.Open != true) return;
+        if (_trayPanel.PointerInside || _hovering) _trayAway = DateTime.Now;
+        else if ((DateTime.Now - _trayAway).TotalMilliseconds > 900) _trayPanel.HideNow();
     }
 
     // ===== Quick settings over PCC's bar =====
@@ -426,6 +472,7 @@ internal sealed class TaskbarHost
     void OnFront(string kind)
     {
         if (_win == null) return;
+        _trayPanel?.HideNow();
         Refresh();
     }
 
@@ -491,7 +538,14 @@ internal sealed class TaskbarHost
 
     public void FakeHover(int? app) => _win?.FakeHover(app);
     public void FakeClick(string button) => OnButton(button);
+    public void FakeTrayClick(string name, bool right)
+    {
+        var t = _tray?.Items().FirstOrDefault(i => i.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
+        var at = _win?.SlotOnScreen("tray");
+        if (t != null && at is Rect r) _tray!.Click(t.Key, right ? MouseButton.Right : MouseButton.Left, r);
+        _log.Info("taskbar", t == null ? "no tray icon like " + name : "clicked tray icon " + t.Title);
+    }
 
     public string DebugState() => _win == null ? "off" :
-        $"on style={_style} dock={_dock} autoHide={_autoHide} hideWindows={_hideWindows} tuck={_tuck:0.00} pins={_pins.Count} windowsBarVisible={ShellWindows.WindowsBarVisible} bar={_win.BarOnScreen()}";
+        $"on style={_style} dock={_dock} autoHide={_autoHide} hideWindows={_hideWindows} tuck={_tuck:0.00} pins={_pins.Count} windowsBarVisible={ShellWindows.WindowsBarVisible} bar={_win.BarOnScreen()} tray={_tray?.Describe() ?? "none"}";
 }

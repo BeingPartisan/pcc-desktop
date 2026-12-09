@@ -324,9 +324,21 @@ internal static class ShellWindows
     [StructLayout(LayoutKind.Sequential)]
     struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint uCallbackMessage, uEdge; public Native.RECT rc; public IntPtr lParam; }
 
+
+    /// <summary>Windows' own taskbar (not PCC's tray window, which has the same class so apps find it).</summary>
+    public static IntPtr ExplorerBar()
+    {
+        for (IntPtr h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, "Shell_TrayWnd", null))
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            if (pid != (uint)Environment.ProcessId) return h;
+        }
+        return IntPtr.Zero;
+    }
+
     static IEnumerable<IntPtr> WindowsBars()
     {
-        var main = FindWindow("Shell_TrayWnd", null);
+        var main = ExplorerBar();
         if (main != IntPtr.Zero) yield return main;
         for (IntPtr h = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Shell_SecondaryTrayWnd", null); h != IntPtr.Zero; h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null))
             yield return h;
@@ -335,13 +347,13 @@ internal static class ShellWindows
     /// <summary>Windows' taskbar setting: 1 = hides itself, 2 = always on top (the usual).</summary>
     public static int WindowsBarState()
     {
-        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = FindWindow("Shell_TrayWnd", null) };
+        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = ExplorerBar() };
         return (int)SHAppBarMessage(4 /* ABM_GETSTATE */, ref d);
     }
 
     static void SetWindowsBarState(int state)
     {
-        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = FindWindow("Shell_TrayWnd", null), lParam = (IntPtr)state };
+        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = ExplorerBar(), lParam = (IntPtr)state };
         SHAppBarMessage(10 /* ABM_SETSTATE */, ref d);
     }
 

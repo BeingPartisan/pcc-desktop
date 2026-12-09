@@ -47,6 +47,8 @@ internal sealed class TaskbarWindow : Window
     public event Action<AppSlot, MouseButton>? AppClicked;
     public event Action<AppSlot>? AppMenu;
     public event Action<string>? ButtonClicked;   // start, tray, quick, clock, bell, desktop
+    /// <summary>A tray icon on the bar was clicked: which, with which button, where it is on screen (pixels).</summary>
+    public event Action<TrayItem, MouseButton, Rect>? TrayClicked;
     public event Action<bool>? HoverChanged;
     /// <summary>The app under the pointer changed (null = none): its middle and the bar's top, in screen pixels.</summary>
     public event Action<AppSlot?, double, double>? AppHover;
@@ -92,6 +94,8 @@ internal sealed class TaskbarWindow : Window
     }
 
     public void SetApps(List<AppSlot> apps) { _view.Apps = apps; _view.Relayout(); }
+    /// <summary>The tray icons: those marked OnBar sit on the bar; the arrow shows when any aren't (or there's no PCC tray).</summary>
+    public void SetTray(List<TrayItem>? items) { _view.Tray = items; _view.Relayout(); }
     public void SetActive(IntPtr fg, HashSet<IntPtr> flashing) { _view.Front = fg; _view.Flashing = flashing; _view.InvalidateVisual(); }
     public void SetStatus(string wifi, string volume, string battery) { _view.Wifi = wifi; _view.Volume = volume; _view.Battery = battery; _view.Relayout(); }
     public void Tick() => _view.Relayout();
@@ -119,6 +123,7 @@ internal sealed class TaskbarWindow : Window
     internal void RaiseApp(AppSlot a, MouseButton b) => AppClicked?.Invoke(a, b);
     internal void RaiseMenu(AppSlot a) => AppMenu?.Invoke(a);
     internal void RaiseButton(string id) => ButtonClicked?.Invoke(id);
+    internal void RaiseTray(TrayItem t, MouseButton b, Rect at) => TrayClicked?.Invoke(t, b, at);
 
     // ===================================================================================
 
@@ -126,6 +131,7 @@ internal sealed class TaskbarWindow : Window
     {
         readonly TaskbarWindow _w;
         public List<AppSlot> Apps = [];
+        public List<TrayItem>? Tray;   // null: PCC isn't the tray (the arrow peeks at Windows' own)
         public IntPtr Front;
         public HashSet<IntPtr> Flashing = [];
         public string Style = "notch";
@@ -136,7 +142,7 @@ internal sealed class TaskbarWindow : Window
         public double Tuck, TuckTarget;
         public Rect BarRect;
 
-        record Slot(string Kind, double Width, AppSlot? App = null, bool Swells = false);
+        record Slot(string Kind, double Width, AppSlot? App = null, bool Swells = false, TrayItem? TrayIcon = null);
         readonly List<Slot> _slots = [];
         readonly List<(Rect rect, Slot slot, double scale)> _placed = [];
 
@@ -179,14 +185,15 @@ internal sealed class TaskbarWindow : Window
             _slots.Add(new Slot("start", 42, Swells: true));
             foreach (var a in Apps) _slots.Add(new Slot("app", 42, a, true));
             _slots.Add(new Slot("divider", 11));
-            _slots.Add(new Slot("tray", 24));
+            if (Tray != null) foreach (var t in Tray.Where(t => t.OnBar)) _slots.Add(new Slot("trayicon", 28, TrayIcon: t));
+            if (Tray == null || Tray.Any(t => !t.OnBar)) _slots.Add(new Slot("tray", 24));
             int n = Battery == "" ? 2 : 3;
             _slots.Add(new Slot("quick", 24 + 16 * n + 8 * (n - 1)));
             var (time, date) = ClockText();
             _slots.Add(new Slot("clock", Math.Max(Measure(time, 12.5, FontWeights.SemiBold), Measure(date, 11, FontWeights.Regular)) + 24));
             _slots.Add(new Slot("bell", 34));
             _slots.Add(new Slot("desktop", 12));
-            if (_hover != null) _hover = _slots.FirstOrDefault(s => s.Kind == _hover.Kind && s.App?.Key == _hover.App?.Key);
+            if (_hover != null) _hover = _slots.FirstOrDefault(s => s.Kind == _hover.Kind && s.App?.Key == _hover.App?.Key && s.TrayIcon?.Key == _hover.TrayIcon?.Key);
             _time = Text(time, 12.5, FontWeights.SemiBold, Text1);
             _date = Text(date, 11, FontWeights.Regular, Text2);
             WantWidth = Pad * 2 + _slots.Sum(s => s.Width) + Gap * (_slots.Count - 1) + 2 * (Flare + 200);   // room for a long name (up to 396 wide) over the end apps
@@ -267,6 +274,7 @@ internal sealed class TaskbarWindow : Window
                     case "app": DrawApp(dc, r, s.App!, sc); break;
                     case "divider": dc.DrawLine(Divider, new Point(Math.Round(r.X + r.Width / 2) + 0.5, mid - 10), new Point(Math.Round(r.X + r.Width / 2) + 0.5, mid + 10)); break;
                     case "tray": DrawIcon(dc, "ChevronUp", r.X + r.Width / 2, mid, 14, Text2); break;
+                    case "trayicon": if (s.TrayIcon!.Icon != null) dc.DrawImage(s.TrayIcon.Icon, new Rect(Math.Round(r.X + r.Width / 2 - 8), Math.Round(mid - 8), 16, 16)); break;
                     case "quick":
                         double ix = r.X + 12 + 8;
                         foreach (var ic in new[] { Wifi, Volume, Battery }.Where(k => k != ""))
@@ -463,6 +471,15 @@ internal sealed class TaskbarWindow : Window
                 if (e.ChangedButton == MouseButton.Right) _w.RaiseMenu(s.App!);
                 else _w.RaiseApp(s.App!, e.ChangedButton);
             }
+            else if (s.Kind == "trayicon")
+            {
+                if (e.ChangedButton is MouseButton.Left or MouseButton.Right && Native.GetWindowRect(_w._hwnd, out var wr))
+                {
+                    var rc = _placed.FirstOrDefault(x => x.slot == s).rect;
+                    double k = (wr.Right - wr.Left) / Math.Max(1, ActualWidth);
+                    _w.RaiseTray(s.TrayIcon!, e.ChangedButton, new Rect(wr.Left + rc.X * k, wr.Top + rc.Y * k, rc.Width * k, rc.Height * k));
+                }
+            }
             else if (e.ChangedButton == MouseButton.Left) _w.RaiseButton(s.Kind);
         }
 
@@ -489,11 +506,12 @@ internal sealed class TaskbarWindow : Window
             _w.AppHover?.Invoke(app, r.Left + (rect.X + rect.Width / 2) * k, r.Top + (BarRect.Top - bump) * k);
         }
 
-        static string TipText(Slot s) => s.Kind switch
+        string TipText(Slot s) => s.Kind switch
         {
             "app" => s.App!.Windows.Count == 1 ? s.App.Windows[0].Title : s.App.Name,
             "start" => "Start",
-            "tray" => "Tray icons (Windows' taskbar)",
+            "tray" => Tray == null ? "Tray icons (Windows' taskbar)" : "Show hidden icons",
+            "trayicon" => s.TrayIcon!.Title,
             "quick" => "Wi-Fi, sound and battery",
             "clock" => DateTime.Now.ToString("dddd d MMMM yyyy", CultureInfo.CurrentCulture),
             "bell" => "Notifications",

@@ -24,6 +24,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="ManagedShell" Version="0.0.379" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
     <PackageReference Include="Velopack" Version="1.*" />
     <!-- Free (MIT): hearing what the speakers play (WASAPI loopback), for the music visualiser and the island. -->

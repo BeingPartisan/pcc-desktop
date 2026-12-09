@@ -45,6 +45,7 @@ function islandSnapshot(){
     nudges: nudgePhrases(),
     presence: (chatsOn ? activePresence() : []).map(p => ({ channelId: p.channelId, from: p.from, state: p.state, until: p.until })),
     countdowns: shown('life', 'countdowns') ? islandCountdowns() : [],
+    weather: shown('life', 'weather') && desktopWeather && desktopWeather.city === state.settings.weatherCity ? { city: desktopWeather.city, temp: desktopWeather.temp, text: desktopWeather.text, code: desktopWeather.code, day: desktopWeather.day } : null,
     visualizer: prefs().visualizer, visualizerLayer: prefs().visualizerLayer,
     islandTheme: islandThemeColours(),
     islandStyle: prefs().islandStyle === 'theme' ? 'theme' : 'classic',

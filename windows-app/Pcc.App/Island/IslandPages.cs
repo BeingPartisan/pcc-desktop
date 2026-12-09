@@ -29,7 +29,7 @@ public partial class IslandWindow
             u = v.Update?.ToString(), n = v.Nudge?.ToString(), v.MessagesLabel, m = v.Messages.Select(x => x.ToString()), v.MessagesMore,
             p = v.Presence.Select(x => x.ToString()), c = v.Countdowns.Select(x => x.ToString()), v.TimerLabel, v.TimerTime, v.TimerButton,
             k = v.Class?.ToString(), ma = v.Mail?.ToString(), w = v.Workspaces.Select(x => x.Id + x.Name), v.Quote,
-            d = DateTime.Now.ToString("yyyyMMdd"), x = ExtraPageKey(),
+            d = DateTime.Now.ToString("yyyyMMdd"), x = ExtraPageKey(), r = _lastTab == "today" ? $"{Reminders?.Version}|{DateTime.Now:HHmm}|{StatsKey()}|{WeatherJson()}" : "",
         });
         if (key == _pageKey) return;
         _pageKey = key;
@@ -95,6 +95,16 @@ public partial class IslandWindow
         Grid.SetColumn(timer, 2);
         top.Children.Add(cal); top.Children.Add(timer);
         body.Add(top);
+        // Second row: the weather (or how much of the day is left) and the PC's stats.
+        var row2 = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+        row2.ColumnDefinitions.Add(new ColumnDefinition());
+        row2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        row2.ColumnDefinitions.Add(new ColumnDefinition());
+        var left = WeatherWidget() ?? DayWidget();
+        var stats = StatsWidget();
+        Grid.SetColumn(stats, 2);
+        row2.Children.Add(left); row2.Children.Add(stats);
+        body.Add(row2);
         if (v.Update is { } up)
         {
             UIElement? btn = up.Button != null ? ChipButton(up.Button, () => Act(new { type = up.Action }), on: true) : null;
@@ -106,6 +116,15 @@ public partial class IslandWindow
             card.BorderBrush = (Brush)FindResource("Accent"); card.BorderThickness = new Thickness(1);
             ((TextBlock)((StackPanel)((Grid)card.Child).Children[0]).Children[0]).TextWrapping = TextWrapping.Wrap;
             body.Add(card);
+        }
+        if (Reminders?.Upcoming is { Count: > 0 } rems)
+        {
+            body.Add(Label(rems.Count == 1 ? "Reminder" : "Reminders"));
+            foreach (var r in rems.Take(4))
+            {
+                var rr = r;
+                body.Add(Card(Row(Stack(Big(r.Text, 13.5), Small(Pcc.Core.Island.PlainReminder.When(r.At, DateTime.Now))), ChipButton("Cancel", () => Reminders.Cancel(rr)))));
+            }
         }
         if (v.Class is { } c)
         {
@@ -170,6 +189,104 @@ public partial class IslandWindow
         var b = Card(g, () => Act(new { type = "open", page = "timetable" }));
         b.Margin = new Thickness(0); b.Padding = new Thickness(13, 9, 13, 9);
         return b;
+    }
+
+    // ===== Small widgets =====
+
+    string WeatherJson() => _hasState && _state.TryGetProperty("weather", out var w) && w.ValueKind == System.Text.Json.JsonValueKind.Object ? w.GetRawText() : "";
+
+    // The weather for the city in PCC's Settings (the dashboard fetches it from Open-Meteo).
+    Border? WeatherWidget()
+    {
+        if (!_hasState || !_state.TryGetProperty("weather", out var w) || w.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+        double temp = w.TryGetProperty("temp", out var t) && t.TryGetDouble(out var tv) ? tv : double.NaN;
+        if (double.IsNaN(temp)) return null;
+        int code = w.TryGetProperty("code", out var c) && c.TryGetInt32(out var cv) ? cv : 0;
+        bool day = !w.TryGetProperty("day", out var d) || d.ValueKind != System.Text.Json.JsonValueKind.False;
+        string text = w.TryGetProperty("text", out var tx) ? tx.GetString() ?? "" : "";
+        string city = w.TryGetProperty("city", out var ct) ? ct.GetString() ?? "" : "";
+        string icon = code switch
+        {
+            0 => day ? "Sun" : "Moon",
+            <= 2 => day ? "CloudSun" : "Cloud",
+            3 => "Cloud",
+            <= 48 => "CloudFog",
+            <= 57 => "CloudDrizzle",
+            <= 67 or (>= 80 and <= 82) => "CloudRain",
+            <= 77 => "Snowflake",
+            _ => "CloudLightning",
+        };
+        var head = new StackPanel { Orientation = Orientation.Horizontal };
+        head.Children.Add(new Icon { Kind = icon, Size = 22, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = $"{Math.Round(temp)}°", FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var s = new StackPanel();
+        s.Children.Add(head);
+        s.Children.Add(new TextBlock { Text = text == "" ? city : char.ToUpper(text[0]) + text[1..] + (city != "" ? " · " + city : ""), FontSize = 11.5, Foreground = (Brush)FindResource("Dim"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 0) });
+        var b = Card(s, () => Act(new { type = "open", page = "life" }));
+        b.Margin = new Thickness(0); b.Padding = new Thickness(13, 9, 13, 9);
+        return b;
+    }
+
+    // How much of the day has gone (shown when no weather city is set).
+    Border DayWidget()
+    {
+        var now = DateTime.Now;
+        double gone = now.TimeOfDay.TotalHours / 24;
+        var left = now.Date.AddDays(1) - now;
+        var s = new StackPanel();
+        var head = new StackPanel { Orientation = Orientation.Horizontal };
+        head.Children.Add(new Icon { Kind = now.Hour is >= 6 and < 18 ? "Sun" : "Moon", Size = 18, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = $"{(int)Math.Round(gone * 100)}%", FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        s.Children.Add(head);
+        s.Children.Add(Bar(gone, (Brush)FindResource("Accent"), 6));
+        s.Children.Add(new TextBlock { Text = IslandModel.Say(SimpleVoice, now, $"{(int)left.TotalHours}h {left.Minutes}m left today", $"{(int)left.TotalHours}h {left.Minutes}m of today left. Use them well", $"{(int)left.TotalHours}h {left.Minutes}m left, no pressure (some pressure)"), FontSize = 11.5, Foreground = (Brush)FindResource("Dim"), TextTrimming = TextTrimming.CharacterEllipsis });
+        var b = Card(s);
+        b.Margin = new Thickness(0); b.Padding = new Thickness(13, 9, 13, 9);
+        return b;
+    }
+
+    static string StatsKey() { var st = SystemStats.Now(); return $"{st.Cpu / 5}|{st.Memory}|{st.Battery}|{st.Charging}"; }
+
+    // CPU, memory and battery as three small bars.
+    Border StatsWidget()
+    {
+        var st = SystemStats.Now();
+        var s = new StackPanel();
+        void Line(string icon, string name, int pc, string right)
+        {
+            var g = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            g.Children.Add(new Icon { Kind = icon, Size = 12, Foreground = (Brush)FindResource("Dim"), VerticalAlignment = VerticalAlignment.Center });
+            var n = new TextBlock { Text = name, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Dim"), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(n, 1); g.Children.Add(n);
+            var bar = Bar(pc / 100.0, pc >= 85 ? new SolidColorBrush(Tones.Orange) : Brushes.White, 0);
+            bar.VerticalAlignment = VerticalAlignment.Center;
+            bar.Margin = new Thickness(2, 0, 6, 0);
+            Grid.SetColumn(bar, 2); g.Children.Add(bar);
+            var r = new TextBlock { Text = right, FontSize = 11, FontFamily = (FontFamily)FindResource("Mono"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(r, 3); g.Children.Add(r);
+            s.Children.Add(g);
+        }
+        Line("Cpu", "CPU", st.Cpu, $"{st.Cpu}%");
+        Line("MemoryStick", "RAM", st.Memory, $"{st.Memory}%");
+        if (st.Battery is int bat) Line(st.Charging ? "BatteryCharging" : "Battery", "BAT", bat, $"{bat}%");
+        var b = Card(s, () => Act(new { type = "open", page = "launch" }));
+        b.Margin = new Thickness(0); b.Padding = new Thickness(12, 10, 12, 7);
+        return b;
+    }
+
+    // A thin rounded progress bar.
+    static Grid Bar(double value, Brush fill, double bottom)
+    {
+        var g = new Grid { Height = 4, Margin = new Thickness(0, 6, 4, bottom) };
+        g.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)), CornerRadius = new CornerRadius(2) });
+        var f = new Border { Background = fill, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
+        g.SizeChanged += (_, _) => f.Width = Math.Max(4, g.ActualWidth * Math.Clamp(value, 0, 1));
+        g.Children.Add(f);
+        return g;
     }
 
     // The focus timer: a ring with the time in it, its name, and play / reset.
@@ -277,13 +394,14 @@ public partial class IslandWindow
     {
         var v = _view;
         // Today: notes, tasks and channels; Messages: channels only.
-        var modes = _lastTab == "messages" ? v.Modes.Where(m => m.Id is not ("note" or "task")).ToList() : v.Modes;
+        var modes = _lastTab == "messages" ? v.Modes.Where(m => m.Id is not ("note" or "task")).ToList()
+            : v.Modes.Where(m => m.Id is "note" or "task").Concat(Tools).Concat(v.Modes.Where(m => m.Id is not ("note" or "task"))).ToList();
         if (!here || modes.Count == 0) { ComposeBar.Visibility = Visibility.Collapsed; return; }
         ComposeBar.Visibility = Visibility.Visible;
         if (!modes.Any(m => m.Id == _composeMode)) _composeMode = modes[0].Id;
         var mode = modes.First(m => m.Id == _composeMode);
         ComposeHint.Text = ComposeInput.Text == "" ? (_sentNote != "" ? _sentNote : mode.Placeholder) : "";
-        ComposeSend.Content = mode.Button;
+        ComposeSend.Content = mode.Id == "sum" ? SumButton() : mode.Button;
 
         string key = _lastTab + string.Join(",", modes.Select(m => m.Id + m.Label)) + "|" + _composeMode + "|" + string.Join("\n", v.Thread.Select(t => t.ToString())) + string.Join(",", v.NudgeChips);
         if (key == _composeKey) return;
@@ -297,7 +415,7 @@ public partial class IslandWindow
             }
         ComposeThread.Children.Clear();
         ComposeNudges.Children.Clear();
-        bool channel = _composeMode is not ("note" or "task");
+        bool channel = _composeMode is not ("note" or "task" or "sum" or "remind");
         if (channel && _composing)
         {
             foreach (var t in v.Thread.TakeLast(3))
@@ -367,11 +485,81 @@ public partial class IslandWindow
         string text = ComposeInput.Text.Trim();
         if (text == "") return;
         string mode = _composeMode;
+        if (mode == "sum") { SendSum(text); return; }
+        if (mode == "remind") { SendReminder(text); return; }
         if (mode == "note") Act(new { type = "quick-note", text });
         else if (mode == "task") Act(new { type = "quick-task", text });
         else Act(new { type = "send-message", channelId = mode, text });
         ComposeInput.Text = "";
         Sent(mode);
+    }
+
+    // ===== Sum and Remind (the island's own tools in the box) =====
+
+    public IslandReminders? Reminders { get; set; }
+
+    static readonly Pcc.Core.Island.ComposeMode[] Tools =
+    [
+        new("sum", "Sum", "18% of 2400, 100 usd to inr…", "="),
+        new("remind", "Remind", "Call Andy in 20 min, gym at 7pm…", "Set"),
+    ];
+
+    string _sumAnswer = "";
+    string _rateFor = "";
+
+    void Compose_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_composeMode != "sum") return;
+        ComposeSend.Content = SumButton();
+    }
+
+    /// <summary>The answer so far, shown on the button ("= 432"); a currency sum asks for today's rate.</summary>
+    string SumButton()
+    {
+        string text = ComposeInput.Text.Trim();
+        _sumAnswer = "";
+        if (Pcc.Core.Island.QuickMath.Eval(text) is double v) _sumAnswer = Pcc.Core.Island.QuickMath.Format(v);
+        else if (Pcc.Core.Island.QuickMath.Currency(text) is { } c)
+        {
+            if (Rates.Cached(c.From, c.To) is double rate) _sumAnswer = Pcc.Core.Island.QuickMath.Format(Math.Round(c.Amount * rate, 2)) + " " + c.To;
+            else if (_rateFor != c.From + c.To)
+            {
+                _rateFor = c.From + c.To;
+                _ = Rates.Get(c.From, c.To).ContinueWith(_ => Dispatcher.BeginInvoke(new Action(() => { _rateFor = ""; if (_composeMode == "sum") ComposeSend.Content = SumButton(); })));
+            }
+        }
+        return _sumAnswer == "" ? "=" : "= " + _sumAnswer;
+    }
+
+    void SendSum(string text)
+    {
+        SumButton();
+        if (_sumAnswer == "") { ShowSent(Pcc.Core.Island.QuickMath.Currency(text) != null ? "Couldn't get today's rate" : "That doesn't add up. Try 18% of 2400"); return; }
+        string number = _sumAnswer.Split(' ')[0].Replace(",", "");
+        try { Clipboard.SetText(number); } catch { }
+        ComposeInput.Text = "";
+        ShowSent($"{_sumAnswer}, copied");
+        StopComposing();
+    }
+
+    void SendReminder(string text)
+    {
+        var r = Reminders?.Add(text);
+        if (r == null) { ShowSent("Add a time, like “in 20 min” or “at 6pm”"); return; }
+        ComposeInput.Text = "";
+        ShowSent("Reminder set " + Pcc.Core.Island.PlainReminder.When(r.At, DateTime.Now));
+        StopComposing();
+    }
+
+    void ShowSent(string note)
+    {
+        _sentNote = note;
+        _composeKey = "";
+        _sentTimer?.Stop();
+        _sentTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
+        _sentTimer.Tick += (_, _) => { _sentTimer!.Stop(); _sentNote = ""; Refresh(); };
+        _sentTimer.Start();
+        Refresh();
     }
 
     // "Saved to Notes" / "Sent" in the box for a moment.

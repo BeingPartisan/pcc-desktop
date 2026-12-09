@@ -96,6 +96,7 @@ public partial class IslandWindow : Window
     {
         InitializeComponent();
         PetLayer.Wanted = () => _mode == Mode.Closed && PetRest;
+        SystemStats.Now();   // first CPU reading, so the stats tile has a real number when it opens
         _screenKey = screenKey;
         _rawMedia = media.Current;
         _mediaWatcher = media;
@@ -377,7 +378,7 @@ public partial class IslandWindow : Window
             "controls" => 222,
             "shelf" => 166,
             "clipboard" => 204,
-            "today" => 292,
+            "today" => 330,
             _ => ComposeBar.Visibility == Visibility.Visible ? 262 : 214,
         };
         if (_lastTab == "messages" && _composing) h = 300;
@@ -484,6 +485,7 @@ public partial class IslandWindow : Window
         "num" => "Keyboard",
         "copied" => "Copy",
         "shot" => "Image",
+        "reminder" => "AlarmClock",
         "mic" => p.Text.Contains("muted", StringComparison.OrdinalIgnoreCase) ? "MicOff" : "Mic",
         _ => "",
     };
@@ -501,7 +503,7 @@ public partial class IslandWindow : Window
         if (bar) HudFill.RenderTransform = new ScaleTransform(Math.Clamp(pop.Value!.Value, 0, 1), 1);
         HudText.Text = pop.Side;
         HudText.Visibility = pop.Side != "" ? Visibility.Visible : Visibility.Collapsed;
-        _hudUntil = DateTime.Now.AddMilliseconds(bar ? 1600 : 1900);
+        _hudUntil = DateTime.Now.AddMilliseconds(bar ? 1600 : pop.Kind == "reminder" ? 6000 : 1900);
         if (_mode == Mode.Open || _hiddenByRule) return;
         Shape.TopGap = 6;
         var size = HudSize(bar ? 236 : PopWidth(pop));

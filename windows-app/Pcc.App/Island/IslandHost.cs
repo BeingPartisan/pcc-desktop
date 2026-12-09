@@ -140,6 +140,20 @@ public sealed class IslandHost
         }
     }
 
+    IslandReminders? _reminders;
+    /// <summary>Reminders from the Remind box, shared by every island.</summary>
+    public IslandReminders? Reminders
+    {
+        get => _reminders;
+        set
+        {
+            _reminders = value;
+            if (value == null) return;
+            value.Changed += () => { foreach (var w in _wins) w.RefreshPage(); };
+            value.Due += r => { foreach (var w in _wins) w.ShowPop(new Pop("reminder", "", r.Text)); };
+        }
+    }
+
     void SyncScreens()
     {
         if (!Enabled) return;
@@ -154,6 +168,7 @@ public sealed class IslandHost
             w.ShapeChanged += notch => { _settings.Set("islandNotch", notch); foreach (var o in _wins) if (o != w) o.SetNotch(notch); };
             w.TabChanged += tab => _settings.Set("islandTab", tab);
             w.ActionRequested += OnAction;
+            w.Reminders = Reminders;
             if (Shelf != null)
             {
                 w.ExtraKey = Shelf.Key;

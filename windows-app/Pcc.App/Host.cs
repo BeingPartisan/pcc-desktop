@@ -100,8 +100,10 @@ public sealed class Host
         _island = new IslandHost(_media, _volume, _settings, _log, _bridge, () => _dash is { IsActive: true }, () => _dash?.ShowAndFocus())
         {
             Shelf = new IslandShelf(_paths.File("shelf.json"), _log, _paths.File("snippets.dat")),
+            Reminders = new IslandReminders(_paths.File("reminders.dat"), _log),
         };
         _island.UpdateAction += type => _updates?.FromIsland(type);
+        _island.Reminders!.Due += r => _tray?.Notify("Reminder", r.Text, () => _dash?.ShowAndFocus());
         // The island's bars and music look hear the system sound only while they need it.
         _island.Bands = n => Pcc.App.Audio.AudioTap.Shared.Listening ? Pcc.App.Audio.AudioTap.Shared.Bands(n) : null;
         _island.ListenWanted += on => { if (on) Pcc.App.Audio.AudioTap.Shared.Acquire(_island); else Pcc.App.Audio.AudioTap.Shared.Release(_island); };

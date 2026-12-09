@@ -357,7 +357,7 @@
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="ComposeInput" Background="Transparent" BorderThickness="0" Foreground="#F5F5F7" CaretBrush="#F5F5F7" FontSize="13"
+                <TextBox x:Name="ComposeInput" TextChanged="Compose_TextChanged" Background="Transparent" BorderThickness="0" Foreground="#F5F5F7" CaretBrush="#F5F5F7" FontSize="13"
                          VerticalAlignment="Center" Padding="0,6" PreviewMouseDown="Compose_MouseDown" KeyDown="Compose_KeyDown" MaxLength="500"/>
                 <TextBlock x:Name="ComposeHint" FontSize="13" Foreground="{DynamicResource Dim}" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
                 <Button x:Name="ComposeSend" Grid.Column="1" Style="{StaticResource Chip}" Margin="6,0,0,0" Click="ComposeSend_Click" Content="Add" Tag="on"/>

@@ -108,9 +108,13 @@ static class PhoneRemote
                 for (int i = 0; i < times; i++) { Mouse(down, 0, 0, 0); Mouse(up, 0, 0, 0); }
                 break;
             }
-            case "d":   // hold the left button for dragging (down: true/false)
-                Mouse(m.TryGetProperty("down", out var dn) && dn.ValueKind == JsonValueKind.True ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP, 0, 0, 0);
+            case "d":   // press or let go of a button (down: true/false; b: l / r), for dragging and selecting
+            {
+                bool down = m.TryGetProperty("down", out var dn) && dn.ValueKind == JsonValueKind.True;
+                bool right = S("b") == "r";
+                Mouse(right ? (down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP) : (down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP), 0, 0, 0);
                 break;
+            }
             case "s":   // scroll: dy > 0 scrolls down the page, dx sideways
             {
                 _carryWheel += -N("dy") * 4; _carryHWheel += N("dx") * 4;

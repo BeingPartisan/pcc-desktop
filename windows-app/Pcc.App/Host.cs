@@ -94,6 +94,14 @@ public sealed class Host
             ? new Autostart("PCC", exe)
             : new Autostart("PCC test " + _paths.InstanceKey, exe, $"--data \"{_paths.Data}\"");
 
+        // Replacing Electron PCC when it asked to be (it installed this copy itself): see Platform/ElectronTakeover.cs.
+        string? oldPcc = _paths.IsDefault ? AppPaths.ElectronData : _options.ImportFrom;
+        if (ElectronTakeover.Asked(oldPcc))
+            ElectronTakeover.Start(oldPcc!, dryRun: !_paths.IsDefault, _autostart, _log, said =>
+            {
+                if (said != null) _app.Dispatcher.BeginInvoke(new Action(() => _tray?.Notify("PCC 3.0", said, () => _dash?.ShowAndFocus())));
+            });
+
         _single.Asked += msg => _app.Dispatcher.BeginInvoke(new Action(() => { if (msg == "show") _dash?.ShowAndFocus(); }));
 
         // The island's helpers (what's playing, the volume) start with the app.

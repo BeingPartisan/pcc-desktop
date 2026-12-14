@@ -2,7 +2,7 @@
 
 A desktop dashboard for running student life from one window. It covers your classes, mail, deadlines, grades, money, habits, focus time, apps and games. It also puts a small **floating island** at the top of your screen with your timer, next class, music and messages. It's built with Electron and is developed and tested on Windows. Your data stays on your own computer; the only things that leave it are the ones you switch on (see [What uses the internet](#what-uses-the-internet)).
 
-**Current version:** 2.10.1 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.3.1 is on the same release page (see [PCC for Android](#pcc-for-android)).
+**Current version:** 2.11.0 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.3.1 is on the same release page (see [PCC for Android](#pcc-for-android)).
 
 ---
 
@@ -273,6 +273,10 @@ pcc-desktop/
 ---
 
 ## Changelog
+
+### 2.11.0
+- **Ready for PCC 3.0**: when PCC 3.0 comes out, this version moves you to it by itself. It downloads 3.0, closes, installs it and opens it, and 3.0 brings across all your data, settings, sync and "Start with Windows", then quietly removes this version. Nothing to click.
+- **Aesthetic widget pictures take less room**: new pictures are shrunk to screen size, so the widget can't fill up PCC's storage.
 
 ### 2.10.1
 - **Mark all as done** in the mail inbox: one click clears everything the current tab shows (with its filters). Each one can still be brought back with Show done.

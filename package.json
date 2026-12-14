@@ -1,6 +1,6 @@
 {
   "name": "personal-command-center",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "description": "Partisan's Personal Command Center — desktop shell",
   "main": "main.js",
   "author": "Ansh (Partisan)",
@@ -28,6 +28,7 @@
     "productName": "Personal Command Center",
     "files": [
       "main.js",
+      "native-switch.js",
       "campus.js",
       "island.js",
       "desktop.js",

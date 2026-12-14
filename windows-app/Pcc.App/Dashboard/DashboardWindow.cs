@@ -106,8 +106,32 @@ public sealed class DashboardWindow : Window
         (() => {
           if (window !== window.top || location.host !== '{{Host}}' || localStorage.getItem('__importedFromElectron')) return;
           const data = {{json}};
+          // The Aesthetic widget's pictures are kept full size in Electron PCC (no storage limit there); here they'd
+          // overflow the page's ~10 MB, so they go in last, shrunk to screen size, once the rest is safely in.
+          const pictures = data.images; delete data.images;
           for (const [k, v] of Object.entries(data)) { try { localStorage.setItem(k, v); } catch (e) { console.error('import: could not restore ' + k, e); } }
           localStorage.setItem('__importedFromElectron', String(Date.now()));
+          if (pictures) {
+            let list = []; try { list = JSON.parse(pictures); } catch (e) {}
+            const shrink = url => new Promise(done => {
+              const img = new Image();
+              img.onload = () => {
+                const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+                if (k === 1 && url.length < 400000) return done(url);
+                const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                done(c.toDataURL('image/jpeg', 0.82));
+              };
+              img.onerror = () => done(null);
+              img.src = url;
+            });
+            Promise.all(list.map(shrink)).then(small => {
+              const keep = small.filter(Boolean);
+              while (keep.length) { try { localStorage.setItem('images', JSON.stringify(keep)); break; } catch (e) { keep.pop(); } }
+              console.info('import: ' + keep.length + ' of ' + list.length + ' pictures moved across');
+              if (typeof state !== 'undefined') { state.images = keep; if (typeof updateAestheticWidget === 'function') updateAestheticWidget(); }
+            });
+          }
         })();
         """;
 

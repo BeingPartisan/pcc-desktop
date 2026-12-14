@@ -1090,6 +1090,8 @@ public partial class IslandWindow : Window
     }
 
     void OpenPcc_Click(object s, RoutedEventArgs e) { Act(new { type = "open" }); OpenPccRequested?.Invoke(); }
+    // The gear: PCC's Settings, on the Island section.
+    void IslandSettings_Click(object s, RoutedEventArgs e) { Act(new { type = "open-settings", tab = "island" }); OpenPccRequested?.Invoke(); }
 
     // ===== Controls =====
 

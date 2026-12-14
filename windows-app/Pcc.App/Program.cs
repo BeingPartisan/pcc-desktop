@@ -29,6 +29,9 @@ public sealed record Options(bool Hidden, string? Data, bool Dev, string? Import
 
 public static class Program
 {
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -45,6 +48,10 @@ public static class Program
         if (args.Length >= 2 && args[0] == "--nightlight") { Environment.Exit(Island.NightLight.Helper(args[1])); return; }
 
         var options = Options.Parse(args);
+        // PCC's own app id for the taskbar. Velopack sets "velopack.PCC", and Windows' taskbar then shows a
+        // blank generic picture for PCC's button instead of its icon; with an id of its own the button uses
+        // the window's icon. Test copies get another id, so they don't merge with the real PCC's button.
+        SetCurrentProcessExplicitAppUserModelID(options.Data == null ? "Partisan.PCC" : "Partisan.PCC.Test");
         var paths = new AppPaths(options.Data);
         using var single = new SingleInstance(paths.InstanceKey);
         if (!single.IsFirst)

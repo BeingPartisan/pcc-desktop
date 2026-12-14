@@ -94,6 +94,13 @@ public sealed class Host
             ? new Autostart("PCC", exe)
             : new Autostart("PCC test " + _paths.InstanceKey, exe, $"--data \"{_paths.Data}\"");
 
+        // "Start with Windows" is on by default: switched on once, on the first start (later choices stick).
+        if (_paths.IsDefault && !_settings.Get("autostartDefaulted", false))
+        {
+            _autostart.Set(true);
+            _settings.Set("autostartDefaulted", true);
+        }
+
         // Replacing Electron PCC when it asked to be (it installed this copy itself): see Platform/ElectronTakeover.cs.
         string? oldPcc = _paths.IsDefault ? AppPaths.ElectronData : _options.ImportFrom;
         if (ElectronTakeover.Asked(oldPcc))

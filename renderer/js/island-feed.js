@@ -97,6 +97,7 @@ if(window.pcc && window.pcc.onIslandAction){
     if(action.type === 'pomo-toggle') pomoToggle();
     else if(action.type === 'pomo-reset') pomoReset();
     else if(action.type === 'open' && action.page) navigate(action.page);
+    else if(action.type === 'open-settings') openSettingsAt(String(action.tab || 'general'));
     else if(action.type === 'quick-note' && action.text) addQuickNote(String(action.text).slice(0, 500));
     else if(action.type === 'quick-task' && action.text) addQuickTask(String(action.text).slice(0, 200));
     else if(action.type === 'send-message') sendMessage(action.channelId, action.text, action.kind);

@@ -250,7 +250,7 @@
               <local:Icon Kind="Headphones" Size="15"/>
             </RadioButton>
             <Rectangle Width="1" Height="13" Fill="#3A3A3C" Margin="6,0" VerticalAlignment="Center"/>
-            <Button Style="{StaticResource Flat}" Width="24" Height="24" Click="OpenPcc_Click" ToolTip="Open PCC" Foreground="#66EFEDE8">
+            <Button Style="{StaticResource Flat}" Width="24" Height="24" Click="IslandSettings_Click" ToolTip="Island settings" Foreground="#66EFEDE8">
               <local:Icon Kind="Settings" Size="15"/>
             </Button>
           </StackPanel>

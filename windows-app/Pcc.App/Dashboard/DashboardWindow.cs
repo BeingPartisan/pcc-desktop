@@ -283,8 +283,9 @@ public sealed class DashboardWindow : Window
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = p[0]; Top = p[1]; Width = p[2]; Height = p[3];
-            if (p[4] == 1) WindowState = WindowState.Maximized;
         }
+        // PCC opens full screen (maximised); the saved size is where it goes when un-maximised.
+        WindowState = WindowState.Maximized;
     }
 
     void SavePlace()

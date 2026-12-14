@@ -36,6 +36,7 @@ internal sealed class TaskbarHost
     DateTime _trayAway;
     NumberKeys? _keys;
     StartMenu? _start;
+    AltTab? _altTab;
     bool _startOn = true;
     volatile List<AppSlot> _slots = [];
     AppSlot? _hoverApp;
@@ -80,6 +81,11 @@ internal sealed class TaskbarHost
         _everyScreen = B("everyScreen", true);
         _ownScreen = B("ownScreen", false);
         _startOn = B("start", true);
+        // Alt+Tab is its own thing: it works with or without PCC's taskbar.
+        bool alt = B("altTab", false);
+        if (alt && _altTab == null) _altTab = new AltTab(_log);
+        else if (!alt && _altTab != null) { _altTab.Dispose(); _altTab = null; }
+        if (_altTab != null) _altTab.Style = S("altTabStyle", "ring");
         if (!_startOn) _start?.HideNow();
         if (on && !_on) Start();
         else if (!on && _on) Stop();
@@ -683,6 +689,15 @@ internal sealed class TaskbarHost
     }
     public void FakeHoverExtra(int? app) { if (_extra.Count > 0) _extra[0].FakeHover(app); }
     public void FakeClick(string button) => OnButton(button);
+    public string FakeAltTab(string what, string arg)
+    {
+        if (_altTab == null) return "off";
+        if (what == "style") _altTab.Style = arg;
+        else if (what == "open" || what == "next") _altTab.FakeOpen(1);
+        else if (what == "prev") _altTab.FakeOpen(-1);
+        else if (what == "cancel") _altTab.FakeCancel();
+        return _altTab.Describe();
+    }
     public string FakeStart(string what, string arg)
     {
         if (_start == null) return "off";

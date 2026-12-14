@@ -77,6 +77,8 @@ const PREF_DEFAULTS = {
   taskbarStart: true,        // the Start button and Windows key open PCC's Start
   taskbarEveryScreen: true,  // a bar on each screen
   taskbarOwnScreen: false,   // each screen's bar shows only its own windows
+  altTabOn: false,           // PCC's Alt+Tab instead of Windows' (native only, opt-in)
+  altTabStyle: 'ring',       // 'ring' | 'polaroid' | 'spotlight'
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
   islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups
@@ -154,7 +156,7 @@ function setPref(key, value){
   if(key === 'workspacesEnabled') workspacesSwitched();
   if(key.startsWith('perf')) configurePerformance();
   else if(key.startsWith('desktop')) configureDesktop();
-  else if(key.startsWith('island') || key.startsWith('visualizer') || key.startsWith('taskbar')) configureIsland();
+  else if(key.startsWith('island') || key.startsWith('visualizer') || key.startsWith('taskbar') || key.startsWith('altTab')) configureIsland();
   else pushIsland(); // accent and clock changes show on the island too
 }
 

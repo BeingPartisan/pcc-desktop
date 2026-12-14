@@ -5,6 +5,7 @@
 //   ConfigureVisualizer(islandConfig): visualizer, visualizerPlace, visualizerLayer
 //   SetUpdate / SetPerf / SetAccent: the update banner, Settings > Performance, the accent colour
 using System;
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using Microsoft.Win32;
@@ -26,6 +27,8 @@ public sealed class WallpaperFeatures : IDisposable
     readonly Feed _feed = new();
     readonly DesktopMode _desktop;
     readonly Visualizer _viz;
+    readonly LiveWallpaper _live;
+    SettingsStore? _store;
     bool _watching, _perfKnown, _disposed;
     System.Windows.Media.Imaging.BitmapSource? _coverArt;
     string _screenKey = "";
@@ -38,6 +41,7 @@ public sealed class WallpaperFeatures : IDisposable
         AudioTap.Logger ??= msg => log.Warn("audio", msg);
         _desktop = new DesktopMode(paths, log, _feed);
         _viz = new Visualizer(paths, log, _feed);
+        _live = new LiveWallpaper(log, _feed);
 
         bridge.Handle("desktopConfigure", a =>
         {
@@ -47,6 +51,23 @@ public sealed class WallpaperFeatures : IDisposable
                 string? icons = c.TryGetProperty("icons", out var ic) && ic.ValueKind == JsonValueKind.String ? ic.GetString() : null;
                 OnUi(() => { if (enabled) Watch(); _desktop.Configure(enabled, icons); });
             }
+            return new { ok = true };
+        });
+        // The live wallpaper's video: the file stays where it is (videos are big); its path is kept in settings.
+        bridge.Handle("pickLiveWallpaper", _ =>
+        {
+            var dlg = new OpenFileDialog { Title = "Choose a video for your wallpaper", Filter = "Videos|*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.wmv;*.avi" };
+            if (dlg.ShowDialog(Owner?.Invoke()) != true) return new { ok = false, canceled = true };
+            _store?.Set("liveWallpaperFile", dlg.FileName);
+            log.Info("wallpaper", "Live wallpaper: video chosen");
+            OnUi(() => { _liveFile = dlg.FileName; ApplyLive(); });
+            return (object)new { ok = true, name = Path.GetFileName(dlg.FileName) };
+        });
+        bridge.Handle("getLiveWallpaper", _ => { var f = _store?.Get("liveWallpaperFile", "") ?? ""; return new { name = f == "" ? "" : Path.GetFileName(f), missing = f != "" && !File.Exists(f) }; });
+        bridge.Handle("removeLiveWallpaper", _ =>
+        {
+            _store?.Remove("liveWallpaperFile");
+            OnUi(() => { _liveFile = ""; ApplyLive(); });
             return new { ok = true };
         });
         bridge.Handle("desktopState", a =>
@@ -59,6 +80,57 @@ public sealed class WallpaperFeatures : IDisposable
             return (object?)null;
         });
     }
+
+    /// <summary>Where the live wallpaper's chosen video is remembered.</summary>
+    public SettingsStore? Store { get => _store; set { _store = value; _liveFile = value?.Get("liveWallpaperFile", "") ?? ""; } }
+    /// <summary>The window file pickers belong to.</summary>
+    public Func<Window?>? Owner { get; set; }
+
+    bool _liveOn, _liveBattery;
+    double _liveBright = 1;
+    string _liveFile = "";
+    void ApplyLive() { if (_liveOn) Watch(); _live.Configure(_liveOn, _liveFile, _liveBright, _liveBattery); }
+    public string LiveState => _live.Describe();
+    /// <summary>Test copies: a 6-second moving test clip made with Windows' own encoder (no download needed).</summary>
+    public static async System.Threading.Tasks.Task<string> MakeTestVideo(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var comp = new Windows.Media.Editing.MediaComposition();
+        const int frames = 72;
+        for (int i = 0; i < frames; i++)
+        {
+            string png = Path.Combine(folder, $"f{i:000}.png");
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                var dv = new System.Windows.Media.DrawingVisual();
+                using (var dc = dv.RenderOpen())
+                {
+                    double t = i / (double)frames * Math.PI * 2;
+                    dc.DrawRectangle(new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(0x10, 0x18, 0x40), System.Windows.Media.Color.FromRgb(0x40, 0x10, 0x30), 30 + i * 2), null, new Rect(0, 0, 1280, 720));
+                    dc.DrawEllipse(new System.Windows.Media.RadialGradientBrush(System.Windows.Media.Color.FromRgb(0xFF, 0x8A, 0x3D), System.Windows.Media.Color.FromArgb(0, 0xFF, 0x8A, 0x3D)), null, new Point(640 + Math.Cos(t) * 380, 360 + Math.Sin(t * 2) * 180), 220, 220);
+                    dc.DrawText(new System.Windows.Media.FormattedText("Champ's test wallpaper", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new System.Windows.Media.Typeface("Segoe UI"), 54, System.Windows.Media.Brushes.White, 1), new Point(360, 600));
+                }
+                var rt = new System.Windows.Media.Imaging.RenderTargetBitmap(1280, 720, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rt.Render(dv);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rt));
+                using var f = File.Create(png);
+                enc.Save(f);
+            });
+            var sf = await Windows.Storage.StorageFile.GetFileFromPathAsync(png);
+            comp.Clips.Add(await Windows.Media.Editing.MediaClip.CreateFromImageFileAsync(sf, TimeSpan.FromSeconds(6.0 / frames)));
+        }
+        string outPath = Path.Combine(folder, "test-wallpaper.mp4");
+        if (File.Exists(outPath)) File.Delete(outPath);
+        File.WriteAllBytes(outPath, []);
+        var outFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(outPath);
+        var profile = Windows.Media.MediaProperties.MediaEncodingProfile.CreateMp4(Windows.Media.MediaProperties.VideoEncodingQuality.HD720p);
+        await comp.RenderToFileAsync(outFile, Windows.Media.Editing.MediaTrimmingPreference.Fast, profile);
+        foreach (var png in Directory.GetFiles(folder, "f*.png")) File.Delete(png);
+        return outPath;
+    }
+
+    public void SetLiveFileForTest(string f) => OnUi(() => { if (f == "") _store?.Remove("liveWallpaperFile"); else _store?.Set("liveWallpaperFile", f); _liveFile = f; ApplyLive(); });
 
     /// <summary>Show the web pages' developer tools (test copies only).</summary>
     public bool Dev { get => _feed.Dev; set => _feed.Dev = value; }
@@ -75,6 +147,13 @@ public sealed class WallpaperFeatures : IDisposable
             if (pauseGaming is { } p && !_perfKnown) MergePerf("pauseGaming", p.GetBoolean());
             if (style != "off") Watch();
             _viz.Configure(style, place, layer);
+            if (islandConfig.ValueKind == JsonValueKind.Object && islandConfig.TryGetProperty("liveWall", out var lw) && lw.ValueKind == JsonValueKind.Object)
+            {
+                _liveOn = lw.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
+                _liveBattery = lw.TryGetProperty("battery", out var b) && b.ValueKind == JsonValueKind.True;
+                _liveBright = lw.TryGetProperty("brightness", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : 1;
+                ApplyLive();
+            }
         });
     }
 
@@ -141,17 +220,18 @@ public sealed class WallpaperFeatures : IDisposable
         _feed.Front = kind;
         _desktop.FrontChanged();
         _viz.FrontChanged();
+        _live.FrontChanged();
     }
 
     // Coming back from sleep or hibernate (or unlocking), Windows may have rebuilt the desktop
     // and the old windows no longer show: once things settle, start both again.
-    void OnPower(object? s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) RebuildSoon("sleep"); }
+    void OnPower(object? s, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) RebuildSoon("sleep"); else if (e.Mode == PowerModes.StatusChange) OnUi(_live.PowerChanged); }
     void OnSession(object? s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionUnlock) RebuildSoon("unlock"); }
 
     void RebuildSoon(string why) => OnUi(() =>
     {
         _wakeTimer?.Stop();
-        _wakeTimer = Feed.Later(WakeRebuildDelay, () => { _desktop.Rebuild(why); _viz.Rebuild(why); });
+        _wakeTimer = Feed.Later(WakeRebuildDelay, () => { _desktop.Rebuild(why); _viz.Rebuild(why); _live.Rebuild(why); });
     });
 
     // A new resolution, scale or taskbar: checked once things stop changing, and only acted on if the main screen really changed.
@@ -167,6 +247,7 @@ public sealed class WallpaperFeatures : IDisposable
             _screenKey = key;
             _desktop.ScreenChanged();
             _viz.ScreenChanged();
+            _live.ScreenChanged();
         });
     });
 
@@ -198,6 +279,7 @@ public sealed class WallpaperFeatures : IDisposable
             SystemParameters.StaticPropertyChanged -= OnSystemParameter;
         }
         _desktop.Dispose();
+        _live.Dispose();
         _viz.Dispose();
     }
 }

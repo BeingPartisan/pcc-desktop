@@ -1146,6 +1146,36 @@
           <div class="setting-control"><div class="segmented" data-pref="desktopIcons"><button data-value="left" onclick="setPref('desktopIcons', 'left')">Left</button><button data-value="right" onclick="setPref('desktopIcons', 'right')">Right</button><button data-value="both" onclick="setPref('desktopIcons', 'both')">Both sides</button></div></div>
         </div>
         <div class="field-note" data-fun="For the weather, set your city in Settings &amp;gt; General. For now the dashboard is look-don't-touch; clicking things on it is coming later.">For the weather, set your city in Settings &gt; General. Looking at the dashboard is all it does for now; clicking things on it is coming later.</div>
+
+        <h3 class="pane-subtitle native-only">Live wallpaper</h3>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-livewall-on">Video wallpaper</label>
+            <div class="setting-desc" data-fun="Any video of yours loops on your wallpaper, silently, behind your icons and under Desktop mode. It only plays while you can actually see the desktop: a maximised window or a game pauses it, and after a minute out of sight it lets go of its memory. Your desktop, but make it cinema.">A video of your own loops silently on your wallpaper, behind your desktop icons and under Desktop mode, on your main screen. It plays only while you can see the desktop: a maximised or full-screen window pauses it, and after a minute out of sight it frees its memory.</div>
+          </div>
+          <div class="setting-control"><input id="pref-livewall-on" type="checkbox" class="switch" data-pref="liveWallOn" onchange="setPref('liveWallOn', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Video</div>
+            <div class="setting-desc" id="livewall-name" data-fun="None yet. MP4 works best; the file stays where it is, so don't delete it.">None chosen. MP4 works best. The file stays where it is, so keep it there.</div>
+          </div>
+          <div class="setting-control" style="display:flex;gap:8px;"><button class="btn" onclick="chooseLiveWallpaper()">Choose video&hellip;</button><button class="btn btn-danger" id="livewall-remove-btn" onclick="removeLiveWallpaper()" hidden>Remove</button></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Brightness</div>
+            <div class="setting-desc" data-fun="Dim a loud video so your icons don't get lost in it.">Dims the video so your icons stay easy to read.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="liveWallBrightness"><button data-value="1" onclick="setPref('liveWallBrightness', 1)">Full</button><button data-value="0.8" onclick="setPref('liveWallBrightness', 0.8)">80%</button><button data-value="0.6" onclick="setPref('liveWallBrightness', 0.6)">60%</button><button data-value="0.4" onclick="setPref('liveWallBrightness', 0.4)">40%</button></div></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-livewall-battery">Pause on battery</label>
+            <div class="setting-desc" data-fun="Freezes on the current frame while unplugged. Your battery says thanks.">Holds the current frame while the laptop is unplugged, to save battery.</div>
+          </div>
+          <div class="setting-control"><input id="pref-livewall-battery" type="checkbox" class="switch" data-pref="liveWallBattery" onchange="setPref('liveWallBattery', this.checked)" /></div>
+        </div>
       </section>
 
       <!-- Sync -->

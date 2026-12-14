@@ -79,6 +79,9 @@ const PREF_DEFAULTS = {
   taskbarOwnScreen: false,   // each screen's bar shows only its own windows
   altTabOn: false,           // PCC's Alt+Tab instead of Windows' (native only, opt-in)
   altTabStyle: 'ring',       // 'ring' | 'polaroid' | 'spotlight'
+  liveWallOn: false,         // a video looping on the wallpaper (native only, opt-in)
+  liveWallBrightness: 1,     // 1 | 0.8 | 0.6 | 0.4
+  liveWallBattery: false,    // hold the frame while unplugged
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
   islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups
@@ -156,7 +159,7 @@ function setPref(key, value){
   if(key === 'workspacesEnabled') workspacesSwitched();
   if(key.startsWith('perf')) configurePerformance();
   else if(key.startsWith('desktop')) configureDesktop();
-  else if(key.startsWith('island') || key.startsWith('visualizer') || key.startsWith('taskbar') || key.startsWith('altTab')) configureIsland();
+  else if(key.startsWith('island') || key.startsWith('visualizer') || key.startsWith('taskbar') || key.startsWith('altTab') || key.startsWith('liveWall')) configureIsland();
   else pushIsland(); // accent and clock changes show on the island too
 }
 
@@ -270,6 +273,33 @@ async function chooseCustomImage(kind){
   else { applyAppearance(); renderAppearanceSettings(); }
 }
 
+// The live wallpaper's video (native PCC): the file is picked and remembered on the PC itself.
+async function showLiveWallpaperName(){
+  const el = document.getElementById('livewall-name');
+  if(!el || !window.pcc || !window.pcc.getLiveWallpaper) return;
+  const r = await window.pcc.getLiveWallpaper();
+  const remove = document.getElementById('livewall-remove-btn');
+  if(remove) remove.hidden = !r.name;
+  if(!r.name) return;
+  el.textContent = r.missing ? `${r.name} — the file has moved or been deleted. Choose it again.` : r.name;
+  el.removeAttribute('data-fun');
+}
+
+async function chooseLiveWallpaper(){
+  const r = await window.pcc.pickLiveWallpaper();
+  if(!r.ok) return;
+  if(!prefs().liveWallOn) setPref('liveWallOn', true);
+  showLiveWallpaperName();
+}
+
+async function removeLiveWallpaper(){
+  await window.pcc.removeLiveWallpaper();
+  setPref('liveWallOn', false);
+  const el = document.getElementById('livewall-name');
+  if(el) el.textContent = 'None chosen. MP4 works best. The file stays where it is, so keep it there.';
+  showLiveWallpaperName();
+}
+
 async function removeCustomImage(kind){
   await window.pcc.removeCustomImage(kind);
   customImages[kind] = null;
@@ -356,6 +386,7 @@ function renderAppearanceSettings(){
   });
   // Switches
   document.querySelectorAll('input.switch[data-pref]').forEach(input => { input.checked = !!p[input.dataset.pref]; });
+  showLiveWallpaperName();
   const ignoreApps = document.getElementById('pref-island-ignore-apps');
   if(ignoreApps && document.activeElement !== ignoreApps) ignoreApps.value = p.islandIgnoreApps || '';
 

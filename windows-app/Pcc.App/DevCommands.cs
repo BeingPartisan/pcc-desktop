@@ -81,6 +81,18 @@ public static class DevCommands
                         { var tp = rest.Split(' '); if (tp.Length > 1 && tp[0] == "hover") host.TaskbarCtl?.FakeHover(int.TryParse(tp[1], out var hi) ? hi : null); if (tp.Length > 1 && tp[0] == "click") host.TaskbarCtl?.FakeClick(tp[1]); if (tp.Length > 2 && tp[0] == "drag" && int.TryParse(tp[1], out var df) && int.TryParse(tp[2], out var dt)) host.TaskbarCtl?.FakeDrag(df, dt, tp.Length > 3 && tp[3] == "drop"); if (tp.Length > 1 && tp[0] == "fakescreen") host.TaskbarCtl?.FakeScreen(tp[1] == "on"); if (tp.Length > 1 && tp[0] == "hover2") host.TaskbarCtl?.FakeHoverExtra(int.TryParse(tp[1], out var h2) ? h2 : null); if (tp.Length > 1 && tp[0] == "alttab") log.Info("dev", "alttab: " + (host.TaskbarCtl?.FakeAltTab(tp[1], string.Join(" ", tp.Skip(2))) ?? "none")); if (tp.Length > 1 && tp[0] == "start") log.Info("dev", "start: " + (host.TaskbarCtl?.FakeStart(tp[1], string.Join(" ", tp.Skip(2))) ?? "none")); if (tp.Length > 2 && tp[0] == "trayclick") host.TaskbarCtl?.FakeTrayClick(tp[1], tp[2] == "right"); }
                         log.Info("dev", "taskbar: " + (host.TaskbarCtl?.DebugState() ?? "none"));
                         break;
+                    case "livewall":   // livewall file <path> | clear | state
+                        {
+                            var parts2 = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                            if (host.Wall is { } wall)
+                            {
+                                if (parts2.Length > 0 && parts2[0] == "maketest") { var made = await WallpaperFeatures.MakeTestVideo(System.IO.Path.Combine(host.DataDir, "test-video")); log.Info("dev", "test video: " + made); wall.SetLiveFileForTest(made); }
+                                else if (parts2.Length > 1 && parts2[0] == "file") wall.SetLiveFileForTest(parts2[1].Trim('"'));
+                                else if (parts2.Length > 0 && parts2[0] == "clear") wall.SetLiveFileForTest("");
+                                log.Info("dev", "live wallpaper: " + wall.LiveState);
+                            }
+                            break;
+                        }
                     case "quit": host.Quit(); return;
                 }
             }

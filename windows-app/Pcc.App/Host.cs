@@ -43,6 +43,8 @@ public sealed class Host
     LauncherFeatures? _launcher;
     UpdateFeatures? _updates;
     WallpaperFeatures? _wall;
+    public WallpaperFeatures? Wall => _wall;
+    public string DataDir => _paths.Data;
     SettingsStore? _config;
     JsonElement? _islandConfig;
 
@@ -116,7 +118,7 @@ public sealed class Host
         _island.ListenWanted += on => { if (on) Pcc.App.Audio.AudioTap.Shared.Acquire(_island); else Pcc.App.Audio.AudioTap.Shared.Release(_island); };
         if (_look != null) _look.PowerMoment += type => { _island?.Power(type); if (type.StartsWith("charger")) _wall?.SetPerf(JsonSerializer.SerializeToElement(PerfProfile())); };
         // Desktop mode and the music visualiser (nothing runs until one is switched on).
-        _wall = new WallpaperFeatures(_paths, _log, _bridge, _media, _ => JsonSerializer.Serialize(PerfProfile())) { Dev = _options.Dev };
+        _wall = new WallpaperFeatures(_paths, _log, _bridge, _media, _ => JsonSerializer.Serialize(PerfProfile())) { Dev = _options.Dev, Store = _settings, Owner = () => _dash };
         if (_islandConfig is JsonElement earlyViz) _wall.ConfigureVisualizer(earlyViz);
         if (_updates != null) _updates.Status += s => _wall?.SetUpdate(s);
         _taskbar = new Pcc.App.Taskbar.TaskbarHost(_log, _settings, _paths.File("taskbar.json"), () => _volume == null ? null : (_volume.Volume, _volume.Muted));

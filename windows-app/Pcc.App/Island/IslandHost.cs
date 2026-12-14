@@ -109,6 +109,7 @@ public sealed class IslandHost
             Pet = S(c, "pet", "off") is "cat" or "dog" or "bunny" ? S(c, "pet", "off") : "off",
         };
         if (!_breaks) { _activeMinutes = 0; SetNudge(null); }
+        if (_phone != null) _phone.RemoteAllowed = B(c, "phoneRemote", false);
 
         if (!Enabled)
         {
@@ -205,6 +206,7 @@ public sealed class IslandHost
                 Shelf?.Add(files);
                 foreach (var w in _wins) w.ShowPop(new Pop("phone", "", "From your phone: " + System.IO.Path.GetFileName(files[0])));
             };
+            value.RemoteChanged += on => { foreach (var w in _wins) w.ShowPop(new Pop("phone", "", on ? "Your phone is now a remote" : "Phone remote disconnected")); };
             value.TextReceived += text =>
             {
                 try { System.Windows.Clipboard.SetText(text); } catch { }

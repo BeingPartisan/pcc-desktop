@@ -12,6 +12,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,7 +32,7 @@ public sealed class IslandPhone : IIslandTab
     readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromMinutes(1) };
     TcpListener? _listener;
     string _token = "", _url = "", _problem = "";
-    DateTime _lastSeen;
+    DateTime _lastSeen, _lastRemote;
     int _received, _version;
 
     public string[] Tabs => ["phone"];
@@ -41,11 +42,16 @@ public sealed class IslandPhone : IIslandTab
     /// <summary>Text arrived from the phone.</summary>
     public event Action<string>? TextReceived;
     public bool Sharing => _listener != null;
+    /// <summary>Settings > Island > Phone as remote: the page may move the mouse and type.</summary>
+    public bool RemoteAllowed { get; set; }
+    /// <summary>A phone started (true) or stopped (false) using the remote.</summary>
+    public event Action<bool>? RemoteChanged;
+    int _remotes;
 
     public IslandPhone(Log log, int port, string inbox, Func<IReadOnlyList<string>> shelfFiles)
     {
         _log = log; _port = port; _inbox = inbox; _files = shelfFiles;
-        _idle.Tick += (_, _) => { if (Sharing && DateTime.Now - _lastSeen > TimeSpan.FromMinutes(30)) Stop(); };
+        _idle.Tick += (_, _) => { if (Sharing && _remotes == 0 && DateTime.Now - _lastSeen > TimeSpan.FromMinutes(30) && DateTime.Now - _lastRemote > TimeSpan.FromMinutes(30)) Stop(); };
     }
 
     void Bump() { _version++; Changed?.Invoke(); }
@@ -153,6 +159,34 @@ public sealed class IslandPhone : IIslandTab
                 long length = headers.TryGetValue("content-length", out var cl) && long.TryParse(cl, out var n) ? n : 0;
 
                 if (method == "GET" && rest == "") { await Send(s, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(Page())); return; }
+                if (method == "GET" && rest == "remote")
+                {
+                    await Send(s, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(RemoteAllowed ? RemotePage : "<p style='font:16px system-ui;padding:20px'>Phone as remote is off. Turn it on in PCC's Settings &gt; Island.</p>"));
+                    return;
+                }
+                if (method == "GET" && rest == "live" && headers.TryGetValue("sec-websocket-key", out var wsKey))
+                {
+                    if (!RemoteAllowed) { await Send(s, 404, "text/plain", "Off."u8.ToArray()); return; }
+                    await PhoneRemote.Handshake(s, wsKey);
+                    c.ReceiveTimeout = 0;
+                    Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (_remotes++ == 0) RemoteChanged?.Invoke(true); }));
+                    _log.Info("phone", "a phone is using the remote");
+                    try
+                    {
+                        await PhoneRemote.Run(s, extra, msg =>
+                        {
+                            if (!RemoteAllowed || !Sharing) throw new IOException("remote turned off");
+                            try { PhoneRemote.Handle(msg); } catch (JsonException) { }
+                            _lastRemote = DateTime.Now;
+                        });
+                    }
+                    finally
+                    {
+                        _log.Info("phone", "the remote phone left");
+                        Application.Current?.Dispatcher.BeginInvoke(new Action(() => { _lastSeen = DateTime.Now; if (--_remotes == 0) RemoteChanged?.Invoke(false); }));
+                    }
+                    return;
+                }
                 if (method == "GET" && rest.StartsWith("file/") && int.TryParse(rest[5..], out int i))
                 {
                     var files = _files().Where(File.Exists).ToList();
@@ -283,6 +317,7 @@ textarea{width:100%;box-sizing:border-box;background:#1c1c1e;color:#efede8;borde
 #msg{margin-top:10px;color:#30d158;min-height:20px}
 </style></head><body>
 <h1>PCC</h1><div class=dim>Connected to your PC over Wi-Fi.</div>
+""" + (RemoteAllowed ? "<a class=f href=remote style='margin-top:14px;background:#efede8;color:#0b0b0c;font-weight:600;justify-content:center'>Use as remote: trackpad and keyboard</a>" : "") + """
 <h2>On the Shelf</h2>
 """ + list + """
 <h2>Send to your PC</h2>
@@ -304,6 +339,77 @@ document.getElementById('send').onclick=async()=>{const v=document.getElementByI
 </script></body></html>
 """;
     }
+
+    /// <summary>The remote: a trackpad, buttons, keyboard and media keys.</summary>
+    const string RemotePage = """
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>PCC remote</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#0b0b0c;color:#efede8;font:15px system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+body{display:flex;flex-direction:column;padding:12px;gap:10px}
+.top{display:flex;justify-content:space-between;align-items:center}.top b{font-size:17px}#st{font-size:12px;color:#9a9892}#st.on{color:#30d158}
+#pad{flex:1;background:#1c1c1e;border-radius:22px;touch-action:none;position:relative;display:flex;align-items:center;justify-content:center;color:#55534f;font-size:13px;text-align:center;padding:20px}
+#pad.drag{outline:2px solid #0a84ff}
+.row{display:flex;gap:8px}.row button{flex:1}
+button{background:#1c1c1e;color:#efede8;border:0;border-radius:14px;padding:14px 0;font:600 15px system-ui;touch-action:manipulation}
+button:active{background:#2c2c2e}
+#kb{width:100%;background:#1c1c1e;color:#efede8;border:0;border-radius:14px;padding:13px 14px;font:16px system-ui;user-select:text;-webkit-user-select:text}
+.icon{font-size:18px}
+</style></head><body>
+<div class=top><b>Remote</b><span id=st>Connecting…</span></div>
+<div id=pad>Move a finger to move the pointer.<br>Tap to click, tap with two fingers to right-click,<br>slide two fingers to scroll, hold to drag.</div>
+<div class=row><button data-c=l>Left</button><button data-c=r>Right</button></div>
+<input id=kb placeholder="Type here to type on your PC" autocomplete=off autocorrect=off autocapitalize=off spellcheck=false>
+<div class=row><button data-k=esc>Esc</button><button data-k=tab>Tab</button><button data-k=left class=icon>←</button><button data-k=up class=icon>↑</button><button data-k=down class=icon>↓</button><button data-k=right class=icon>→</button></div>
+<div class=row><button data-m=prev class=icon>⏮</button><button data-m=play class=icon>⏯</button><button data-m=next class=icon>⏭</button><button data-m=down class=icon>🔉</button><button data-m=up class=icon>🔊</button><button data-m=mute class=icon>🔇</button></div>
+<script>
+let ws, ready=false;
+const st=document.getElementById('st'), pad=document.getElementById('pad'), kb=document.getElementById('kb');
+function connect(){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+location.pathname.replace(/remote$/,'live'));
+  ws.onopen=()=>{ready=true;st.textContent='Connected';st.className='on'};
+  ws.onclose=()=>{ready=false;st.textContent='Reconnecting…';st.className='';setTimeout(connect,1500)};
+}
+connect();
+const send=o=>{if(ready&&ws.readyState===1)ws.send(JSON.stringify(o))};
+const buzz=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
+// Moves are added up and sent once per frame.
+let mx=0,my=0,sx=0,sy=0,queued=false;
+function flush(){queued=false;if(mx||my){send({t:'m',dx:mx,dy:my});mx=my=0}if(sx||sy){send({t:'s',dx:sx,dy:sy});sx=sy=0}}
+const later=()=>{if(!queued){queued=true;requestAnimationFrame(flush)}};
+let touches={}, start=0, moved=0, maxFingers=0, dragging=false, holdTimer=null, lastX=0, lastY=0;
+function centre(){const v=Object.values(touches);return{x:v.reduce((a,t)=>a+t.x,0)/v.length,y:v.reduce((a,t)=>a+t.y,0)/v.length}}
+pad.addEventListener('touchstart',e=>{e.preventDefault();
+  for(const t of e.changedTouches)touches[t.identifier]={x:t.clientX,y:t.clientY};
+  const n=Object.keys(touches).length;
+  if(n===1){start=Date.now();moved=0;maxFingers=1;
+    holdTimer=setTimeout(()=>{if(moved<8){dragging=true;pad.classList.add('drag');buzz(25);send({t:'d',down:true})}},450)}
+  else{maxFingers=Math.max(maxFingers,n);clearTimeout(holdTimer)}
+  const c=centre();lastX=c.x;lastY=c.y;},{passive:false});
+pad.addEventListener('touchmove',e=>{e.preventDefault();
+  for(const t of e.changedTouches)if(touches[t.identifier])touches[t.identifier]={x:t.clientX,y:t.clientY};
+  const c=centre(), dx=c.x-lastX, dy=c.y-lastY; lastX=c.x; lastY=c.y;
+  const d=Math.hypot(dx,dy); moved+=d; if(moved>8)clearTimeout(holdTimer);
+  if(Object.keys(touches).length>=2){sx+=dx*0.5;sy+=-dy*0.5}
+  else{const k=1.4+Math.min(d,30)*0.09;mx+=dx*k;my+=dy*k}
+  later();},{passive:false});
+function end(e){e.preventDefault();
+  for(const t of e.changedTouches)delete touches[t.identifier];
+  if(Object.keys(touches).length)return;
+  clearTimeout(holdTimer);
+  if(dragging){dragging=false;pad.classList.remove('drag');send({t:'d',down:false});return}
+  if(Date.now()-start<250&&moved<10){send({t:'c',b:maxFingers>=2?'r':'l'});buzz(8)}
+}
+pad.addEventListener('touchend',end,{passive:false});pad.addEventListener('touchcancel',end,{passive:false});
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{send({t:'c',b:b.dataset.c});buzz(8)});
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>send({t:'key',k:b.dataset.k}));
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{send({t:'media',k:b.dataset.m});buzz(8)});
+// Typing: whatever lands in the box is sent and the box emptied; Backspace and Enter are keys.
+kb.addEventListener('input',()=>{if(kb.value){send({t:'k',text:kb.value});kb.value=''}});
+kb.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!kb.value){send({t:'key',k:'back'});e.preventDefault()}
+  else if(e.key==='Enter'){send({t:'key',k:'enter'});e.preventDefault()}});
+</script></body></html>
+""";
 
     // ===== The island page =====
 
@@ -328,6 +434,7 @@ document.getElementById('send').onclick=async()=>{const v=document.getElementByI
         s.Children.Add(new TextBlock { Text = "Same Wi-Fi only. Stops by itself after 30 minutes of quiet.", FontSize = 11.5, Foreground = (Brush)w.FindResource("Dim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
         int n = _files().Count(File.Exists);
         string counts = (n == 1 ? "1 Shelf file ready" : $"{n} Shelf files ready") + (_received > 0 ? $" · {_received} received" : "");
+        if (RemoteAllowed) counts += _remotes > 0 ? " · remote in use" : " · remote ready";
         s.Children.Add(new TextBlock { Text = counts, FontSize = 12, FontWeight = FontWeights.Medium, Margin = new Thickness(0, 8, 0, 0) });
         var stop = new Button { Content = "Stop sharing", Style = (Style)w.FindResource("Chip"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
         stop.Click += (_, e) => { e.Handled = true; Stop(); };

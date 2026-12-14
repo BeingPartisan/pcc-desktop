@@ -70,6 +70,7 @@ const PREF_DEFAULTS = {
   islandStyle: 'classic',     // 'classic' (black and white, like NotchPixel) | 'theme' (your colour theme)
   islandTabs: ['web', 'notifications', 'shelf', 'clipboard', 'launcher', 'phone', 'call'],   // the island's extra tabs that are on (native only; Agents is opt-in)
   islandShots: true,          // screenshots land on the island's Shelf (native only)
+  islandPhoneRemote: false,   // the Phone tab's page can be a trackpad/keyboard/media remote (native only, opt-in)
   taskbarOn: false,          // PCC's own taskbar instead of Windows' (native only, opt-in)
   taskbarStyle: 'notch',     // 'notch' hangs from the bottom edge | 'island' floats above it
   taskbarDock: true,         // apps swell under the pointer

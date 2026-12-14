@@ -376,7 +376,9 @@ internal sealed class TaskbarHost
         }
         var front = ShellWindows.GetForegroundWindow();
         string wifi = WifiIcon(), vol = VolumeIcon(), bat = BatteryIcon();
-        foreach (var b in Bars) { b.SetActive(front, _flashing); b.SetStatus(wifi, vol, bat); }
+        var (pct, batTip) = BatteryInfo();
+        string tip = string.Join("  ·  ", new[] { WifiTip(), VolumeTip(), batTip }.Where(x => x != ""));
+        foreach (var b in Bars) { b.SetActive(front, _flashing); b.SetStatus(wifi, vol, bat, bat == "" ? -1 : pct, tip); }
     }
 
     static string AppName(OpenWindow w)
@@ -404,6 +406,45 @@ internal sealed class TaskbarHost
         var v = _volume();
         if (v is not (float level, bool muted)) return "Volume2";
         return muted || level < 0.01 ? "VolumeX" : level < 0.5 ? "Volume1" : "Volume2";
+    }
+
+    // What the hover over Wi-Fi, sound and battery says.
+    static string _wifiName = "";
+    static DateTime _wifiAt;
+    static string WifiTip()
+    {
+        try
+        {
+            if (!NetworkInterface.GetIsNetworkAvailable()) return "Not connected";
+            if (DateTime.UtcNow - _wifiAt > TimeSpan.FromSeconds(10))
+            {
+                _wifiAt = DateTime.UtcNow;
+                var p = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+                _wifiName = p == null ? "" : p.IsWlanConnectionProfile ? "Wi-Fi: " + (p.WlanConnectionProfileDetails.GetConnectedSsid() is { Length: > 0 } ssid ? ssid : p.ProfileName)
+                    : p.IsWwanConnectionProfile ? "Mobile data" : "Ethernet";
+            }
+            return _wifiName == "" ? "Connected" : _wifiName;
+        }
+        catch { return ""; }
+    }
+
+    string VolumeTip()
+    {
+        var v = _volume();
+        if (v is not (float level, bool muted)) return "";
+        return muted ? "Sound muted" : $"Volume {Math.Round(level * 100)}%";
+    }
+
+    static (int pct, string tip) BatteryInfo()
+    {
+        var s = System.Windows.Forms.SystemInformation.PowerStatus;
+        if (s.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) || s.BatteryLifePercent > 1.0f) return (-1, "");
+        int pct = (int)Math.Round(s.BatteryLifePercent * 100);
+        bool plugged = s.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online;
+        string tip = $"Battery {pct}%";
+        if (plugged) tip += pct >= 100 ? ", fully charged" : ", charging";
+        else if (s.BatteryLifeRemaining > 0) { var t = TimeSpan.FromSeconds(s.BatteryLifeRemaining); tip += t.TotalHours >= 1 ? $", {(int)t.TotalHours} h {t.Minutes} min left" : $", {t.Minutes} min left"; }
+        return (pct, tip);
     }
 
     static string BatteryIcon()

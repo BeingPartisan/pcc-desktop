@@ -107,7 +107,11 @@ internal sealed class TaskbarWindow : Window
     /// <summary>The tray icons: those marked OnBar sit on the bar; the arrow shows when any aren't (or there's no PCC tray).</summary>
     public void SetTray(List<TrayItem>? items) { _view.Tray = items; _view.Relayout(); }
     public void SetActive(IntPtr fg, HashSet<IntPtr> flashing) { _view.Front = fg; _view.Flashing = flashing; _view.InvalidateVisual(); }
-    public void SetStatus(string wifi, string volume, string battery) { _view.Wifi = wifi; _view.Volume = volume; _view.Battery = battery; _view.Relayout(); }
+    public void SetStatus(string wifi, string volume, string battery, int batteryPct, string tip)
+    {
+        if (_view.Wifi == wifi && _view.Volume == volume && _view.Battery == battery && _view.BatteryPct == batteryPct && _view.QuickTip == tip) return;
+        _view.Wifi = wifi; _view.Volume = volume; _view.Battery = battery; _view.BatteryPct = batteryPct; _view.QuickTip = tip; _view.Relayout();
+    }
     public void Tick() => _view.Relayout();
 
     /// <summary>Test command: pretend the pointer is over the Nth app (or nowhere).</summary>
@@ -151,7 +155,8 @@ internal sealed class TaskbarWindow : Window
         public bool Dock = true;
         public double DockSize = 1.4;
         public Color Accent = Color.FromRgb(0x0A, 0x84, 0xFF);
-        public string Wifi = "Wifi", Volume = "Volume2", Battery = "";
+        public string Wifi = "Wifi", Volume = "Volume2", Battery = "", QuickTip = "Wi-Fi, sound and battery";
+        public int BatteryPct = -1;   // 0..100, or -1 with no battery
         public double Tuck, TuckTarget;
         public Rect BarRect;
 
@@ -177,6 +182,7 @@ internal sealed class TaskbarWindow : Window
         static readonly Brush HoverFill = Frozen(new SolidColorBrush(Color.FromArgb(30, 255, 255, 255)));
         static readonly Brush PressFill = Frozen(new SolidColorBrush(Color.FromArgb(18, 255, 255, 255)));
         static readonly Brush Text1 = Frozen(new SolidColorBrush(Color.FromArgb(242, 255, 255, 255)));
+        static readonly Brush BatGreen = Frozen(new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80))), BatRed = Frozen(new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71)));
         static readonly Brush Text2 = Frozen(new SolidColorBrush(Color.FromArgb(180, 255, 255, 255)));
         static readonly Brush Running = Frozen(new SolidColorBrush(Color.FromArgb(180, 255, 255, 255)));
         static readonly Brush Attention = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A)));
@@ -203,7 +209,8 @@ internal sealed class TaskbarWindow : Window
                 if (Tray != null) foreach (var t in Tray.Where(t => t.OnBar)) _slots.Add(new Slot("trayicon", 28, TrayIcon: t));
                 if (Tray == null || Tray.Any(t => !t.OnBar)) _slots.Add(new Slot("tray", 24));
                 int n = Battery == "" ? 2 : 3;
-                _slots.Add(new Slot("quick", 24 + 16 * n + 8 * (n - 1)));
+                double pctW = Battery != "" && BatteryPct >= 0 ? Measure(BatteryPct + "%", 12, FontWeights.SemiBold) + 5 : 0;
+                _slots.Add(new Slot("quick", 24 + 16 * n + 8 * (n - 1) + pctW));
             }
             var (time, date) = ClockText();
             _slots.Add(new Slot("clock", Math.Max(Measure(time, 12.5, FontWeights.SemiBold), Measure(date, 11, FontWeights.Regular)) + 24));
@@ -334,8 +341,20 @@ internal sealed class TaskbarWindow : Window
                     case "trayicon": if (s.TrayIcon!.Icon != null) dc.DrawImage(s.TrayIcon.Icon, new Rect(Math.Round(r.X + r.Width / 2 - 8), Math.Round(mid - 8), 16, 16)); break;
                     case "quick":
                         double ix = r.X + 12 + 8;
-                        foreach (var ic in new[] { Wifi, Volume, Battery }.Where(k => k != ""))
-                        { DrawIcon(dc, ic, ix, mid, 16, Text1); ix += 24; }
+                        foreach (var ic in new[] { Wifi, Volume }) { DrawIcon(dc, ic, ix, mid, 16, Text1); ix += 24; }
+                        if (Battery != "")
+                        {
+                            DrawIcon(dc, Battery, ix, mid, 16, Text1);
+                            if (BatteryPct >= 0)
+                            {
+                                // The charge, filled inside the outline (red when low, green while charging), and the number beside it.
+                                double k = 16 / 24.0, left = ix - 8 + 4.5 * k, top = mid - 8 + 8.5 * k, full = 11 * k;
+                                var fill = Battery == "BatteryCharging" ? BatGreen : BatteryPct <= 20 ? BatRed : Text1;
+                                if (Battery != "BatteryCharging") dc.DrawRoundedRectangle(fill, null, new Rect(left, top, Math.Max(1, full * BatteryPct / 100.0), 7 * k), 0.8, 0.8);
+                                var t = Text(BatteryPct + "%", 12, FontWeights.SemiBold, Text1);
+                                dc.DrawText(t, new Point(ix + 8 + 5, mid - t.Height / 2));
+                            }
+                        }
                         break;
                     case "clock":
                         if (_time != null && _date != null)
@@ -583,7 +602,7 @@ internal sealed class TaskbarWindow : Window
             "start" => "Start",
             "tray" => Tray == null ? "Tray icons (Windows' taskbar)" : "Show hidden icons",
             "trayicon" => s.TrayIcon!.Title,
-            "quick" => "Wi-Fi, sound and battery",
+            "quick" => QuickTip,
             "clock" => DateTime.Now.ToString("dddd d MMMM yyyy", CultureInfo.CurrentCulture),
             "bell" => "Notifications",
             "desktop" => "Show the desktop",

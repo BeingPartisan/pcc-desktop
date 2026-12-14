@@ -691,6 +691,8 @@ internal sealed class TaskbarHost
         else if (what == "view") _start.FakeView(arg);
         else if (what == "close") _start.HideNow();
         else if (what == "menu") return _start.FakeMenu(arg);
+        else if (what == "appmenu" && int.TryParse(arg, out var n) && n < _slots.Count) { OnAppMenu(_slots[n]); return PccMenu.Last?.Describe() ?? ""; }
+        else if (what == "menuclose") PccMenu.Last?.Close();
         return _start.Describe();
     }
     public void FakeDrag(int from, int to, bool drop) => _log.Info("taskbar", "drag: " + (_win?.FakeDrag(from, to, drop) ?? "off"));

@@ -54,11 +54,17 @@ internal sealed class PccMenu
             Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x16)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(34, 255, 255, 255)), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12), Padding = new Thickness(5), Child = stack,
-            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = 0.55, Color = Colors.Black },
-            RenderTransformOrigin = new Point(0.5, 0.5), Opacity = 0,
         };
         TextElement(panel);
-        var host = new Border { Padding = new Thickness(14), Child = panel, Background = Brushes.Transparent };
+        // The shadow is its own layer behind the panel: an effect on the panel itself would turn its text into a soft picture.
+        var shadow = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x16)), CornerRadius = new CornerRadius(12),
+            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Opacity = 0.55, Color = Colors.Black },
+        };
+        var layers = new Grid { Children = { shadow, panel }, RenderTransformOrigin = new Point(0.5, 0.5), Opacity = 0 };
+        var host = new Border { Padding = new Thickness(14), Child = layers, Background = Brushes.Transparent, UseLayoutRounding = true, SnapsToDevicePixels = true };
+        Crisp(host);
         _popup = new Popup
         {
             Child = host, AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.MousePoint,
@@ -70,16 +76,47 @@ internal sealed class PccMenu
         {
             host.Focus();
             var scale = new ScaleTransform(0.94, 0.94);
-            panel.RenderTransform = scale;
+            layers.RenderTransform = scale;
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+            var grow = new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
+            grow.Completed += (_, _) => layers.RenderTransform = null;   // at rest: no transform, so text sits on whole pixels
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-            panel.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
+            layers.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110)));
         };
+        _popup.Closed += (_, _) => { _watch?.Stop(); _watch = null; };
         _popup.IsOpen = true;
+        Last = this;
+        // Windows only tells a popup about outside clicks when its window has the focus, and the taskbar never takes
+        // it, so the menu watches for itself: any click outside, or another window coming forward, closes it.
+        _front = GetForegroundWindow();
+        _watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _watch.Tick += (_, _) =>
+        {
+            if (_popup == null || !_popup.IsOpen) { _watch?.Stop(); return; }
+            bool down = GetAsyncKeyState(0x01) < 0 || GetAsyncKeyState(0x02) < 0 || GetAsyncKeyState(0x04) < 0;
+            if (down && !layers.IsMouseOver) Close();
+            else if (GetForegroundWindow() != _front && !layers.IsMouseOver) Close();
+        };
+        _watch.Start();
     }
 
-    public void Close() { if (_popup != null) _popup.IsOpen = false; }
+    public static PccMenu? Last;
+    public void Close() { _watch?.Stop(); _watch = null; if (_popup != null) _popup.IsOpen = false; }
+    System.Windows.Threading.DispatcherTimer? _watch;
+    IntPtr _front;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
+    /// <summary>Sharp text and icons on a see-through window: whole pixels, Windows' own text shapes, good icon scaling.</summary>
+    internal static void Crisp(DependencyObject e)
+    {
+        TextOptions.SetTextFormattingMode(e, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(e, TextRenderingMode.ClearType);
+        TextOptions.SetTextHintingMode(e, TextHintingMode.Fixed);
+        RenderOptions.SetBitmapScalingMode(e, BitmapScalingMode.HighQuality);
+        RenderOptions.SetClearTypeHint(e, ClearTypeHint.Enabled);
+    }
 
     static void TextElement(FrameworkElement e) { System.Windows.Documents.TextElement.SetFontFamily(e, Font); System.Windows.Documents.TextElement.SetForeground(e, new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2))); }
 

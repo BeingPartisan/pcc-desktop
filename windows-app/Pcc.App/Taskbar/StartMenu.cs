@@ -111,6 +111,8 @@ internal sealed class StartMenu : Window
 
         _panel = new Border { CornerRadius = new CornerRadius(16), Background = Fill, BorderBrush = Edge, BorderThickness = new Thickness(1), Child = grid, Opacity = 0 };
         Content = _panel;
+        UseLayoutRounding = true; SnapsToDevicePixels = true;
+        PccMenu.Crisp(this);
 
         SourceInitialized += (_, _) =>
         {
@@ -148,7 +150,9 @@ internal sealed class StartMenu : Window
         // NotchPixel's opening: up from a little lower while fading in.
         var t = new TranslateTransform();
         _panel.RenderTransform = t;
-        t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        var rise = new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(170)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        rise.Completed += (_, _) => _panel.RenderTransform = null;   // at rest on whole pixels: sharp text
+        t.BeginAnimation(TranslateTransform.YProperty, rise);
         _panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
         LoadApps(() => { if (IsVisible && _view != "pinned" || _search.Text.Length > 0) Render(); });
         _log.Info("taskbar", $"Start opened at {px},{py} ({_apps.Count} apps, {_pins.Count} pinned)");

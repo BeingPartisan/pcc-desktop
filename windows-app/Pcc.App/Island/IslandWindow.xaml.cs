@@ -197,7 +197,117 @@ public partial class IslandWindow : Window
     {
         base.OnSourceInitialized(e);
         _hwnd = new WindowInteropHelper(this).Handle;
-        Native.SetExStyle(_hwnd, Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TRANSPARENT, 0);
+        Native.SetExStyle(_hwnd, Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE, 0);
+        // Drawn by the graphics card, like NotchPixel's island: an ordinary window whose see-through parts
+        // DWM shows through (WPF's AllowsTransparency draws everything on the processor instead, every frame).
+        // Clicks outside the island's shape pass through because the window's region is just the shape.
+        if (HwndSource.FromHwnd(_hwnd) is { } src) src.CompositionTarget.BackgroundColor = Colors.Transparent;
+        var all = new Margins { L = -1, R = -1, T = -1, B = -1 };
+        DwmExtendFrameIntoClientArea(_hwnd, ref all);
+        int square = 1, noBorder = unchecked((int)0xFFFFFFFE);
+        DwmSetWindowAttribute(_hwnd, 33, ref square, 4);     // no rounded window corners
+        DwmSetWindowAttribute(_hwnd, 34, ref noBorder, 4);   // no window border colour
+        _wheel = new IslandWheel(_hwnd);
+        Closed += (_, _) => _wheel?.Dispose();
+    }
+
+    IslandWheel? _wheel;
+    struct Margins { public int L, R, T, B; }
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins m);
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
+
+    // ===== Every frame (vsync): springs and smooth scrolling =====
+
+    readonly Spring _sw = new(0.45, 1.0, 200), _sh = new(0.45, 1.0, 34), _sr = new(0.45, 1.0, 17);
+    readonly Spring _ow = new(0.42, 0.8, 200), _oh = new(0.42, 0.8, 34), _or = new(0.42, 0.8, 17);   // opening: a hint of overshoot
+    bool _opening;
+    TimeSpan _lastRender;
+    double _scrollTarget = -1, _stripTarget = -1;
+    ScrollViewer? _strip;
+
+    // Only listening for frames while something moves: listening makes WPF draw every frame, even idle.
+    bool _framing;
+    void Frames()
+    {
+        if (_framing) return;
+        _framing = true; _lastRender = TimeSpan.Zero;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    void OnFrame(object? sender, EventArgs e)
+    {
+        if (!_shapeAnimating && _scrollTarget < 0 && _stripTarget < 0) { CompositionTarget.Rendering -= OnFrame; _framing = false; return; }
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if (now == _lastRender) return;
+        double dt = _lastRender == TimeSpan.Zero ? 1 / 60.0 : Math.Min(0.1, (now - _lastRender).TotalSeconds);
+        _lastRender = now;
+
+        if (_shapeAnimating)
+        {
+            var (w, h, r) = _opening ? (_ow, _oh, _or) : (_sw, _sh, _sr);
+            bool moving = w.Step(dt) | h.Step(dt) | r.Step(dt);
+            Shape.ShapeWidth = w.Value; Shape.ShapeHeight = h.Value; Shape.Radius = Math.Max(0, r.Value);
+            if (!moving) { _shapeAnimating = false; _opening = false; UpdateRegion(); }
+        }
+        // Scrolling glides after its target, like NotchPixel: v += (target - v)(1 - e^(-14 dt)).
+        double k = 1 - Math.Exp(-14 * dt);
+        if (_scrollTarget >= 0)
+        {
+            double cur = PageScroll.VerticalOffset, next = cur + (_scrollTarget - cur) * k;
+            if (Math.Abs(_scrollTarget - next) < 0.5) { next = _scrollTarget; _scrollTarget = -1; }
+            PageScroll.ScrollToVerticalOffset(next);
+        }
+        if (_stripTarget >= 0 && _strip != null)
+        {
+            double cur = _strip.HorizontalOffset, next = cur + (_stripTarget - cur) * k;
+            if (Math.Abs(_stripTarget - next) < 0.5) { next = _stripTarget; _stripTarget = -1; }
+            _strip.ScrollToHorizontalOffset(next);
+        }
+    }
+
+    /// <summary>A horizontal strip (the Shelf's files) scrolls smoothly too.</summary>
+    internal void SmoothStrip(ScrollViewer sv, double delta)
+    {
+        if (_strip != sv) { _strip = sv; _stripTarget = -1; }
+        double from = _stripTarget >= 0 ? _stripTarget : sv.HorizontalOffset;
+        _stripTarget = Math.Clamp(from - delta / 120 * 76, 0, sv.ScrollableWidth);
+        Frames();
+    }
+
+    // The window's clickable area: the island's shape (and where it's heading), a little bigger for its
+    // edge, shadow and glow. While confetti flies, the whole window.
+    System.Windows.Int32Rect _region;
+    Rect _animFrom;   // where the shape was when this animation started: the region covers it and the target
+    void UpdateRegion()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        Rect a = _shapeAnimating ? _animFrom : Shape.Body, b = a;
+        if (_shapeAnimating) { var t = _opening ? (_ow.Target, _oh.Target) : (_sw.Target, _sh.Target); b = new Rect(a.X + (a.Width - t.Item1) / 2, a.Y, t.Item1, t.Item2); }
+        var u = Rect.Union(a, b);
+        // Open or moving: room for the edge, shadow and glow. Closed: hug it, so a slim strip over a maximised
+        // window doesn't catch clicks meant for that window's top (browser tabs, say).
+        double pad = _glowMode != null ? 22 : _mode == Mode.Open || _shapeAnimating ? 12 : 3;
+        u.Inflate(pad + (Shape.Notch ? Shape.Ear : 0), pad);
+        if (_bits.Count > 0) u = new Rect(0, 0, ActualWidth, ActualHeight);
+        u.Intersect(new Rect(0, 0, ActualWidth, ActualHeight));
+        if (u.IsEmpty) return;
+        var px = new System.Windows.Int32Rect((int)Math.Floor(u.X * dpi.DpiScaleX), (int)Math.Floor(u.Y * dpi.DpiScaleY),
+            (int)Math.Ceiling(u.Width * dpi.DpiScaleX), (int)Math.Ceiling(u.Height * dpi.DpiScaleY));
+        try
+        {
+            var tl = PointToScreen(new Point(u.X, u.Y)); var br = PointToScreen(new Point(u.Right, u.Bottom));
+            _wheel?.SetArea((int)tl.X, (int)tl.Y, (int)Math.Ceiling(br.X), (int)Math.Ceiling(br.Y));
+        }
+        catch (InvalidOperationException) { }
+        if (px == _region) return;
+        _region = px;
+        int rr = (int)Math.Round((Shape.Radius + pad) * 2 * dpi.DpiScaleX);
+        SetWindowRgn(_hwnd, Shape.Notch ? CreateRectRgn(px.X, px.Y, px.X + px.Width, px.Y + px.Height)
+            : CreateRoundRectRgn(px.X, px.Y, px.X + px.Width + 1, px.Y + px.Height + 1, rr, rr), true);
     }
 
     // ===== What to show =====
@@ -239,11 +349,45 @@ public partial class IslandWindow : Window
         return true;
     }
 
+    /// <summary>Test command "island measure": opens, switches tabs and closes, timing every frame WPF draws
+    /// and the processor time PCC used, so changes to how the island is drawn can be compared.</summary>
+    public async System.Threading.Tasks.Task<string> Measure()
+    {
+        var gaps = new System.Collections.Generic.List<double>();
+        TimeSpan last = TimeSpan.Zero;
+        EventHandler onFrame = (_, e) =>
+        {
+            var t = ((RenderingEventArgs)e).RenderingTime;
+            if (t == last) return;
+            if (last != TimeSpan.Zero) gaps.Add((t - last).TotalMilliseconds);
+            last = t;
+        };
+        var proc = System.Diagnostics.Process.GetCurrentProcess();
+        var cpu0 = proc.TotalProcessorTime; var wall = System.Diagnostics.Stopwatch.StartNew();
+        CompositionTarget.Rendering += onFrame;
+        try
+        {
+            var shown = ShownTabs;
+            for (int round = 0; round < 3; round++)
+            {
+                OpenIsland(pin: true); await System.Threading.Tasks.Task.Delay(700);
+                foreach (var t in shown.Take(4)) { SelectTab(t); await System.Threading.Tasks.Task.Delay(450); }
+                CloseIsland(); await System.Threading.Tasks.Task.Delay(700);
+            }
+        }
+        finally { CompositionTarget.Rendering -= onFrame; }
+        proc.Refresh();
+        double cpu = (proc.TotalProcessorTime - cpu0).TotalMilliseconds, secs = wall.Elapsed.TotalSeconds;
+        gaps.Sort();
+        string pct(double q) => gaps.Count == 0 ? "-" : gaps[Math.Min(gaps.Count - 1, (int)(gaps.Count * q))].ToString("0.0");
+        return $"{gaps.Count} frames in {secs:0.0}s, gap p50 {pct(0.5)} p95 {pct(0.95)} max {pct(1)} ms, over 25 ms: {gaps.Count(g => g > 25)}, CPU {cpu / secs / 10 / Environment.ProcessorCount:0.0}% of the PC ({cpu:0} ms)";
+    }
+
     /// <summary>Everything that decides whether it can be seen (test command "island state").</summary>
     public string DebugState()
     {
         var b = Shape.Body;
-        return $"visible={IsVisible} vis={Visibility} win={Left:0},{Top:0} {ActualWidth:0}x{ActualHeight:0} mode={_mode} mini={_mini}/{_miniKind} hiddenByRule={_hiddenByRule} desktop={_desktop} " +
+        return $"{_wheel?.Describe()} tab={_lastTab} scroll={PageScroll.VerticalOffset:0}/{PageScroll.ScrollableHeight:0} visible={IsVisible} vis={Visibility} win={Left:0},{Top:0} {ActualWidth:0}x{ActualHeight:0} mode={_mode} mini={_mini}/{_miniKind} hiddenByRule={_hiddenByRule} desktop={_desktop} " +
                $"root={Root.Opacity:0.00}/{_rootTarget:0.00} shape={Shape.Opacity:0.00} body={b.X:0},{b.Y:0} {b.Width:0}x{b.Height:0} compact={Compact.Opacity:0.00} look={Look.Opacity:0.00} " +
                $"quiet={Quiet} pet={PetRest} host={Host.Width:0}x{Host.Height:0} rootVis={Root.Visibility} winOpacity={Opacity:0.00}";
     }
@@ -347,10 +491,10 @@ public partial class IslandWindow : Window
         {
             if (_nudge != null && _glowMode != "nudge")
             {
-                _glowMode = "nudge";
+                _glowMode = "nudge"; UpdateRegion();
                 Glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.1, 0.95, TimeSpan.FromSeconds(1.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
             }
-            else if (_nudge == null && _glowMode == "nudge") { _glowMode = null; Glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300))); }
+            else if (_nudge == null && _glowMode == "nudge") { _glowMode = null; UpdateRegion(); Glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(300))); }
         }
 
         RefreshControls();
@@ -465,25 +609,34 @@ public partial class IslandWindow : Window
         _target = s;
         if (!animate)
         {
-            Shape.BeginAnimation(IslandShape.ShapeWidthProperty, null);
-            Shape.BeginAnimation(IslandShape.ShapeHeightProperty, null);
-            Shape.BeginAnimation(IslandShape.RadiusProperty, null);
+            _shapeAnimating = false; _opening = false;
+            foreach (var (sp, v) in new[] { (_sw, s.w), (_ow, s.w), (_sh, s.h), (_oh, s.h), (_sr, s.r), (_or, s.r) }) sp.Snap(v);
             Shape.ShapeWidth = s.w; Shape.ShapeHeight = s.h; Shape.Radius = s.r;
+            UpdateRegion();
             return;
         }
-        var dur = TimeSpan.FromMilliseconds(opening ? 420 : 400);
-        IEasingFunction ease = opening ? new BackEase { Amplitude = 0.12, EasingMode = EasingMode.EaseOut } : new QuarticEase { EasingMode = EasingMode.EaseOut };
-        var wa = new DoubleAnimation(s.w, dur) { EasingFunction = ease };
+        // Springs carry on from wherever the shape is now (even mid-animation), like NotchPixel's island:
+        // opening (0.42 s, 0.8: a hint of overshoot), everything else (0.45 s, 1.0: no bounce).
+        bool useOpen = opening || (_opening && _shapeAnimating && _mode == Mode.Open);
+        var (w, h, r) = useOpen ? (_ow, _oh, _or) : (_sw, _sh, _sr);
+        if (useOpen != _opening || !_shapeAnimating)
+        {
+            var (fw, fh, fr) = _opening ? (_ow, _oh, _or) : (_sw, _sh, _sr);
+            if (!_shapeAnimating) { fw.Snap(Shape.ShapeWidth); fh.Snap(Shape.ShapeHeight); fr.Snap(Shape.Radius); }
+            w.Snap(fw.Value); h.Snap(fh.Value); r.Snap(fr.Value);
+        }
+        w.Target = s.w; h.Target = s.h; r.Target = s.r;
+        _opening = useOpen;
+        if (!_shapeAnimating) _animFrom = Shape.Body; else _animFrom = Rect.Union(_animFrom, Shape.Body);
         _shapeAnimating = true;
-        wa.Completed += (_, _) => _shapeAnimating = false;
-        Shape.BeginAnimation(IslandShape.ShapeWidthProperty, wa);
-        Shape.BeginAnimation(IslandShape.ShapeHeightProperty, new DoubleAnimation(s.h, dur) { EasingFunction = ease });
-        Shape.BeginAnimation(IslandShape.RadiusProperty, new DoubleAnimation(s.r, dur) { EasingFunction = ease });
+        Frames();
+        UpdateRegion();
     }
 
     // The content area follows the outline as it animates, clipped to it; the music look sits behind the line.
     void UpdateHost()
     {
+        UpdateRegion();
         var b = Shape.Body;
         Host.Margin = new Thickness(b.X, b.Y, 0, 0);
         Host.Width = Math.Max(1, b.Width);
@@ -514,12 +667,13 @@ public partial class IslandWindow : Window
         if (_mode == Mode.Open) return;
         _mode = Mode.Open;
         Native.SetExStyle(_hwnd, 0, Native.WS_EX_TRANSPARENT);
+        _wheel?.Enable(true);
         string tab = _lastTab != "" ? _lastTab : (_media != null ? "music" : "today");
         SelectTab(tab);
         SetShapeSize(OpenSize(), true, opening: true);
-        Fade(Compact, 0, 120);
-        Fade(Hud, 0, 120);
-        Fade(Expanded, 1, 220, 90);
+        Fade(Compact, 0, 60);
+        Fade(Hud, 0, 60);
+        Fade(Expanded, 1, 120, 50);
         UpdateHost();
     }
 
@@ -530,6 +684,7 @@ public partial class IslandWindow : Window
         StopComposing();
         _mode = Mode.Closed;
         Native.SetExStyle(_hwnd, Native.WS_EX_TRANSPARENT, 0);
+        _wheel?.Enable(false);
         SetShapeSize(CompactSize(), true);
         ShowCompact();
     }
@@ -860,22 +1015,78 @@ public partial class IslandWindow : Window
         PageScroll.Visibility = tab is not ("music" or "controls") ? Visibility.Visible : Visibility.Collapsed;
         Tint.BeginAnimation(OpacityProperty, new DoubleAnimation(tab == "music" && _media != null ? 1 : 0, TimeSpan.FromMilliseconds(250)));
         _pageKey = "";
+        _scrollTarget = -1; _wheelSum = 0;
         PageScroll.ScrollToTop();
+        if (_mode == Mode.Open)
+        {
+            UIElement page = tab == "music" ? PageMusic : tab == "controls" ? PageControls : PageScroll;
+            page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(160)));
+        }
         RenderPage();
         if (tab == "controls") { RefreshBrightness(); RefreshSystem(); }
         if (_mode == Mode.Open) SetShapeSize(OpenSize(), true);
     }
 
     // Scrolling over the tabs moves between them; over a page that scrolls, it scrolls the page.
+    // Like NotchPixel: every bit of a touchpad's scroll counts (52 px per notch, gliding there), and a page
+    // that can't scroll any further collects the scroll until a whole notch (120) has built up to change tab.
+    // The closed pill now catches clicks (the window's region is its shape): a click opens it.
+    protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseLeftButtonDown(e);
+        if (_mode != Mode.Open && !_hiddenByRule) { OpenIsland(); e.Handled = true; }
+    }
+
+    int _wheelSum;
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (_mode != Mode.Open || e.Handled) return;
+        // Sideways strips (Shelf, Clipboard) and the Controls page's sliders handle their own scrolling.
+        if (e.OriginalSource is DependencyObject d && (Within(d, PageControls) || Within(d, PageMusic) || InSidewaysStrip(d))) return;
+        if (!PageScroll.IsVisible || !Within(e.OriginalSource as DependencyObject, PageScroll)) return;
+        e.Handled = true;   // the page's own ScrollViewer would swallow it even when it can't move
+        if (PageScroll.ScrollableHeight > 0.5)
+        {
+            double from = _scrollTarget >= 0 ? _scrollTarget : PageScroll.VerticalOffset;
+            double to = Math.Clamp(from - e.Delta / 120.0 * 52, 0, PageScroll.ScrollableHeight);
+            if (Math.Abs(to - from) > 0.01) { _scrollTarget = to; _wheelSum = 0; Frames(); return; }
+        }
+        SwitchByWheel(e.Delta);
+    }
+
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
         if (_mode != Mode.Open || e.Handled) return;
+        e.Handled = true;
+        SwitchByWheel(e.Delta);
+    }
+
+    void SwitchByWheel(int delta)
+    {
         var shown = ShownTabs;
-        int i = Array.IndexOf(shown, _lastTab);
         if (shown.Length == 0) return;
-        i = Math.Clamp(i + (e.Delta < 0 ? 1 : -1), 0, shown.Length - 1);
-        SelectTab(shown[i]);
+        _wheelSum += delta;
+        if (Math.Abs(_wheelSum) < 120) return;
+        int step = _wheelSum < 0 ? 1 : -1;
+        _wheelSum = 0;
+        int i = Math.Clamp(Array.IndexOf(shown, _lastTab) + step, 0, shown.Length - 1);
+        if (shown[i] != _lastTab) SelectTab(shown[i]);
+    }
+
+    static bool Within(DependencyObject? d, DependencyObject parent)
+    {
+        for (; d != null; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d == parent) return true;
+        return false;
+    }
+
+    static bool InSidewaysStrip(DependencyObject? d)
+    {
+        for (; d != null; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is ScrollViewer sv && sv.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled && sv.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled) return true;
+        return false;
     }
 
     void OpenPcc_Click(object s, RoutedEventArgs e) { Act(new { type = "open" }); OpenPccRequested?.Invoke(); }
@@ -1040,11 +1251,12 @@ public partial class IslandWindow : Window
             Confetti.Children.Add(r);
             _bits.Add(new Bit { R = r, X = cx, Y = cy, Vx = Math.Cos(a) * v, Vy = Math.Sin(a) * v * 0.6 - 60, Rot = rnd.NextDouble() * 360, Vr = (rnd.NextDouble() - 0.5) * 720, Life = 1.6 + rnd.NextDouble() * 1.2 });
         }
+        UpdateRegion();
         if (kind is "party" or "dance")
         {
             double secs = kind == "dance" ? 6 : 2.4;
             _celebrateUntil = DateTime.Now.AddSeconds(secs);
-            _glowMode = "party";
+            _glowMode = "party"; UpdateRegion();
             var colors = new ColorAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(2.4), RepeatBehavior = new RepeatBehavior(TimeSpan.FromSeconds(secs)) };
             foreach (var (c, at) in new[] { (Party[0], 0.12), (Party[1], 0.35), (Party[2], 0.6), (Party[3], 0.85), (Party[0], 1.0) })
                 colors.KeyFrames.Add(new LinearColorKeyFrame(c, KeyTime.FromPercent(at)));
@@ -1056,7 +1268,7 @@ public partial class IslandWindow : Window
             op.Completed += (_, _) =>
             {
                 Glow.BeginAnimation(DropShadowEffect.ColorProperty, null);
-                _glowMode = null;
+                _glowMode = null; UpdateRegion();
                 ApplyAccent();
                 Refresh();   // back to the nudge glow if one is up
             };
@@ -1082,7 +1294,7 @@ public partial class IslandWindow : Window
             b.Vy += 520 * dt;          // gravity
             b.Vx *= 1 - 0.9 * dt;      // air
             b.X += b.Vx * dt; b.Y += b.Vy * dt; b.Rot += b.Vr * dt;
-            if (b.Life <= 0 || b.Y > ActualHeight + 10) { Confetti.Children.Remove(b.R); _bits.RemoveAt(i); continue; }
+            if (b.Life <= 0 || b.Y > ActualHeight + 10) { Confetti.Children.Remove(b.R); _bits.RemoveAt(i); if (_bits.Count == 0) UpdateRegion(); continue; }
             Canvas.SetLeft(b.R, b.X); Canvas.SetTop(b.R, b.Y);
             b.R.RenderTransform = new RotateTransform(b.Rot);
             b.R.Opacity = Math.Min(1, b.Life / 0.5);

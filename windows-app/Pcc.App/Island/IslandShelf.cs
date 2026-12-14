@@ -325,7 +325,13 @@ public sealed class IslandShelf : IIslandTab
     internal static ScrollViewer Sideways(UIElement content)
     {
         var sv = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content, Focusable = false };
-        sv.PreviewMouseWheel += (_, e) => { sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta * 0.6); e.Handled = true; };
+        sv.PreviewMouseWheel += (_, e) =>
+        {
+            // Glides like the island's pages (every bit of a touchpad's scroll counts).
+            if (Window.GetWindow(sv) is IslandWindow iw) iw.SmoothStrip(sv, e.Delta);
+            else sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta * 0.6);
+            e.Handled = true;
+        };
         // Cards cut off at either side fade out instead of ending in a hard line.
         sv.ScrollChanged += (_, _) => EdgeFade(sv);
         sv.SizeChanged += (_, _) => EdgeFade(sv);

@@ -52,6 +52,17 @@ public sealed class IslandNotifications : IIslandTab
         else { _timer.Stop(); _notes.Clear(); _last = -1; Unseen = 0; Bump(); }
     }
 
+    /// <summary>Test command "island notes N": made-up notifications, to try scrolling a long list.</summary>
+    public void AddTest(int n)
+    {
+        string[] who = ["Andy", "Daddy Dom", "Champ", "TheLegendaryOne", "Godfather"];
+        for (int i = 0; i < n; i++)
+            _notes.Insert(0, new Note(DateTime.Now.Ticks + i, "PCC test", "pcc.test", who[i % who.Length], $"Test notification {i + 1}", DateTime.Now.AddMinutes(-i)));
+        if (_notes.Count > Max) _notes.RemoveRange(Max, _notes.Count - Max);
+        _version++;
+        Changed?.Invoke();
+    }
+
     public void MarkSeen() { if (Unseen == 0) return; Unseen = 0; Bump(); }
 
     void Bump() { _version++; Changed?.Invoke(); }

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Pcc.App.Island"
         Title="PCC island" Width="520" Height="520"
-        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        WindowStyle="None" AllowsTransparency="False" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
         FontFamily="pack://application:,,,/Fonts/#Geist, Segoe UI Variable Text, Segoe UI" Foreground="#EFEDE8"
         TextOptions.TextFormattingMode="Display">

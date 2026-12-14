@@ -959,6 +959,13 @@
         </div>
         <div class="setting-row native-only">
           <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-start">PCC's Start</label>
+            <div class="setting-desc" data-fun="The Start button and the Windows key open PCC's own Start: your pins, every app, search and power, minus the ads Windows slips in. Right-click an app to pin it. Switch off and Windows' Start is back.">The Start button and the Windows key open PCC's own Start: pinned apps, every app, search and power. Right-click an app to pin it. Off, Windows' Start opens as before.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-start" type="checkbox" class="switch" data-pref="taskbarStart" onchange="setPref('taskbarStart', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
             <label class="setting-name" for="pref-taskbar-everyscreen">On every screen</label>
             <div class="setting-desc" data-fun="Got more than one screen? Each one gets its own bar. The tray and quick settings stay on the main one, no clones.">With more than one screen, each gets its own bar. The tray and quick settings stay on the main screen.</div>
           </div>

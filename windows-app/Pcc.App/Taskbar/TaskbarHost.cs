@@ -35,6 +35,8 @@ internal sealed class TaskbarHost
     TrayPanel? _trayPanel;
     DateTime _trayAway;
     NumberKeys? _keys;
+    StartMenu? _start;
+    bool _startOn = true;
     volatile List<AppSlot> _slots = [];
     AppSlot? _hoverApp;
     double _hoverX, _hoverTop;
@@ -76,6 +78,8 @@ internal sealed class TaskbarHost
         _hideWindows = B("hideWindows", true);
         _everyScreen = B("everyScreen", true);
         _ownScreen = B("ownScreen", false);
+        _startOn = B("start", true);
+        if (!_startOn) _start?.HideNow();
         if (on && !_on) Start();
         else if (!on && _on) Stop();
         foreach (var b in Bars) { b.Style = _style; b.Dock = _dock; }
@@ -84,7 +88,7 @@ internal sealed class TaskbarHost
 
     public void SetAccent(string? hex)
     {
-        try { if (!string.IsNullOrEmpty(hex)) { var c = (Color)ColorConverter.ConvertFromString(hex); foreach (var b in Bars) b.Accent = c; } } catch { }
+        try { if (!string.IsNullOrEmpty(hex)) { var c = (Color)ColorConverter.ConvertFromString(hex); foreach (var b in Bars) b.Accent = c; _start?.SetAccent(c); } } catch { }
     }
 
     // ===== On and off =====
@@ -133,7 +137,12 @@ internal sealed class TaskbarHost
         };
         _timer.Start();
         // Win+1..9 / Win+0 open the Nth app (Win+Shift+number: a new one), like Windows' own taskbar.
-        _keys = new NumberKeys(i => i < _slots.Count, (i, fresh) => Application.Current?.Dispatcher.BeginInvoke(() => OpenNth(i, fresh)));
+        _start = new StartMenu(_settings, _log, () => _pins.Select(p => p.Path).ToList());
+        _start.OnTaskbar = path => _pins.Any(p => Same(p.Path, path) || (p.Target != "" && Same(p.Target, path)));
+        _start.PinToTaskbar += a => { PinPath(a.Path); Refresh(); };
+        if (_win.Accent is Color ac) _start.SetAccent(ac);
+        _keys = new NumberKeys(i => i < _slots.Count, (i, fresh) => Application.Current?.Dispatcher.BeginInvoke(() => OpenNth(i, fresh)),
+            () => _startOn, () => Application.Current?.Dispatcher.BeginInvoke(() => ToggleStart(null)));
         Foreground.Changed += OnFront;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplays;
         _log.Info("taskbar", "on");
@@ -146,6 +155,7 @@ internal sealed class TaskbarHost
         _trayPanel?.HideNow(); _trayPanel?.Close(); _trayPanel = null;
         if (_tray != null) { _tray.Changed -= ShowTray; _tray.Dispose(); _tray = null; }
         _keys?.Dispose(); _keys = null;
+        _start?.HideNow(); _start?.Close(); _start = null;
         Foreground.Changed -= OnFront;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplays;
         if (_win != null)
@@ -443,6 +453,27 @@ internal sealed class TaskbarHost
         menu.IsOpen = true;
     }
 
+    // PCC's Start opens above the bar the pointer is on (the Windows key: the main screen's).
+    void ToggleStart(TaskbarWindow? bar)
+    {
+        if (_start == null || _win == null) return;
+        _trayPanel?.HideNow(); _preview?.HideNow(); SetPreviewFor(null);
+        bar ??= _win;
+        if (!bar.Main && !bar.Hovered) bar = _win;
+        _start.Toggle(bar.BarOnScreen());
+    }
+
+    // "Pin to the taskbar" from Start: a shortcut, a program or an app id.
+    void PinPath(string path)
+    {
+        if (_pins.Any(p => Same(p.Path, path))) return;
+        if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(path)) { var (id, target) = ShellWindows.ShortcutInfo(path); _pins.Add(new Pin(path, id, target)); }
+        else if (File.Exists(path)) _pins.Add(new Pin(path, "", path));
+        else _pins.Add(new Pin(path, path, ""));
+        SavePins(_pins);
+        _log.Info("taskbar", "pinned from Start: " + path);
+    }
+
     void PinApp(AppSlot a)
     {
         var w = a.Windows.FirstOrDefault();
@@ -462,7 +493,7 @@ internal sealed class TaskbarHost
     {
         switch (id)
         {
-            case "start": ShellWindows.WinKey(); break;
+            case "start": if (_startOn && _start != null) ToggleStart(_hoverBar ?? _win); else ShellWindows.WinKey(); break;
             case "quick": _quickAt = DateTime.Now; _quickMoves = 0; _quickSlot = _win?.SlotOnScreen("quick"); ShellWindows.WinKey('A'); break;
             case "clock": case "bell": ShellWindows.WinKey('N'); break;
             case "desktop": ShellWindows.ToggleDesktop(); break;
@@ -647,6 +678,15 @@ internal sealed class TaskbarHost
     }
     public void FakeHoverExtra(int? app) { if (_extra.Count > 0) _extra[0].FakeHover(app); }
     public void FakeClick(string button) => OnButton(button);
+    public string FakeStart(string what, string arg)
+    {
+        if (_start == null) return "off";
+        if (what == "key") ToggleStart(null);
+        else if (what == "search") _start.FakeSearch(arg);
+        else if (what == "view") _start.FakeView(arg);
+        else if (what == "close") _start.HideNow();
+        return _start.Describe();
+    }
     public void FakeDrag(int from, int to, bool drop) => _log.Info("taskbar", "drag: " + (_win?.FakeDrag(from, to, drop) ?? "off"));
     public void FakeTrayClick(string name, bool right)
     {

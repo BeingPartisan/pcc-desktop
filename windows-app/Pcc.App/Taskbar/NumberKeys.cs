@@ -4,6 +4,7 @@
 // afterwards so letting go of the Windows key doesn't also open Start. Only while PCC's taskbar is on.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -16,13 +17,16 @@ internal sealed class NumberKeys : IDisposable
     readonly Thread _thread;
     readonly HookProc _proc;                  // kept alive: Windows calls it
     readonly HashSet<uint> _taken = [];
+    readonly Func<bool>? _startWanted;        // PCC's Start is on (the Windows key alone opens it)
+    readonly Action? _openStart;
+    bool _winAlone;
     uint _threadId;
     IntPtr _hook;
     const uint Mine = 0x50434331;             // marks the key PCC taps itself ("PCC1")
 
-    public NumberKeys(Func<int, bool> has, Action<int, bool> open)
+    public NumberKeys(Func<int, bool> has, Action<int, bool> open, Func<bool>? startWanted = null, Action? openStart = null)
     {
-        _has = has; _open = open;
+        _has = has; _open = open; _startWanted = startWanted; _openStart = openStart;
         _proc = Hook;
         _thread = new Thread(Run) { IsBackground = true, Name = "PCC taskbar number keys" };
         _thread.Start();
@@ -48,6 +52,23 @@ internal sealed class NumberKeys : IDisposable
                 int m = msg.ToInt32();
                 bool down = m is 0x100 or 0x104, up = m is 0x101 or 0x105;
                 bool number = k.vkCode is >= 0x30 and <= 0x39;
+                // The Windows key pressed and let go on its own: PCC's Start instead of Windows'.
+                bool winKey = k.vkCode is 0x5B or 0x5C;
+                if (winKey && down && !Held(0x5B ^ 0x5C ^ (int)k.vkCode)) { if (!_winHeld) _winAlone = true; _winHeld = true; }
+                else if (down && !winKey) _winAlone = false;
+                if (winKey && up)
+                {
+                    _winHeld = false;
+                    if (_winAlone && _startWanted?.Invoke() == true)
+                    {
+                        _winAlone = false;
+                        // Windows opens its Start when the key comes up alone: slip a harmless key in first, then let it up.
+                        Send([(0xE8, false), (0xE8, true), ((ushort)k.vkCode, true)]);
+                        _openStart?.Invoke();
+                        return (IntPtr)1;
+                    }
+                    _winAlone = false;
+                }
                 if (up && _taken.Remove(k.vkCode)) return (IntPtr)1;
                 if (down && (number || _taken.Contains(k.vkCode)))
                 {
@@ -72,6 +93,13 @@ internal sealed class NumberKeys : IDisposable
     }
 
     static bool Held(int vk) => GetAsyncKeyState(vk) < 0;
+    bool _winHeld;
+
+    static void Send((ushort vk, bool up)[] keys)
+    {
+        var inputs = keys.Select(x => new INPUT { type = 1, ki = new KEYBDINPUT { wVk = x.vk, dwFlags = (x.up ? 2u : 0u) | (x.vk is 0x5B or 0x5C ? 1u : 0u), dwExtraInfo = (IntPtr)Mine } }).ToArray();
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
 
     // An unassigned key (0xE8), so Windows sees "something was pressed with the Windows key" and skips Start.
     static void TapQuietKey()

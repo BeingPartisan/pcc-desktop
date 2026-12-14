@@ -74,6 +74,7 @@ const PREF_DEFAULTS = {
   taskbarStyle: 'notch',     // 'notch' hangs from the bottom edge | 'island' floats above it
   taskbarDock: true,         // apps swell under the pointer
   taskbarAutoHide: true,     // steps aside for maximised windows
+  taskbarStart: true,        // the Start button and Windows key open PCC's Start
   taskbarEveryScreen: true,  // a bar on each screen
   taskbarOwnScreen: false,   // each screen's bar shows only its own windows
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)

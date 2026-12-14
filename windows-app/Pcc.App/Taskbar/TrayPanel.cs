@@ -58,7 +58,7 @@ internal sealed class TrayPanel : Window
     /// <summary>Opens above the arrow (its middle and the bar's top, in screen pixels).</summary>
     public void ShowAt(List<TrayItem> items, double anchorX, double barTop)
     {
-        var m = Monitors.Primary();
+        var m = PreviewWindow.ScreenAt(anchorX, barTop - 1);
         if (m == null) return;
         if (!IsVisible) Show();
         _k = m.Scale;

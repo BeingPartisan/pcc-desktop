@@ -25,7 +25,11 @@ internal sealed class TaskbarHost
     readonly SettingsStore _settings;
     readonly string _pinsFile;
     readonly Func<(float volume, bool muted)?> _volume;
-    TaskbarWindow? _win;
+    TaskbarWindow? _win;                       // the main screen's bar
+    readonly List<TaskbarWindow> _extra = [];  // one more on each other screen
+    TaskbarWindow? _hoverBar;
+    bool _everyScreen = true, _ownScreen;
+    IEnumerable<TaskbarWindow> Bars => _win == null ? [] : _extra.Prepend(_win);
     PreviewWindow? _preview;
     TrayIcons? _tray;
     TrayPanel? _trayPanel;
@@ -70,15 +74,17 @@ internal sealed class TaskbarHost
         _dock = B("dock", true);
         _autoHide = B("autoHide", true);
         _hideWindows = B("hideWindows", true);
+        _everyScreen = B("everyScreen", true);
+        _ownScreen = B("ownScreen", false);
         if (on && !_on) Start();
         else if (!on && _on) Stop();
-        if (_win != null) { _win.Style = _style; _win.Dock = _dock; }
-        if (_on) { if (_hideWindows) HideWindowsBar(); else RestoreWindowsBar(); }
+        foreach (var b in Bars) { b.Style = _style; b.Dock = _dock; }
+        if (_on) { if (_hideWindows) HideWindowsBar(); else RestoreWindowsBar(); SyncScreens(); }
     }
 
     public void SetAccent(string? hex)
     {
-        try { if (_win != null && !string.IsNullOrEmpty(hex)) _win.Accent = (Color)ColorConverter.ConvertFromString(hex); } catch { }
+        try { if (!string.IsNullOrEmpty(hex)) { var c = (Color)ColorConverter.ConvertFromString(hex); foreach (var b in Bars) b.Accent = c; } } catch { }
     }
 
     // ===== On and off =====
@@ -90,22 +96,10 @@ internal sealed class TaskbarHost
         if (_hideWindows && !_settings.Get("taskbarHidWindows", false)) _settings.Set("taskbarWindowsState", ShellWindows.WindowsBarState());
         _pins = LoadPins();
         _win = new TaskbarWindow { Style = _style, Dock = _dock };
-        _win.AppClicked += OnAppClick;
-        _win.AppMenu += OnAppMenu;
-        _win.AppsReordered += OnReorder;
-        _win.ButtonClicked += OnButton;
-        _win.HoverChanged += h => { _hovering = h; if (!h) _leftAt = DateTime.Now; };
         _preview = new PreviewWindow();
-        _preview.Chosen += h => { ShellWindows.Activate(h); _win.PreviewFor = null; Refresh(); };
+        _preview.Chosen += h => { ShellWindows.Activate(h); SetPreviewFor(null); Refresh(); };
         _preview.CloseWanted += h => { ShellWindows.Close(h); Application.Current?.Dispatcher.BeginInvoke(() => Refresh(), DispatcherPriority.Background); };
-        _win.AppHover += (app, x, top) =>
-        {
-            if (app?.Key != _hoverApp?.Key) _hoverSince = DateTime.Now;
-            if (app == null && _hoverApp != null) _hoverGone = DateTime.Now;
-            _hoverApp = app; _hoverX = x; _hoverTop = top;
-            // Already open: follow the pointer from app to app straight away.
-            if (app != null && _preview.Open && app.Windows.Count > 0) { _preview.ShowFor(app, x, top); _win.PreviewFor = app.Key; }
-        };
+        Wire(_win);
         _win.SourceInitialized += (_, _) =>
         {
             // Windows tells "shell hook" windows when windows open, close, come forward or flash.
@@ -124,7 +118,7 @@ internal sealed class TaskbarHost
         _trayPanel.Shown += m => _log.Info("taskbar", "tray " + m);
         _tray.Changed += ShowTray;
         ShowTray();
-        Refresh();
+        SyncScreens();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };   // the bottom edge answers within a frame or three
         int ticks = 0;
         _timer.Tick += (_, _) =>
@@ -161,6 +155,8 @@ internal sealed class TaskbarHost
             _win.Close();
         }
         _preview?.HideNow(); _preview?.Close(); _preview = null;
+        foreach (var b in _extra) b.Close();
+        _extra.Clear();
         _win = null;
         RestoreWindowsBar();
         _log.Info("taskbar", "off");
@@ -169,7 +165,61 @@ internal sealed class TaskbarHost
     /// <summary>PCC is quitting (or crashing): Windows' taskbar comes back.</summary>
     public void Close() { if (_on) Stop(); else RestoreWindowsBar(); }
 
-    void OnDisplays(object? s, EventArgs e) => Application.Current?.Dispatcher.BeginInvoke(() => { _win?.Place(); if (_on && _hideWindows) ShellWindows.HideWindowsBar(); });
+    void OnDisplays(object? s, EventArgs e) => Application.Current?.Dispatcher.BeginInvoke(() => { if (_on && _hideWindows) ShellWindows.HideWindowsBar(); SyncScreens(); });
+
+    // ===== Every screen =====
+
+    // The same clicks, hovers and drags for each bar.
+    void Wire(TaskbarWindow bar)
+    {
+        bar.AppClicked += OnAppClick;
+        bar.AppMenu += OnAppMenu;
+        bar.AppsReordered += apps => OnReorder(apps, bar.Main || !_ownScreen);
+        bar.ButtonClicked += OnButton;
+        bar.HoverChanged += h => { if (bar.Main) { _hovering = h; if (!h) _leftAt = DateTime.Now; } };
+        bar.AppHover += (app, x, top) =>
+        {
+            if (app == null && _hoverBar != bar) return;   // another bar's pointer left; this one's still in charge
+            if (app?.Key != _hoverApp?.Key || bar != _hoverBar) _hoverSince = DateTime.Now;
+            if (app == null && _hoverApp != null) _hoverGone = DateTime.Now;
+            _hoverBar = bar; _hoverApp = app; _hoverX = x; _hoverTop = top;
+            // Already open: follow the pointer from app to app straight away.
+            if (app != null && _preview != null && _preview.Open && app.Windows.Count > 0) { _preview.ShowFor(app, x, top); SetPreviewFor(app.Key); }
+        };
+    }
+
+    void SetPreviewFor(string? key) { foreach (var b in Bars) b.PreviewFor = b == _hoverBar ? key : null; }
+
+    // A bar on each other screen (when "on every screen" is on); bars for screens that went away close.
+    void SyncScreens()
+    {
+        if (_win == null) return;
+        var others = _everyScreen ? Monitors.ForTaskbar().Skip(1).ToList() : [];
+        foreach (var b in _extra.Where(b => !others.Any(m => m.Key == b.ScreenKey)).ToList()) { b.Close(); _extra.Remove(b); }
+        foreach (var m in others.Where(m => !_extra.Any(b => b.ScreenKey == m.Key)))
+        {
+            var b = new TaskbarWindow { Style = _style, Dock = _dock, ScreenKey = m.Key, Accent = _win.Accent };
+            Wire(b);
+            b.Show();
+            _extra.Add(b);
+            _log.Info("taskbar", "a bar on another screen too (" + m.Key + ")");
+        }
+        foreach (var b in Bars) b.Place();
+        Refresh();
+    }
+
+    // With "each screen shows its own windows": pins stay on every bar, open windows only on their own screen's bar.
+    static List<AppSlot> ForScreen(List<AppSlot> all, Monitor screen, List<Monitor> screens)
+    {
+        var list = new List<AppSlot>();
+        foreach (var a in all)
+        {
+            var mine = a.Windows.Where(w => Monitors.ScreenOf(w.Handle, screens).Key == screen.Key).ToList();
+            if (mine.Count == 0 && !a.Pinned) continue;
+            list.Add(new AppSlot { Key = a.Key, Name = a.Name, Launch = a.Launch, Pinned = a.Pinned, Icon = a.Icon, Windows = mine });
+        }
+        return list;
+    }
 
     // ===== Windows' own taskbar =====
 
@@ -291,16 +341,25 @@ internal sealed class TaskbarHost
                 Icon = (isPath ? null : ShellWindows.Icon(key)) ?? ShellWindows.Icon(first.ExePath),
             });
         }
-        _win.SetApps(slots);
-        _slots = slots;
+        _slots = slots;   // Win+number counts along the main bar's full list
+        var screens = Monitors.ForTaskbar();
+        var shownOn = slots;
+        foreach (var b in Bars)
+        {
+            var mon = b.Screen();
+            var list = _ownScreen && mon != null && (_extra.Count > 0 || !b.Main) ? ForScreen(slots, mon, screens) : slots;
+            b.SetApps(list);
+            if (b == _hoverBar) shownOn = list;
+        }
         if (_preview?.Open == true && _preview.ShowingFor is AppSlot shown)
         {
-            var now = slots.FirstOrDefault(x => Same(x.Key, shown.Key));
-            if (now == null || now.Windows.Count == 0) { _preview.HideSoon(); _win.PreviewFor = null; }
+            var now = shownOn.FirstOrDefault(x => Same(x.Key, shown.Key));
+            if (now == null || now.Windows.Count == 0) { _preview.HideSoon(); SetPreviewFor(null); }
             else _preview.ShowFor(now, _hoverX, _hoverTop);
         }
-        _win.SetActive(ShellWindows.GetForegroundWindow(), _flashing);
-        _win.SetStatus(WifiIcon(), VolumeIcon(), BatteryIcon());
+        var front = ShellWindows.GetForegroundWindow();
+        string wifi = WifiIcon(), vol = VolumeIcon(), bat = BatteryIcon();
+        foreach (var b in Bars) { b.SetActive(front, _flashing); b.SetStatus(wifi, vol, bat); }
     }
 
     static string AppName(OpenWindow w)
@@ -348,7 +407,7 @@ internal sealed class TaskbarHost
 
     void OnAppClick(AppSlot a, MouseButton b)
     {
-        _preview?.HideNow(); if (_win != null) _win.PreviewFor = null;
+        _preview?.HideNow(); SetPreviewFor(null);
         if (b == MouseButton.Middle || a.Windows.Count == 0) { ShellWindows.Launch(a.Launch); return; }
         var fg = ShellWindows.GetForegroundWindow();
         int at = a.Windows.FindIndex(w => w.Handle == fg);
@@ -423,15 +482,15 @@ internal sealed class TaskbarHost
 
     // ===== Dragged into a new order =====
 
-    void OnReorder(List<AppSlot> apps)
+    void OnReorder(List<AppSlot> apps, bool whole)
     {
-        _preview?.HideNow(); if (_win != null) _win.PreviewFor = null;
+        _preview?.HideNow(); SetPreviewFor(null);
         string PinKey(Pin p) => p.AppId != "" ? p.AppId : p.Target != "" ? p.Target : p.Path;
         var pinned = apps.Where(a => a.Pinned).Select(a => a.Key).ToList();
         _pins = _pins.OrderBy(p => { int i = pinned.FindIndex(k => Same(k, PinKey(p))); return i < 0 ? int.MaxValue : i; }).ToList();
         SavePins(_pins);
         var rest = apps.Where(a => !a.Pinned).Select(a => a.Key).ToList();
-        _order.Sort((a, b) => rest.FindIndex(k => Same(k, a)).CompareTo(rest.FindIndex(k => Same(k, b))));
+        if (whole) _order.Sort((a, b) => rest.FindIndex(k => Same(k, a)).CompareTo(rest.FindIndex(k => Same(k, b))));
         _log.Info("taskbar", "apps moved: " + string.Join(", ", apps.Select(a => a.Name)));
         Refresh();
     }
@@ -488,12 +547,12 @@ internal sealed class TaskbarHost
         if (_preview == null || _win == null) return;
         if (_hoverApp is AppSlot app && app.Windows.Count > 0)
         {
-            if (!_preview.Open && (DateTime.Now - _hoverSince).TotalMilliseconds >= 350) { _preview.ShowFor(app, _hoverX, _hoverTop); _win.PreviewFor = app.Key; }
+            if (!_preview.Open && (DateTime.Now - _hoverSince).TotalMilliseconds >= 350) { _preview.ShowFor(app, _hoverX, _hoverTop); SetPreviewFor(app.Key); }
         }
         else if (_preview.Open && !_preview.PointerInside && (DateTime.Now - _hoverGone).TotalMilliseconds >= 300)
         {
             _preview.HideSoon();
-            _win.PreviewFor = null;
+            SetPreviewFor(null);
         }
     }
 
@@ -512,16 +571,26 @@ internal sealed class TaskbarHost
     {
         if (_win == null) return;
         string front = Foreground.Current;
-        bool covered = _autoHide && (front is "maximized" or "fullscreen") && OnMainScreen(ShellWindows.GetForegroundWindow());
-        if (front == "fullscreen" && !_autoHide) covered = OnMainScreen(ShellWindows.GetForegroundWindow());   // games and videos get the whole screen
+        var fg = ShellWindows.GetForegroundWindow();
+        var screens = Monitors.ForTaskbar();
+        if (screens.Count == 0) return;
+        var frontOn = Monitors.ScreenOf(fg, screens).Key;
         Native.GetCursorPos(out var p);
-        var m = Monitors.Primary();
-        bool atEdge = m != null && p.Y >= m.Bounds.Bottom - 2 && p.X >= m.Bounds.Left && p.X < m.Bounds.Right;
-        bool onBar = _win.BarOnScreen().Contains(new Point(p.X, p.Y));
-        if (!covered) _tuckTarget = 0;
-        else if (atEdge || onBar || _hovering) _tuckTarget = 0;
-        else if ((DateTime.Now - _leftAt).TotalMilliseconds > 600) _tuckTarget = 1;
-        _win.TuckTarget = _tuckTarget;   // the window slides there smoothly, every frame
+        foreach (var b in Bars)
+        {
+            var m = b.Screen();
+            if (m == null) continue;
+            bool mine = frontOn == m.Key;
+            bool covered = _autoHide && (front is "maximized" or "fullscreen") && mine;
+            if (front == "fullscreen" && !_autoHide) covered = mine;   // games and videos get the whole screen
+            bool atEdge = p.Y >= m.Bounds.Bottom - 2 && p.Y <= m.Bounds.Bottom && p.X >= m.Bounds.Left && p.X < m.Bounds.Right;
+            bool onBar = b.BarOnScreen().Contains(new Point(p.X, p.Y));
+            double target = b.TuckTarget;
+            if (!covered || atEdge || onBar || b.Hovered) target = 0;
+            else if ((DateTime.Now - b.LeftAt).TotalMilliseconds > 600) target = 1;
+            b.TuckTarget = target;   // each bar slides there smoothly, every frame
+        }
+        _tuckTarget = _win.TuckTarget;
         _tuck = _win.Tuck;
     }
 
@@ -536,13 +605,16 @@ internal sealed class TaskbarHost
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     void KeepOnTop()
     {
-        if (_win == null || _win.Handle == IntPtr.Zero) return;
-        for (IntPtr h = GetWindow(_win.Handle, 3); h != IntPtr.Zero; h = GetWindow(h, 3))
-            if (IsWindowVisible(h) && (Native.GetWindowLong(h, Native.GWL_EXSTYLE) & 0x8) == 0)
-            {
-                Monitors.SetWindowPos(_win.Handle, new IntPtr(-1), 0, 0, 0, 0, Monitors.SWP_NOMOVE | Monitors.SWP_NOSIZE | Monitors.SWP_NOACTIVATE);
-                return;
-            }
+        foreach (var b in Bars)
+        {
+            if (b.Handle == IntPtr.Zero) continue;
+            for (IntPtr h = GetWindow(b.Handle, 3); h != IntPtr.Zero; h = GetWindow(h, 3))
+                if (IsWindowVisible(h) && (Native.GetWindowLong(h, Native.GWL_EXSTYLE) & 0x8) == 0)
+                {
+                    Monitors.SetWindowPos(b.Handle, new IntPtr(-1), 0, 0, 0, 0, Monitors.SWP_NOMOVE | Monitors.SWP_NOSIZE | Monitors.SWP_NOACTIVATE);
+                    break;
+                }
+        }
     }
 
     // ===== Shell hook =====
@@ -567,6 +639,13 @@ internal sealed class TaskbarHost
     // ===== Test commands =====
 
     public void FakeHover(int? app) => _win?.FakeHover(app);
+    public void FakeScreen(bool on)
+    {
+        var m = Monitors.Primary();
+        Monitors.FakeScreen = on && m != null ? new Native.RECT { Left = m.Bounds.Left, Top = m.Bounds.Top, Right = m.Bounds.Right, Bottom = m.Bounds.Top + (m.Bounds.Bottom - m.Bounds.Top) / 2 } : null;
+        SyncScreens();
+    }
+    public void FakeHoverExtra(int? app) { if (_extra.Count > 0) _extra[0].FakeHover(app); }
     public void FakeClick(string button) => OnButton(button);
     public void FakeDrag(int from, int to, bool drop) => _log.Info("taskbar", "drag: " + (_win?.FakeDrag(from, to, drop) ?? "off"));
     public void FakeTrayClick(string name, bool right)
@@ -578,5 +657,5 @@ internal sealed class TaskbarHost
     }
 
     public string DebugState() => _win == null ? "off" :
-        $"on style={_style} dock={_dock} autoHide={_autoHide} hideWindows={_hideWindows} tuck={_tuck:0.00} pins={_pins.Count} windowsBarVisible={ShellWindows.WindowsBarVisible} bar={_win.BarOnScreen()} tray={_tray?.Describe() ?? "none"}";
+        $"on style={_style} dock={_dock} autoHide={_autoHide} hideWindows={_hideWindows} tuck={_tuck:0.00} pins={_pins.Count} windowsBarVisible={ShellWindows.WindowsBarVisible} bar={_win.BarOnScreen()} screens={_extra.Count + 1} own={_ownScreen} extra=[{string.Join("; ", _extra.Select(b => b.ScreenKey + " apps=" + b.AppCount + " tuck=" + b.Tuck.ToString("0.00")))}] mainApps={_win.AppCount} tray={_tray?.Describe() ?? "none"}";
 }

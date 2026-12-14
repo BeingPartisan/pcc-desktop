@@ -957,6 +957,20 @@
           </div>
           <div class="setting-control"><input id="pref-taskbar-autohide" type="checkbox" class="switch" data-pref="taskbarAutoHide" onchange="setPref('taskbarAutoHide', this.checked)" /></div>
         </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-everyscreen">On every screen</label>
+            <div class="setting-desc" data-fun="Got more than one screen? Each one gets its own bar. The tray and quick settings stay on the main one, no clones.">With more than one screen, each gets its own bar. The tray and quick settings stay on the main screen.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-everyscreen" type="checkbox" class="switch" data-pref="taskbarEveryScreen" onchange="setPref('taskbarEveryScreen', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-ownscreen">Each screen shows its own windows</label>
+            <div class="setting-desc" data-fun="Each bar only shows the windows living on its screen. Pins show up everywhere, because they're loyal like that.">A screen's bar shows only the windows on that screen. Pinned apps show on every bar.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-ownscreen" type="checkbox" class="switch" data-pref="taskbarOwnScreen" onchange="setPref('taskbarOwnScreen', this.checked)" /></div>
+        </div>
 
         <h3 class="pane-subtitle">Music</h3>
 

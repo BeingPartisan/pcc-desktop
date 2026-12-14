@@ -87,7 +87,7 @@ internal sealed class PreviewWindow : Window
     /// <param name="barTop">the top of the bar (bulge included), in screen pixels</param>
     public void ShowFor(AppSlot app, double anchorX, double barTop)
     {
-        var m = Monitors.Primary();
+        var m = ScreenAt(anchorX, barTop - 1);
         if (m == null || app.Windows.Count == 0) { HideNow(); return; }
         if (!IsVisible) Show();
         _k = m.Scale;
@@ -135,6 +135,13 @@ internal sealed class PreviewWindow : Window
         if (!same) MakeThumbs();
         _fadeTarget = 1;
         Animate();
+    }
+
+    internal static Monitor? ScreenAt(double x, double y)
+    {
+        var all = Monitors.ForTaskbar();
+        for (int i = all.Count - 1; i >= 0; i--) { var b = all[i].Bounds; if (x >= b.Left && x < b.Right && y >= b.Top && y < b.Bottom) return all[i]; }
+        return all.FirstOrDefault();
     }
 
     public void HideSoon() { _fadeTarget = 0; Animate(); }

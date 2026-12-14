@@ -74,6 +74,8 @@ const PREF_DEFAULTS = {
   taskbarStyle: 'notch',     // 'notch' hangs from the bottom edge | 'island' floats above it
   taskbarDock: true,         // apps swell under the pointer
   taskbarAutoHide: true,     // steps aside for maximised windows
+  taskbarEveryScreen: true,  // a bar on each screen
+  taskbarOwnScreen: false,   // each screen's bar shows only its own windows
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
   islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups

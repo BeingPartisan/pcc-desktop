@@ -37,7 +37,14 @@ internal sealed class TaskbarWindow : Window
     IntPtr _hwnd;
     public IntPtr Handle => _hwnd;
     int _placedW;
-    internal void Resized() { var m = Monitors.Primary(); if (m != null && Math.Abs(Math.Ceiling(_view.WantWidth * m.Scale) - _placedW) > 1) Place(); }
+    /// <summary>The screen this bar is on (null: the main screen); extra screens' bars have no tray or quick settings.</summary>
+    public string? ScreenKey;
+    public bool Main => ScreenKey == null;
+    public Monitor? Screen() { var all = Monitors.ForTaskbar(); return ScreenKey == null ? all.FirstOrDefault() : all.FirstOrDefault(m => m.Key == ScreenKey); }
+    public bool Hovered { get; private set; }
+    public DateTime LeftAt { get; private set; }
+
+    internal void Resized() { var m = Screen(); if (m != null && Math.Abs(Math.Ceiling(_view.WantWidth * m.Scale) - _placedW) > 1) Place(); }
 
     public string Style { get => _view.Style; set { _view.Style = value; _view.InvalidateVisual(); } }
     public bool Dock { get => _view.Dock; set => _view.Dock = value; }
@@ -76,15 +83,15 @@ internal sealed class TaskbarWindow : Window
             Native.SetExStyle(_hwnd, Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE, 0);
             Place();
         };
-        _view.MouseLeave += (_, _) => HoverChanged?.Invoke(false);
-        _view.MouseEnter += (_, _) => HoverChanged?.Invoke(true);
+        _view.MouseLeave += (_, _) => { Hovered = false; LeftAt = DateTime.Now; HoverChanged?.Invoke(false); };
+        _view.MouseEnter += (_, _) => { Hovered = true; HoverChanged?.Invoke(true); };
     }
 
     /// <summary>Across the bottom of the main screen.</summary>
     public void Place()
     {
         if (_hwnd == IntPtr.Zero) return;
-        var m = Monitors.Primary();
+        var m = Screen();
         if (m == null) return;
         double k = m.Scale;
         var b = m.Bounds;
@@ -96,6 +103,7 @@ internal sealed class TaskbarWindow : Window
     }
 
     public void SetApps(List<AppSlot> apps) { _view.Apps = apps; _view.Relayout(); }
+    public int AppCount => _view.Apps.Count;
     /// <summary>The tray icons: those marked OnBar sit on the bar; the arrow shows when any aren't (or there's no PCC tray).</summary>
     public void SetTray(List<TrayItem>? items) { _view.Tray = items; _view.Relayout(); }
     public void SetActive(IntPtr fg, HashSet<IntPtr> flashing) { _view.Front = fg; _view.Flashing = flashing; _view.InvalidateVisual(); }
@@ -190,10 +198,13 @@ internal sealed class TaskbarWindow : Window
             _slots.Add(new Slot("start", 42, Swells: true));
             foreach (var a in Apps) _slots.Add(new Slot("app", 42, a, true));
             _slots.Add(new Slot("divider", 11));
-            if (Tray != null) foreach (var t in Tray.Where(t => t.OnBar)) _slots.Add(new Slot("trayicon", 28, TrayIcon: t));
-            if (Tray == null || Tray.Any(t => !t.OnBar)) _slots.Add(new Slot("tray", 24));
-            int n = Battery == "" ? 2 : 3;
-            _slots.Add(new Slot("quick", 24 + 16 * n + 8 * (n - 1)));
+            if (_w.Main)
+            {
+                if (Tray != null) foreach (var t in Tray.Where(t => t.OnBar)) _slots.Add(new Slot("trayicon", 28, TrayIcon: t));
+                if (Tray == null || Tray.Any(t => !t.OnBar)) _slots.Add(new Slot("tray", 24));
+                int n = Battery == "" ? 2 : 3;
+                _slots.Add(new Slot("quick", 24 + 16 * n + 8 * (n - 1)));
+            }
             var (time, date) = ClockText();
             _slots.Add(new Slot("clock", Math.Max(Measure(time, 12.5, FontWeights.SemiBold), Measure(date, 11, FontWeights.Regular)) + 24));
             _slots.Add(new Slot("bell", 34));

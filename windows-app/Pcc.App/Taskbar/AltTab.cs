@@ -284,14 +284,20 @@ internal static class Pictures
 }
 
 /// <summary>The full-screen view: a dark veil, the windows in 3D, the chosen one's icon and title underneath.</summary>
+/// <summary>The full-screen view: your screen dimmed behind, the windows in 3D, the chosen one's icon and title underneath.
+/// The window is solid (a picture of the screen as its background), so the graphics card draws it smoothly.</summary>
 internal sealed class Switcher : Window
 {
     readonly Log _log;
-    readonly Viewport3D _3d = new() { ClipToBounds = false };
+    readonly Viewport3D _3d = new() { ClipToBounds = false, IsHitTestVisible = true };
+    readonly Canvas _stage = new();
     readonly Model3DGroup _cards = new();
+    readonly PerspectiveCamera _cam = new() { LookDirection = new Vector3D(0, 0, -1), UpDirection = new Vector3D(0, 1, 0) };
     readonly TextBlock _title = new() { FontSize = 15, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 700, VerticalAlignment = VerticalAlignment.Center };
     readonly Image _icon = new() { Width = 24, Height = 24, Margin = new Thickness(0, 0, 10, 0) };
-    readonly Border _veil;
+    readonly Image _desk = new() { Stretch = Stretch.Fill };
+    readonly Border _veil = new();
+    readonly Border _pill;
     readonly System.Windows.Shapes.Polygon _beam;
     readonly System.Windows.Shapes.Ellipse _pool;
     readonly RotateTransform _beamTurn = new();
@@ -302,60 +308,67 @@ internal sealed class Switcher : Window
     double _t, _target;              // the chosen place, moving smoothly (a whole number at rest)
     int _sel;
     string _style = "ring";
-    DateTime _last = DateTime.Now, _openedAt;
-    bool _shown;
+    double _W = 1920, _H = 1080;     // the screen, in the window's own units
+    readonly System.Diagnostics.Stopwatch _clock = new();
+    double _lastT, _worst;
+    int _frames;
+    public string LastMove = "";
+    bool _shown, _running;
+    DateTime _openedAt;
     readonly DispatcherTimer _showSoon;
     CancellationTokenSource? _work;
     static Color Accent => PccMenu.Accent;   // PCC's accent colour
+    static readonly Dictionary<string, BitmapSource> Placeholders = new();
 
     public event Action<IntPtr>? Picked;
     public IntPtr Chosen => _sel >= 0 && _sel < _wins.Count ? _wins[_sel].Handle : IntPtr.Zero;
 
+    // Each card's transforms are made once and only their numbers change from frame to frame.
     sealed class Card
     {
         public required OpenWindow Win;
-        public required GeometryModel3D Model;
-        public required ImageBrush Face;
-        public required GeometryModel3D Glow;
-        public required ImageBrush GlowBrush;
+        public required GeometryModel3D Model, Glow;
+        public required ImageBrush Face, GlowBrush;
+        public readonly ScaleTransform3D Size = new(), Edge = new();
+        public readonly AxisAngleRotation3D Rz = new(new Vector3D(0, 0, 1), 0), Rx = new(new Vector3D(1, 0, 0), 0), Ry = new(new Vector3D(0, 1, 0), 0);
+        public readonly TranslateTransform3D Move = new();
+        public double PicW = 1280, PicH = 800;   // the window's own size (Ring sizes cards by it)
         public double Aspect = 0.62;
+        public BitmapSource? Shown;
         public double Depth;
     }
 
     public Switcher(Log log)
     {
         _log = log;
-        WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true;
+        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true;
+        AllowsTransparency = false; Background = Brushes.Black;
         Title = "PCC Alt+Tab";
         FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Geist, Segoe UI Variable Text, Segoe UI");
         Width = 10; Height = 10; Left = -10000; Top = -10000;
 
-        _3d.Camera = new PerspectiveCamera(new Point3D(0, 0.6, 8.6), new Vector3D(0, -0.07, -1), new Vector3D(0, 1, 0), 38);
+        _3d.Camera = _cam;
         var scene = new Model3DGroup();
         scene.Children.Add(new AmbientLight(Colors.White));
         scene.Children.Add(_cards);
         _3d.Children.Add(new ModelVisual3D { Content = scene });
+        _stage.Children.Add(_3d);
 
         var caption = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { _icon, _title } };
-        var pill = new Border { Background = new SolidColorBrush(Color.FromArgb(200, 0x14, 0x14, 0x16)), CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 8, 18, 8), Child = caption, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 90) };
-        _veil = new Border { Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), Opacity = 0 };
+        _pill = new Border { Background = new SolidColorBrush(Color.FromArgb(200, 0x14, 0x14, 0x16)), CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 8, 18, 8), Child = caption, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 90) };
         // Spotlight's light: a soft beam from the top and a pool on the floor, in the accent colour.
         _beam = new System.Windows.Shapes.Polygon
         {
             Points = [new Point(0.44, 0), new Point(0.56, 0), new Point(1, 1), new Point(0, 1)], Stretch = Stretch.Fill,
             Width = 980, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false,
-            Fill = new LinearGradientBrush(Color.FromArgb(70, Accent.R, Accent.G, Accent.B), Color.FromArgb(14, Accent.R, Accent.G, Accent.B), 90),
-            RenderTransformOrigin = new Point(0.5, 0), RenderTransform = _beamTurn, Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 30 },
+            RenderTransformOrigin = new Point(0.5, 0), RenderTransform = _beamTurn,
+            // Soft edges from a fade across it (a blur effect made every frame slow).
+            OpacityMask = new LinearGradientBrush(new GradientStopCollection { new(Colors.Transparent, 0), new(Colors.White, 0.32), new(Colors.White, 0.68), new(Colors.Transparent, 1) }, new Point(0, 0), new Point(1, 0)),
         };
-        _pool = new System.Windows.Shapes.Ellipse
-        {
-            Width = 1000, Height = 170, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false,
-            Fill = new RadialGradientBrush(Color.FromArgb(95, Accent.R, Accent.G, Accent.B), Color.FromArgb(0, Accent.R, Accent.G, Accent.B)),
-        };
-        _root = new Grid { Children = { _veil, _beam, _pool, _3d, pill }, Opacity = 0 };
+        _pool = new System.Windows.Shapes.Ellipse { Width = 1000, Height = 170, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
+        _root = new Grid { Children = { _desk, _veil, _beam, _pool, _stage, _pill } };
         Content = _root;
-        PccMenu.Crisp(_root);
+        PccMenu.Crisp(_pill);
         SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; Native.SetExStyle(_hwnd, Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE, 0); };
         _3d.MouseLeftButtonUp += OnClick;
         _showSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
@@ -364,16 +377,15 @@ internal sealed class Switcher : Window
 
     public void Open(List<OpenWindow> wins, int dir, string style)
     {
-        _wins = wins;
+        _wins = wins.Take(16).ToList();   // NotchPixel's ring holds 16
         _style = style is "polaroid" or "spotlight" ? style : "ring";
-        _sel = wins.Count > 1 ? (dir > 0 ? 1 : wins.Count - 1) : 0;
+        _sel = _wins.Count > 1 ? (dir > 0 ? 1 : _wins.Count - 1) : 0;
         _t = 0; _target = _sel;
         if (_style == "ring" && dir < 0) _target = -1;
         _openedAt = DateTime.Now;
-        Build();
-        // A quick Alt+Tab tap switches straight away without flashing anything up.
         _shown = false;
-        _showSoon.Start();
+        Build();
+        _showSoon.Start();   // a quick Alt+Tab tap switches straight away without flashing anything up
     }
 
     void Reveal()
@@ -381,33 +393,51 @@ internal sealed class Switcher : Window
         if (_shown || _wins.Count == 0) return;
         _shown = true;
         var screens = Monitors.All();
-        var m = screens.Count > 0 ? Monitors.ScreenOf(ShellWindows.GetForegroundWindow(), screens) : null;
-        if (m == null) return;
-        Show();
+        if (screens.Count == 0) return;
+        var m = Monitors.ScreenOf(_wins[0].Handle, screens);
         int w = m.Bounds.Right - m.Bounds.Left, h = m.Bounds.Bottom - m.Bounds.Top;
-        Width = w / m.Scale; Height = h / m.Scale;
-        Monitors.SetWindowPos(_hwnd, new IntPtr(-1), m.Bounds.Left, m.Bounds.Top, w, h, Monitors.SWP_NOACTIVATE | Monitors.SWP_SHOWWINDOW);
-        _root.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
-        _veil.Opacity = 1;
-        bool stage = _style == "spotlight";
+        _W = w / m.Scale; _H = h / m.Scale;
+        _desk.Source = ScreenPicture(m.Bounds);   // the screen as it is, dimmed below: no see-through window needed
         _veil.Background = new SolidColorBrush(_style switch { "spotlight" => Color.FromArgb(215, 0, 0, 0), "polaroid" => Color.FromArgb(175, 0x1E, 0x16, 0x10), _ => Color.FromArgb(150, 0, 0, 0) });
+        bool stage = _style == "spotlight";
         _beam.Visibility = _pool.Visibility = stage ? Visibility.Visible : Visibility.Collapsed;
-        _beam.Height = Height * 0.72;
+        _beam.Height = _H * 0.72;
         _beam.Fill = new LinearGradientBrush(Color.FromArgb(70, Accent.R, Accent.G, Accent.B), Color.FromArgb(14, Accent.R, Accent.G, Accent.B), 90);
         _pool.Fill = new RadialGradientBrush(Color.FromArgb(95, Accent.R, Accent.G, Accent.B), Color.FromArgb(0, Accent.R, Accent.G, Accent.B));
-        _pool.Margin = new Thickness(0, Height * 0.42, 0, 0);
-        _last = DateTime.Now;
-        CompositionTarget.Rendering -= Frame;
-        CompositionTarget.Rendering += Frame;
+        _pool.Margin = new Thickness(0, _H * 0.42, 0, 0);
+        _pill.Visibility = _style == "polaroid" ? Visibility.Collapsed : Visibility.Visible;
+        // NotchPixel's camera: 1.2 screen widths away, looking at a point 40% down the screen. The 3D view is made
+        // taller so that point is its middle, and then one unit is one screen pixel on the front plane.
+        double d = _W * 1.2;
+        _cam.FieldOfView = 2 * Math.Atan(_W / 2 / d) * 180 / Math.PI;
+        _cam.Position = new Point3D(_W / 2, -_H * 0.4, d);
+        _3d.Width = _W; _3d.Height = _H * 1.2;
+        Canvas.SetTop(_3d, -_H * 0.2);
+        Layout();
+        Width = _W; Height = _H;
+        Show();
+        Monitors.SetWindowPos(_hwnd, new IntPtr(-1), m.Bounds.Left, m.Bounds.Top, w, h, Monitors.SWP_NOACTIVATE | Monitors.SWP_SHOWWINDOW);
+        Run();
         _log.Info("alttab", $"{_style}: {_wins.Count} windows");
     }
+
+    void Run()
+    {
+        if (_running) return;
+        _running = true;
+        _clock.Restart(); _lastT = 0;
+        CompositionTarget.Rendering += Frame;
+    }
+
+    void Rest() { if (!_running) return; _running = false; CompositionTarget.Rendering -= Frame; }
 
     public void Close2()
     {
         _showSoon.Stop();
         _work?.Cancel();
-        CompositionTarget.Rendering -= Frame;
+        Rest();
         if (IsVisible) Hide();
+        _desk.Source = null;
         _shown = false;
     }
 
@@ -419,6 +449,7 @@ internal sealed class Switcher : Window
         if (_style == "spotlight") Swing(d);
         Caption();
         if (!_shown && (DateTime.Now - _openedAt).TotalMilliseconds > 60) { _showSoon.Stop(); Reveal(); }
+        Run();
     }
 
     // The light swings over to the next window.
@@ -437,6 +468,7 @@ internal sealed class Switcher : Window
         _sel %= _wins.Count;
         _target = _sel; _t = _sel;
         Caption();
+        Run();
     }
 
     // ===== Building the cards =====
@@ -447,47 +479,99 @@ internal sealed class Switcher : Window
         _list.Clear();
         foreach (var w in _wins)
         {
-            var ph = _style == "polaroid" ? Polaroid(Placeholder(w), w.Title) : Placeholder(w);
+            var ph = Placeholder(w);
+            if (_style == "polaroid") ph = Polaroid(ph, w.Title);
             var face = new ImageBrush(ph) { Stretch = Stretch.Fill };
-            var mesh = Quad();
-            var model = new GeometryModel3D(mesh, new DiffuseMaterial(face)) { BackMaterial = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1C))) };
             var glowBrush = new ImageBrush(Ring) { Stretch = Stretch.Fill, Opacity = 0 };
-            var glow = new GeometryModel3D(Quad(), new DiffuseMaterial(glowBrush));
-            _list.Add(new Card { Win = w, Model = model, Face = face, Glow = glow, GlowBrush = glowBrush, Aspect = (double)ph.PixelHeight / ph.PixelWidth });
+            var c = new Card
+            {
+                Win = w, Face = face, GlowBrush = glowBrush,
+                Model = new GeometryModel3D(Quad(), new DiffuseMaterial(face)) { BackMaterial = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1C))) },
+                Glow = new GeometryModel3D(Quad(), new DiffuseMaterial(glowBrush)),
+                Aspect = (double)ph.PixelHeight / ph.PixelWidth,
+            };
+            if (Native.GetWindowRect(w.Handle, out var r) && !ShellWindows.IsIconic(w.Handle)) { c.PicW = Math.Max(200, r.Right - r.Left); c.PicH = Math.Max(150, r.Bottom - r.Top); }
+            var g = new Transform3DGroup { Children = { c.Size, new RotateTransform3D(c.Rz), new RotateTransform3D(c.Rx), new RotateTransform3D(c.Ry), c.Move } };
+            c.Model.Transform = g;
+            c.Glow.Transform = new Transform3DGroup { Children = { c.Edge, g } };
+            _list.Add(c);
         }
         foreach (var c in _list) { _cards.Children.Add(c.Glow); _cards.Children.Add(c.Model); }
         Caption();
-        Layout();
-        // Pictures in the background: the chosen window first, then the rest; the chosen one keeps refreshing.
+        // Pictures on their own thread (they need drawing too), the chosen window first; the chosen one keeps refreshing.
         _work?.Cancel();
         var cts = _work = new CancellationTokenSource();
-        var handles = _wins.Select(x => x.Handle).ToList();
+        var handles = _wins.Select(x => (x.Handle, x.Title)).ToList();
         int first = _sel;
-        Task.Run(() =>
+        string style = _style;
+        var th = new Thread(() =>
         {
-            foreach (int i in Enumerable.Range(0, handles.Count).OrderBy(i => i == first ? 0 : 1))
+            var have = new Dictionary<IntPtr, BitmapSource>();
+            void One(IntPtr h, string title)
             {
-                if (cts.IsCancellationRequested) return;
-                var b = Pictures.Get(handles[i]);
-                if (b != null) Dispatcher.BeginInvoke(() => SetPicture(handles[i], b));
+                var b = Pictures.Get(h);
+                if (b == null || (have.TryGetValue(h, out var old) && old == b)) return;
+                have[h] = b;
+                var tex = style == "polaroid" ? Polaroid(b, title) : Rounded(b);
+                double pw = b.PixelWidth, phh = b.PixelHeight;
+                Dispatcher.BeginInvoke(() => SetPicture(h, tex, pw, phh));
             }
-            while (!cts.Token.WaitHandle.WaitOne(400))
+            try
             {
-                IntPtr h = IntPtr.Zero;
-                Dispatcher.Invoke(() => h = Chosen);
-                if (h != IntPtr.Zero && Pictures.Get(h) is BitmapSource b) Dispatcher.BeginInvoke(() => SetPicture(h, b));
+                foreach (int i in Enumerable.Range(0, handles.Count).OrderBy(i => i == first ? 0 : 1))
+                {
+                    if (cts.IsCancellationRequested) return;
+                    One(handles[i].Handle, handles[i].Title);
+                }
+                while (!cts.Token.WaitHandle.WaitOne(400))
+                {
+                    IntPtr h = IntPtr.Zero;
+                    Dispatcher.Invoke(() => h = Chosen);
+                    var t = handles.FirstOrDefault(x => x.Handle == h);
+                    if (h != IntPtr.Zero) One(h, t.Title ?? "");
+                }
             }
-        });
+            catch { }
+        }) { IsBackground = true, Name = "PCC Alt+Tab pictures" };
+        th.SetApartmentState(ApartmentState.STA);
+        th.Start();
     }
 
-    void SetPicture(IntPtr h, BitmapSource b)
+    void SetPicture(IntPtr h, BitmapSource tex, double w, double hh)
     {
         var c = _list.FirstOrDefault(x => x.Win.Handle == h);
-        if (c == null) return;
-        var tex = _style == "polaroid" ? Polaroid(b, c.Win.Title) : Rounded(b);
+        if (c == null || c.Shown == tex) return;
+        c.Shown = tex;
         c.Face.ImageSource = tex;
         c.Aspect = Math.Clamp((double)tex.PixelHeight / tex.PixelWidth, 0.4, 1.4);
+        if (ShellWindows.IsIconic(h)) { c.PicW = 1280; c.PicH = 1280 * hh / Math.Max(1, w); }
+        if (!_running) Layout();
     }
+
+    // The screen right now, for the dimmed background.
+    static BitmapSource? ScreenPicture(Native.RECT b)
+    {
+        int w = b.Right - b.Left, h = b.Bottom - b.Top;
+        IntPtr screen = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(screen), bmp = CreateCompatibleBitmap(screen, w, h);
+        var old = SelectObject(dc, bmp);
+        try
+        {
+            if (!BitBlt(dc, 0, 0, w, h, screen, b.Left, b.Top, 0x00CC0020)) return null;
+            var src = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            src.Freeze();
+            return src;
+        }
+        catch { return null; }
+        finally { SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen); }
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint op);
 
     // Rounded corners baked into the picture.
     static BitmapSource Rounded(BitmapSource b)
@@ -534,6 +618,15 @@ internal sealed class Switcher : Window
     // No picture yet (or ever, for a minimised window never seen): the app's icon on a dark card.
     static BitmapSource Placeholder(OpenWindow w)
     {
+        string key = w.ExePath != "" ? w.ExePath : w.AppId;
+        lock (Placeholders) if (Placeholders.TryGetValue(key + "|" + w.Title, out var hit)) return hit;
+        var made = MakePlaceholder(w);
+        lock (Placeholders) Placeholders[key + "|" + w.Title] = made;
+        return made;
+    }
+
+    static BitmapSource MakePlaceholder(OpenWindow w)
+    {
         const int W = 640, H = 400;
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
@@ -577,6 +670,7 @@ internal sealed class Switcher : Window
         return m;
     }
 
+
     void Caption()
     {
         if (_wins.Count == 0) return;
@@ -589,94 +683,88 @@ internal sealed class Switcher : Window
 
     void Frame(object? s, EventArgs e)
     {
-        var now = DateTime.Now;
-        double dt = Math.Min(0.05, (now - _last).TotalSeconds);
-        _last = now;
-        _t += (_target - _t) * (1 - Math.Exp(-dt * 13));
-        if (Math.Abs(_target - _t) < 0.001) _t = _target;
+        double now = _clock.Elapsed.TotalSeconds, raw = now - _lastT, dt = Math.Min(0.05, raw);
+        if (_lastT > 0) { _frames++; _worst = Math.Max(_worst, raw); }
+        _lastT = now;
+        _t += (_target - _t) * (1 - Math.Exp(-dt * 12));
+        bool still = Math.Abs(_target - _t) < 0.0015;
+        if (still) _t = _target;
         Layout();
+        if (still) { Rest(); if (_worst > 0.05) _log.Info("alttab", $"a slow move: {_frames} frames, longest gap {_worst * 1000:0} ms"); LastMove = $"{_frames} frames, longest gap {_worst * 1000:0} ms"; _frames = 0; _worst = 0; }   // nothing moving: stop drawing frames
     }
 
     void Layout()
     {
         int n = _list.Count;
         if (n == 0) return;
-        const double cw = 1.9;   // card width
-        double ringR = Math.Max(2.8, n * cw * 1.15 / (2 * Math.PI));
+        double U = _W / 5.85;   // PCC's own styles are laid out in card units; one unit in screen pixels on the front plane
         for (int i = 0; i < n; i++)
         {
             var c = _list[i];
-            double ch = cw * c.Aspect;
-            double d = i - _t;
-            var g = new Transform3DGroup();
-            g.Children.Add(new ScaleTransform3D(cw, ch, 1));
-            double op = 1, glow = 0;
+            double d = i - _t, op = 1, glow = 0;
+            c.Rz.Angle = 0; c.Rx.Angle = 0; c.Ry.Angle = 0;
             switch (_style)
             {
                 case "ring":
                 {
-                    double a = 2 * Math.PI * d / n;
-                    g.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 1, 0), a * 180 / Math.PI)));
-                    g.Children.Add(new TranslateTransform3D(ringR * Math.Sin(a), 0, ringR * Math.Cos(a) - ringR));
-                    double front = (Math.Cos(a) + 1) / 2;
-                    op = 0.25 + 0.75 * Math.Pow(front, 1.6);
-                    glow = Math.Max(0, 1 - Math.Abs(Wrap(d, n)) * 2);
-                    c.Depth = Math.Cos(a);
+                    // NotchPixel's ring (core Yw): a wide oval, cards keep their windows' shape and turn at most 26°.
+                    double a = n > 1 ? 2 * Math.PI * d / n : 0, sin = Math.Sin(a), cos = Math.Cos(a);
+                    double k = Math.Min(1, Math.Min(0.34 * _W / c.PicW, 0.44 * _H / c.PicH));
+                    double depth = _W * 0.5 * (1 - cos);
+                    c.Size.ScaleX = c.PicW * k; c.Size.ScaleY = c.PicW * k * c.Aspect;
+                    c.Ry.Angle = sin * 26;
+                    c.Move.OffsetX = _W * (0.5 + 0.37 * sin); c.Move.OffsetY = -(_H * 0.52 - depth * 0.2); c.Move.OffsetZ = -depth;
+                    op = 0.4 + 0.6 * (1 + cos) / 2;
+                    c.Depth = -depth;
                     break;
                 }
                 case "polaroid":
                 {
                     // Scattered on a table (the same spots every time), tilted a little; the chosen one picked up and straightened.
-                    int cols = (int)Math.Ceiling(Math.Sqrt(n * 1.6));
-                    int rows = (int)Math.Ceiling(n / (double)cols);
+                    const double cw = 1.9;
+                    int cols = (int)Math.Ceiling(Math.Sqrt(n * 1.6)), rows = (int)Math.Ceiling(n / (double)cols);
                     double jx = (Hash(i, 1) - 0.5) * 0.5, jy = (Hash(i, 2) - 0.5) * 0.4, tilt = (Hash(i, 3) - 0.5) * 18;
                     double tx = (i % cols - (cols - 1) / 2.0) * 1.75 + jx, ty = ((rows - 1) / 2.0 - i / cols) * 1.45 + jy;
                     double up = Math.Max(0, 1 - Math.Abs(d));
                     up = up * up * (3 - 2 * up);
                     double size = 0.6 + 0.32 * up;
-                    g.Children.Clear();
-                    g.Children.Add(new ScaleTransform3D(cw * size, ch * size, 1));
-                    g.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 0, 1), tilt * (1 - up))));
-                    g.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(1, 0, 0), -16 * (1 - up))));
-                    g.Children.Add(new TranslateTransform3D(tx * (1 - up), ty * (1 - up) + 0.1 * up, -0.6 + 1.3 * up + Hash(i, 4) * 0.05));
+                    c.Size.ScaleX = cw * size * U; c.Size.ScaleY = cw * c.Aspect * size * U;
+                    c.Rz.Angle = tilt * (1 - up);
+                    c.Rx.Angle = -16 * (1 - up);
+                    c.Move.OffsetX = _W / 2 + tx * (1 - up) * U; c.Move.OffsetY = -_H / 2 + (ty * (1 - up) + 0.1 * up) * U; c.Move.OffsetZ = (-0.6 + 1.3 * up + Hash(i, 4) * 0.05) * U;
                     op = 0.55 + 0.45 * up;
-                    glow = 0;
                     c.Depth = up + Hash(i, 4) * 0.01;
                     break;
                 }
                 default:   // Spotlight: the chosen one centre stage, the others waiting in the dark either side
                 {
-                    double ad = Math.Abs(d), sgn = Math.Sign(d);
-                    double near = Math.Min(ad, 1);
-                    double x = sgn * (near * 2.55 + Math.Max(0, ad - 1) * 1.25);
-                    g.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(new Vector3D(0, 1, 0), -sgn * 34 * near)));
-                    g.Children.Add(new TranslateTransform3D(x, 0, 0.5 - near * 1.5 - Math.Max(0, ad - 1) * 0.35));
+                    const double cw = 1.9;
+                    double ad = Math.Abs(d), sgn = Math.Sign(d), near = Math.Min(ad, 1);
+                    c.Size.ScaleX = cw * U; c.Size.ScaleY = cw * c.Aspect * U;
+                    c.Ry.Angle = -sgn * 34 * near;
+                    c.Move.OffsetX = _W / 2 + sgn * (near * 2.55 + Math.Max(0, ad - 1) * 1.25) * U;
+                    c.Move.OffsetY = -_H / 2;
+                    c.Move.OffsetZ = (0.5 - near * 1.5 - Math.Max(0, ad - 1) * 0.35) * U;
                     op = ad > 5.5 ? 0 : 1 - 0.68 * near;
                     glow = 1 - near;
                     c.Depth = -ad;
                     break;
                 }
             }
-            c.Model.Transform = g;
             c.Face.Opacity = op;
-            // The chosen card gets an accent edge just behind it.
-            var gg = new Transform3DGroup();
-            gg.Children.Add(new ScaleTransform3D(1 + 0.045 / cw, 1 + 0.045 / ch, 1));
-            gg.Children.Add(new TranslateTransform3D(0, 0, -0.01));
-            foreach (var t in g.Children) gg.Children.Add(t);
-            c.Glow.Transform = gg;
+            // A thin accent edge just behind the chosen card (Spotlight only; NotchPixel's ring has none).
             c.GlowBrush.Opacity = glow * op;
+            double edge = 0.045 * U;
+            c.Edge.ScaleX = 1 + edge / Math.Max(1, c.Size.ScaleX); c.Edge.ScaleY = 1 + edge / Math.Max(1, c.Size.ScaleY); c.Edge.CenterZ = 0;
         }
-        // Draw far cards first, so the faded ones behind don't cover the near ones.
+        // Draw far cards first, so the faded ones behind don't cover the near ones (only re-ordered when the order changes).
         var order = _list.OrderBy(x => x.Depth).ToList();
-        bool changed = false;
-        for (int i = 0; i < order.Count && !changed; i++) changed = _cards.Children.Count != order.Count * 2 || _cards.Children[i * 2 + 1] != order[i].Model;
+        bool changed = _cards.Children.Count != order.Count * 2;
+        for (int i = 0; i < order.Count && !changed; i++) changed = _cards.Children[i * 2 + 1] != order[i].Model;
         if (changed) { _cards.Children.Clear(); foreach (var c in order) { _cards.Children.Add(c.Glow); _cards.Children.Add(c.Model); } }
     }
 
     static double Hash(int i, int salt) { uint h = (uint)(i * 374761393 + salt * 668265263); h = (h ^ (h >> 13)) * 1274126177; return (h ^ (h >> 16)) % 1000 / 1000.0; }
-
-    static double Wrap(double d, int n) { d %= n; if (d > n / 2.0) d -= n; if (d < -n / 2.0) d += n; return d; }
 
     void OnClick(object s, MouseButtonEventArgs e)
     {
@@ -687,5 +775,5 @@ internal sealed class Switcher : Window
         Picked?.Invoke(c.Win.Handle);
     }
 
-    public string Describe() => !IsVisible ? $"closed (last {_style}, {_wins.Count} windows)" : $"open {_style} chosen={_sel}:{(_wins.Count > 0 ? _wins[_sel].Title : "")} of {_wins.Count} t={_t:0.00}";
+    public string Describe() => !IsVisible ? $"closed (last {_style}, {_wins.Count} windows, last move: {LastMove})" : $"open {_style} chosen={_sel}:{(_wins.Count > 0 ? _wins[_sel].Title : "")} of {_wins.Count} t={_t:0.00} drawing={_running} last move: {LastMove}";
 }

@@ -368,39 +368,46 @@ internal sealed class StartMenu : Window
 
     // ===== Menus =====
 
+    public static string LastMenu = "";
+
     void AppMenu(StartApp a)
     {
-        var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
-        void Add(string text, Action run, bool bold = false)
-        {
-            var mi = new MenuItem { Header = text, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
-            mi.Click += (_, _) => run();
-            menu.Items.Add(mi);
-        }
-        Add("Open", () => Launch(a), bold: true);
-        if (File.Exists(a.Path) || a.Path.Contains('\\')) Add("Run as administrator", () => Launch(a, admin: true));
-        menu.Items.Add(new Separator());
+        var m = new PccMenu().Header(a.Name, ShellWindows.Icon(a.Path, 40));
+        m.Add("Open", "\uE8A7", () => Launch(a), bold: true);
+        if (File.Exists(a.Path) || a.Path.Contains('\\')) m.Add("Run as administrator", "\uE7EF", () => Launch(a, admin: true));
+        m.Line();
         if (IsPinned(a))
         {
-            Add("Unpin from Start", () => { _pins.RemoveAll(p => Same(p, a.Path)); SavePins(); Render(); });
-            if (_pins.FindIndex(p => Same(p, a.Path)) > 0) Add("Move to front", () => { _pins.RemoveAll(p => Same(p, a.Path)); _pins.Insert(0, a.Path); SavePins(); Render(); });
+            if (_pins.FindIndex(p => Same(p, a.Path)) > 0) m.Add("Move to front", "\uE74A", () => { _pins.RemoveAll(p => Same(p, a.Path)); _pins.Insert(0, a.Path); SavePins(); Render(); });
+            m.Add("Unpin from Start", "\uE77A", () => { _pins.RemoveAll(p => Same(p, a.Path)); SavePins(); Render(); });
         }
-        else Add("Pin to Start", () => { _pins.Add(a.Path); SavePins(); Render(); });
-        if (OnTaskbar?.Invoke(a.Path) != true) Add("Pin to the taskbar", () => PinToTaskbar?.Invoke(a));
-        menu.IsOpen = true;
+        else m.Add("Pin to Start", "\uE718", () => { _pins.Add(a.Path); SavePins(); Render(); });
+        if (OnTaskbar?.Invoke(a.Path) != true) m.Add("Pin to the taskbar", "\uE7C4", () => PinToTaskbar?.Invoke(a));
+        m.Show(_panel);
+        LastMenu = m.Describe();
     }
 
     void PowerMenu()
     {
-        var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
-        void Add(string text, Action run) { var mi = new MenuItem { Header = text }; mi.Click += (_, _) => { HideNow(); _log.Info("taskbar", "Start: " + text); run(); }; menu.Items.Add(mi); }
-        Add("Lock", () => LockWorkStation());
-        Add("Sign out", () => ExitWindowsEx(0, 0));
-        menu.Items.Add(new Separator());
-        Add("Sleep", () => SetSuspendState(false, false, false));
-        Add("Restart", () => Run("shutdown", "/r /t 0"));
-        Add("Shut down", () => Run("shutdown", "/s /hybrid /t 0"));
-        menu.IsOpen = true;
+        void Do(string text, Action run) { HideNow(); _log.Info("taskbar", "Start: " + text); run(); }
+        var m = new PccMenu().Header("Leaving already?");
+        m.Add("Lock", "\uE72E", () => Do("Lock", () => LockWorkStation()));
+        m.Add("Sign out", "\uE748", () => Do("Sign out", () => ExitWindowsEx(0, 0)));
+        m.Line();
+        m.Add("Sleep", "\uE708", () => Do("Sleep", () => SetSuspendState(false, false, false)));
+        m.Add("Restart", "\uE777", () => Do("Restart", () => Run("shutdown", "/r /t 0")), danger: true);
+        m.Add("Shut down", "\uE7E8", () => Do("Shut down", () => Run("shutdown", "/s /hybrid /t 0")), danger: true);
+        m.Show(_panel);
+        LastMenu = m.Describe();
+    }
+
+    /// <summary>Test command: open the power menu, or an app's menu (at wherever the pointer is).</summary>
+    public string FakeMenu(string what)
+    {
+        if (!IsVisible) return "Start is closed";
+        if (what == "power") PowerMenu();
+        else { var a = _apps.FirstOrDefault(x => x.Name.Contains(what, StringComparison.OrdinalIgnoreCase)); if (a == null) return "no app " + what; AppMenu(a); }
+        return LastMenu;
     }
 
     static void Run(string exe, string args) { try { Process.Start(new ProcessStartInfo(exe, args) { CreateNoWindow = true, UseShellExecute = false }); } catch { } }

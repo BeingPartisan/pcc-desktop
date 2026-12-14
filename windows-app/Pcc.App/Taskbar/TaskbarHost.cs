@@ -54,6 +54,7 @@ internal sealed class TaskbarHost
     bool _hovering;
     DateTime _leftAt;
     double _tuck, _tuckTarget;
+    readonly Dictionary<TaskbarWindow, DateTime> _edgeSince = [], _edgeLast = [];
 
     sealed record Pin(string Path, string AppId, string Target);
 
@@ -88,7 +89,7 @@ internal sealed class TaskbarHost
 
     public void SetAccent(string? hex)
     {
-        try { if (!string.IsNullOrEmpty(hex)) { var c = (Color)ColorConverter.ConvertFromString(hex); foreach (var b in Bars) b.Accent = c; _start?.SetAccent(c); } } catch { }
+        try { if (!string.IsNullOrEmpty(hex)) { var c = (Color)ColorConverter.ConvertFromString(hex); foreach (var b in Bars) b.Accent = c; _start?.SetAccent(c); PccMenu.Accent = c; } } catch { }
     }
 
     // ===== On and off =====
@@ -433,24 +434,21 @@ internal sealed class TaskbarHost
 
     void OnAppMenu(AppSlot a)
     {
-        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
-        void Add(string text, Action run, bool bold = false)
-        {
-            var mi = new MenuItem { Header = text, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
-            mi.Click += (_, _) => { run(); Refresh(); };
-            menu.Items.Add(mi);
-        }
+        var m = new PccMenu().Header(a.Name, a.Icon);
+        void Add(string text, string glyph, Action run, bool bold = false, bool danger = false) => m.Add(text, glyph, () => { run(); Refresh(); }, danger, bold);
         if (a.Windows.Count > 1)
         {
-            foreach (var w in a.Windows) { var h = w.Handle; Add(w.Title.Length > 60 ? w.Title[..60] + "…" : w.Title, () => ShellWindows.Activate(h)); }
-            menu.Items.Add(new Separator());
+            foreach (var w in a.Windows) { var h = w.Handle; Add(w.Title.Length > 48 ? w.Title[..48] + "…" : w.Title, "\uE737", () => ShellWindows.Activate(h)); }
+            m.Line();
         }
-        Add("Open " + a.Name, () => ShellWindows.Launch(a.Launch), bold: true);
-        if (a.Pinned) Add("Unpin from the taskbar", () => Unpin(a));
-        else Add("Pin to the taskbar", () => PinApp(a));
-        if (a.Windows.Count == 1) Add("Close window", () => ShellWindows.Close(a.Windows[0].Handle));
-        else if (a.Windows.Count > 1) Add("Close all windows", () => { foreach (var w in a.Windows) ShellWindows.Close(w.Handle); });
-        menu.IsOpen = true;
+        Add(a.Windows.Count > 0 ? "Open another" : "Open", "\uE8A7", () => ShellWindows.Launch(a.Launch), bold: a.Windows.Count == 0);
+        if (a.Pinned) Add("Unpin from the taskbar", "\uE77A", () => Unpin(a));
+        else Add("Pin to the taskbar", "\uE718", () => PinApp(a));
+        if (a.Windows.Count > 0) m.Line();
+        if (a.Windows.Count == 1) Add("Close window", "\uE8BB", () => ShellWindows.Close(a.Windows[0].Handle), danger: true);
+        else if (a.Windows.Count > 1) Add("Close all windows", "\uE8BB", () => { foreach (var w in a.Windows) ShellWindows.Close(w.Handle); }, danger: true);
+        _preview?.HideNow(); SetPreviewFor(null);
+        m.Show();
     }
 
     // PCC's Start opens above the bar the pointer is on (the Windows key: the main screen's).
@@ -615,10 +613,17 @@ internal sealed class TaskbarHost
             bool covered = _autoHide && (front is "maximized" or "fullscreen") && mine;
             if (front == "fullscreen" && !_autoHide) covered = mine;   // games and videos get the whole screen
             bool atEdge = p.Y >= m.Bounds.Bottom - 2 && p.Y <= m.Bounds.Bottom && p.X >= m.Bounds.Left && p.X < m.Bounds.Right;
-            bool onBar = b.BarOnScreen().Contains(new Point(p.X, p.Y));
+            // While it's away, only resting on the very bottom edge brings it back: the space above the hidden bar
+            // is the window's (Claude's model picker, a chat box...), not the bar's.
+            bool away = b.Tuck > 0.5;
+            if (!atEdge) _edgeSince.Remove(b);
+            else if (!_edgeSince.ContainsKey(b)) _edgeSince[b] = DateTime.Now;
+            bool edgeHeld = atEdge && (!away || (DateTime.Now - _edgeSince[b]).TotalMilliseconds >= 200);
+            bool onBar = !away && (b.BarOnScreen().Contains(new Point(p.X, p.Y)) || b.Hovered);
             double target = b.TuckTarget;
-            if (!covered || atEdge || onBar || b.Hovered) target = 0;
-            else if ((DateTime.Now - b.LeftAt).TotalMilliseconds > 600) target = 1;
+            if (edgeHeld) _edgeLast[b] = DateTime.Now;
+            if (!covered || edgeHeld || onBar) target = 0;
+            else if ((DateTime.Now - b.LeftAt).TotalMilliseconds > 600 && (DateTime.Now - _edgeLast.GetValueOrDefault(b)).TotalMilliseconds > 600) target = 1;
             b.TuckTarget = target;   // each bar slides there smoothly, every frame
         }
         _tuckTarget = _win.TuckTarget;
@@ -685,6 +690,7 @@ internal sealed class TaskbarHost
         else if (what == "search") _start.FakeSearch(arg);
         else if (what == "view") _start.FakeView(arg);
         else if (what == "close") _start.HideNow();
+        else if (what == "menu") return _start.FakeMenu(arg);
         return _start.Describe();
     }
     public void FakeDrag(int from, int to, bool drop) => _log.Info("taskbar", "drag: " + (_win?.FakeDrag(from, to, drop) ?? "off"));

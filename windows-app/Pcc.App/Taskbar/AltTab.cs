@@ -212,10 +212,10 @@ internal static class Pictures
         try
         {
             if (!BitBlt(dc, 0, 0, w, hh, screen, l, t, 0x00CC0020 /* SRCCOPY */)) return null;
-            BitmapSource src = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            BitmapSource src = Solid(Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()));
             double s = Math.Min(1, 720.0 / src.PixelWidth);
             if (s < 1) src = new TransformedBitmap(src, new ScaleTransform(s, s));
-            var done = new WriteableBitmap(src);
+            var done = new WriteableBitmap(src);   // solid: captures carry junk in their see-through channel
             done.Freeze();
             return done;
         }
@@ -235,7 +235,7 @@ internal static class Pictures
         try
         {
             if (!PrintWindow(h, dc, 2 /* PW_RENDERFULLCONTENT */)) return null;
-            var full = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            var full = Solid(Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()));
             // Just the visible window (without its invisible resize border).
             int cx = Math.Max(0, fr.Left - wr.Left), cy = Math.Max(0, fr.Top - wr.Top);
             int cw = Math.Min(w - cx, fr.Right - fr.Left), ch = Math.Min(hh - cy, fr.Bottom - fr.Top);
@@ -243,12 +243,25 @@ internal static class Pictures
             if (Blank(src)) return null;
             double s = Math.Min(1, 720.0 / src.PixelWidth);
             if (s < 1) src = new TransformedBitmap(src, new ScaleTransform(s, s));
-            var done = new WriteableBitmap(src);   // its own copy, so the drawing above can go
+            var done = new WriteableBitmap(src);   // solid: captures carry junk in their see-through channel   // its own copy, so the drawing above can go
             done.Freeze();
             return done;
         }
         catch { return null; }
         finally { SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen); }
+    }
+
+    // Screen and PrintWindow pictures carry leftover junk in their see-through byte; read as see-through, text edges
+    // turned into white specks. Take the raw pixels and mark every one fully solid.
+    internal static BitmapSource Solid(BitmapSource b)
+    {
+        int w = b.PixelWidth, h = b.PixelHeight, stride = w * 4;
+        var px = new byte[stride * h];
+        b.CopyPixels(px, stride, 0);
+        for (int i = 3; i < px.Length; i += 4) px[i] = 255;
+        var o = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, stride);
+        o.Freeze();
+        return o;
     }
 
     // A window that drew nothing (all one dark colour) has no picture worth showing.
@@ -289,10 +302,8 @@ internal static class Pictures
 internal sealed class Switcher : Window
 {
     readonly Log _log;
-    readonly Viewport3D _3d = new() { ClipToBounds = false, IsHitTestVisible = true };
     readonly Canvas _stage = new();
-    readonly Model3DGroup _cards = new();
-    readonly PerspectiveCamera _cam = new() { LookDirection = new Vector3D(0, 0, -1), UpDirection = new Vector3D(0, 1, 0) };
+    double _fov = 45, _camX, _camY, _camZ;   // NotchPixel's camera, shared by every card's layer
     readonly TextBlock _title = new() { FontSize = 15, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 700, VerticalAlignment = VerticalAlignment.Center };
     readonly Image _icon = new() { Width = 24, Height = 24, Margin = new Thickness(0, 0, 10, 0) };
     readonly Image _desk = new() { Stretch = Stretch.Fill };
@@ -336,6 +347,7 @@ internal sealed class Switcher : Window
         public double Aspect = 0.62;
         public BitmapSource? Shown;
         public double Depth;
+        public Viewport3D? Layer;
     }
 
     public Switcher(Log log)
@@ -347,12 +359,7 @@ internal sealed class Switcher : Window
         FontFamily = new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Geist, Segoe UI Variable Text, Segoe UI");
         Width = 10; Height = 10; Left = -10000; Top = -10000;
 
-        _3d.Camera = _cam;
-        var scene = new Model3DGroup();
-        scene.Children.Add(new AmbientLight(Colors.White));
-        scene.Children.Add(_cards);
-        _3d.Children.Add(new ModelVisual3D { Content = scene });
-        _stage.Children.Add(_3d);
+        RenderOptions.SetBitmapScalingMode(_stage, BitmapScalingMode.Linear);   // (mip-mapped HighQuality speckled the pictures with white dots)
 
         var caption = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { _icon, _title } };
         _pill = new Border { Background = new SolidColorBrush(Color.FromArgb(200, 0x14, 0x14, 0x16)), CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 8, 18, 8), Child = caption, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 90) };
@@ -370,7 +377,8 @@ internal sealed class Switcher : Window
         Content = _root;
         PccMenu.Crisp(_pill);
         SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; Native.SetExStyle(_hwnd, Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE, 0); };
-        _3d.MouseLeftButtonUp += OnClick;
+        _stage.MouseLeftButtonUp += OnClick;
+        _stage.Background = Brushes.Transparent;
         _showSoon = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
         _showSoon.Tick += (_, _) => { _showSoon.Stop(); Reveal(); };
     }
@@ -409,10 +417,9 @@ internal sealed class Switcher : Window
         // NotchPixel's camera: 1.2 screen widths away, looking at a point 40% down the screen. The 3D view is made
         // taller so that point is its middle, and then one unit is one screen pixel on the front plane.
         double d = _W * 1.2;
-        _cam.FieldOfView = 2 * Math.Atan(_W / 2 / d) * 180 / Math.PI;
-        _cam.Position = new Point3D(_W / 2, -_H * 0.4, d);
-        _3d.Width = _W; _3d.Height = _H * 1.2;
-        Canvas.SetTop(_3d, -_H * 0.2);
+        _fov = 2 * Math.Atan(_W / 2 / d) * 180 / Math.PI;
+        _camX = _W / 2; _camY = -_H * 0.4; _camZ = d;
+        foreach (var c in _list) Place(c);
         Layout();
         Width = _W; Height = _H;
         Show();
@@ -462,7 +469,7 @@ internal sealed class Switcher : Window
         _log.Info("alttab", "Delete closes " + w.Title);
         ShellWindows.Close(w.Handle);
         var c = _list[_sel];
-        _cards.Children.Remove(c.Glow); _cards.Children.Remove(c.Model);
+        _stage.Children.Remove(c.Layer);
         _list.RemoveAt(_sel); _wins.RemoveAt(_sel);
         if (_wins.Count == 0) { Close2(); return; }
         _sel %= _wins.Count;
@@ -475,7 +482,7 @@ internal sealed class Switcher : Window
 
     void Build()
     {
-        _cards.Children.Clear();
+        _stage.Children.Clear();
         _list.Clear();
         foreach (var w in _wins)
         {
@@ -493,10 +500,23 @@ internal sealed class Switcher : Window
             if (Native.GetWindowRect(w.Handle, out var r) && !ShellWindows.IsIconic(w.Handle)) { c.PicW = Math.Max(200, r.Right - r.Left); c.PicH = Math.Max(150, r.Bottom - r.Top); }
             var g = new Transform3DGroup { Children = { c.Size, new RotateTransform3D(c.Rz), new RotateTransform3D(c.Rx), new RotateTransform3D(c.Ry), c.Move } };
             c.Model.Transform = g;
-            c.Glow.Transform = new Transform3DGroup { Children = { c.Edge, g } };
+            // The outline sits a little behind the card: two layers at the same depth flicker in stripes as they turn.
+            c.Glow.Transform = new Transform3DGroup { Children = { c.Edge, new TranslateTransform3D(0, 0, -20), g } };
             _list.Add(c);
         }
-        foreach (var c in _list) { _cards.Children.Add(c.Glow); _cards.Children.Add(c.Model); }
+        // Each card on its own 3D layer, the layers stacked back to front: cards passing each other never fight over
+        // which is in front pixel by pixel (that showed as flickering stripes, like an old TV).
+        foreach (var c in _list)
+        {
+            var group = new Model3DGroup();
+            group.Children.Add(new AmbientLight(Colors.White));
+            if (_style == "spotlight") group.Children.Add(c.Glow);
+            group.Children.Add(c.Model);
+            c.Layer = new Viewport3D { ClipToBounds = false, IsHitTestVisible = true };
+            c.Layer.Children.Add(new ModelVisual3D { Content = group });
+            Place(c);
+            _stage.Children.Add(c.Layer);
+        }
         Caption();
         // Pictures on their own thread (they need drawing too), the chosen window first; the chosen one keeps refreshing.
         _work?.Cancel();
@@ -548,6 +568,20 @@ internal sealed class Switcher : Window
         if (!_running) Layout();
     }
 
+    // A card's layer: the whole screen (a little taller, so the camera's centre is 40% down), with the shared camera.
+    void Place(Card c)
+    {
+        if (c.Layer == null) return;
+        c.Layer.Camera = new PerspectiveCamera(new Point3D(_camX, _camY, _camZ), new Vector3D(0, 0, -1), new Vector3D(0, 1, 0), _fov)
+        {
+            // A tight near/far range: with the default (0.125 to infinity) the depth test was too coarse at this distance,
+            // and the card and its outline flickered through each other in stripes.
+            NearPlaneDistance = _camZ * 0.3, FarPlaneDistance = _camZ * 4,
+        };
+        c.Layer.Width = _W; c.Layer.Height = _H * 1.2;
+        Canvas.SetTop(c.Layer, -_H * 0.2);
+    }
+
     // The screen right now, for the dimmed background.
     static BitmapSource? ScreenPicture(Native.RECT b)
     {
@@ -557,7 +591,7 @@ internal sealed class Switcher : Window
         try
         {
             if (!BitBlt(dc, 0, 0, w, h, screen, b.Left, b.Top, 0x00CC0020)) return null;
-            var src = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            var src = Pictures.Solid(Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()));
             src.Freeze();
             return src;
         }
@@ -759,17 +793,16 @@ internal sealed class Switcher : Window
         }
         // Draw far cards first, so the faded ones behind don't cover the near ones (only re-ordered when the order changes).
         var order = _list.OrderBy(x => x.Depth).ToList();
-        bool changed = _cards.Children.Count != order.Count * 2;
-        for (int i = 0; i < order.Count && !changed; i++) changed = _cards.Children[i * 2 + 1] != order[i].Model;
-        if (changed) { _cards.Children.Clear(); foreach (var c in order) { _cards.Children.Add(c.Glow); _cards.Children.Add(c.Model); } }
+        for (int i = 0; i < order.Count; i++) if (order[i].Layer is Viewport3D v && Panel.GetZIndex(v) != i) Panel.SetZIndex(v, i);
     }
 
     static double Hash(int i, int salt) { uint h = (uint)(i * 374761393 + salt * 668265263); h = (h ^ (h >> 13)) * 1274126177; return (h ^ (h >> 16)) % 1000 / 1000.0; }
 
     void OnClick(object s, MouseButtonEventArgs e)
     {
-        var hit = VisualTreeHelper.HitTest(_3d, e.GetPosition(_3d)) as RayMeshGeometry3DHitTestResult;
-        var c = _list.FirstOrDefault(x => x.Model == hit?.ModelHit || x.Glow == hit?.ModelHit);
+        Card? c = null;
+        foreach (var x in _list.Where(x => x.Layer != null).OrderByDescending(x => Panel.GetZIndex(x.Layer!)))
+            if (VisualTreeHelper.HitTest(x.Layer!, e.GetPosition(x.Layer!)) is RayMeshGeometry3DHitTestResult) { c = x; break; }
         if (c == null) return;
         _sel = _list.IndexOf(c);
         Picked?.Invoke(c.Win.Handle);

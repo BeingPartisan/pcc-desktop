@@ -35,6 +35,7 @@ public sealed class Host
     IslandHost? _island;
     Pcc.App.Taskbar.TaskbarHost? _taskbar;
     MediaWatcher? _media;
+    public MediaWatcher? Media => _media;
     VolumeWatcher? _volume;
     RelayFeatures? _relay;
     MailCampusFeatures? _mailCampus;

@@ -143,7 +143,7 @@ public sealed class IslandNotifications : IIslandTab
         return Names[appId] = n;
     }
 
-    static ImageSource? AppIcon(string appId)
+    internal static ImageSource? AppIcon(string appId)
     {
         if (Icons.TryGetValue(appId, out var img)) return img;
         img = null;

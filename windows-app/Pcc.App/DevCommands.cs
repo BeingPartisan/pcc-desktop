@@ -27,6 +27,8 @@ public static class DevCommands
 
     static FileSystemWatcher? _watcher;
 
+    static Pcc.App.Island2.SkiaIsland? s_test;
+
     static async void Execute(string file, Host host)
     {
         string[] lines;
@@ -48,6 +50,25 @@ public static class DevCommands
                     case "notify": host.NotifyTest(rest); break;
                     case "snooze": host.Snooze(double.TryParse(rest, out var m) ? m : 0); break;
                     case "built": log.Info("dev", "not built yet: " + string.Join(", ", host.BridgeApi.NotBuilt)); break;
+                    case "island2":
+                    {
+                        var p2 = rest.Split(' ', 2);
+                        if (p2[0] == "stop") { s_test?.Dispose(); s_test = null; break; }
+                        if (s_test == null || p2[0] == "start")
+                        {
+                            s_test?.Dispose();
+                            s_test = new Pcc.App.Island2.SkiaIsland(host, host.Media!, (k, f) => Pcc.App.Island2.TabSet.Make(k, f));
+                            s_test.Overlay.Failed += e => log.Warn("island2", e);
+                            log.Info("dev", "island2 on " + s_test.Adapter);
+                        }
+                        switch (p2[0])
+                        {
+                            case "open": s_test.WithScene(sc => sc.Open(true)); break;
+                            case "close": s_test.WithScene(sc => sc.Close()); break;
+                            case "tab": if (Enum.TryParse<Pcc.App.Island2.Panel>(p2.Length > 1 ? p2[1] : "", true, out var pn)) s_test.WithScene(sc => sc.SelectTab(pn)); break;
+                        }
+                        break;
+                    }
                     case "island":
                         var isl = host.IslandWin;
                         if (isl == null) { log.Info("dev", "island is off"); break; }

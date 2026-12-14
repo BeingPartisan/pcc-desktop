@@ -1,0 +1,45 @@
+// What the island shows, handed from PCC (the WPF thread) to the island's own thread as immutable
+// snapshots, and what the island asks PCC to do (run back on the WPF thread).
+using System;
+using SkiaSharp;
+
+namespace Pcc.App.Island2;
+
+sealed record MediaSnap(string Title, string Artist, string App, bool Playing, TimeSpan Position, TimeSpan Duration,
+    DateTimeOffset At, SKImage? Art, SKImage? AppIcon, bool CanPrev, bool CanNext)
+{
+    public bool HasDuration => Duration > TimeSpan.Zero;
+    public TimeSpan PositionNow(DateTimeOffset now)
+    {
+        var p = Playing ? Position + (now - At) : Position;
+        if (p < TimeSpan.Zero) p = TimeSpan.Zero;
+        return HasDuration && p > Duration ? Duration : p;
+    }
+    public float Fraction(DateTimeOffset now) => HasDuration ? (float)Math.Clamp(PositionNow(now) / Duration, 0, 1) : 0;
+    /// <summary>NotchPixel's time format: m:ss under an hour, else h:mm:ss.</summary>
+    public static string Fmt(TimeSpan t)
+    {
+        if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{(int)t.TotalMinutes}:{t.Seconds:00}";
+    }
+}
+
+sealed partial class IslandFeed
+{
+    volatile MediaSnap? _media;
+    public MediaSnap? Media { get => _media; set { _media = value; Changed?.Invoke(); } }
+
+    /// <summary>Raised (on any thread) when something changed; the overlay redraws.</summary>
+    public event Action? Changed;
+    public void Touch() => Changed?.Invoke();
+
+    /// <summary>Runs an action on PCC's WPF thread.</summary>
+    public Action<Action> OnUi = a => System.Windows.Application.Current?.Dispatcher.BeginInvoke(a);
+
+    // What the island's buttons do (set by the host).
+    public Action? PlayPause, Next, Previous, OpenPcc, OpenSettings, OpenMusicApp;
+    public Action<double>? Seek;          // 0..1
+    public Action<object>? Act;           // dashboard island actions (same objects as the old island)
+
+    public void Do(Action? a) { if (a != null) OnUi(a); }
+}

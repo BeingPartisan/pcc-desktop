@@ -41,7 +41,8 @@ public sealed class WallpaperFeatures : IDisposable
         AudioTap.Logger ??= msg => log.Warn("audio", msg);
         _desktop = new DesktopMode(paths, log, _feed);
         _viz = new Visualizer(paths, log, _feed);
-        _live = new LiveWallpaper(log, _feed);
+        _live = new LiveWallpaper(paths, log, _feed);
+        _viz.Joined += () => _live.Sink();   // the visualiser joined at the bottom: the video goes back under it
 
         bridge.Handle("desktopConfigure", a =>
         {
@@ -91,6 +92,8 @@ public sealed class WallpaperFeatures : IDisposable
     string _liveFile = "";
     void ApplyLive() { if (_liveOn) Watch(); _live.Configure(_liveOn, _liveFile, _liveBright, _liveBattery); }
     public string LiveState => _live.Describe();
+    public System.Threading.Tasks.Task<string> LivePage() => _live.PageCheck();
+    public System.Threading.Tasks.Task<string> LiveEval(string js) => _live.EvalPage(js);
     /// <summary>Test copies: a 6-second moving test clip made with Windows' own encoder (no download needed).</summary>
     public static async System.Threading.Tasks.Task<string> MakeTestVideo(string folder)
     {

@@ -46,6 +46,9 @@ sealed class Visualizer : IDisposable
     int _written;
     int _audioUsers;
 
+    /// <summary>It joined the wallpaper layer (at the bottom).</summary>
+    public event Action? Joined;
+
     public Visualizer(AppPaths paths, Log log, Feed feed) { _paths = paths; _log = log; _feed = feed; }
 
     public bool On => _style != "off";
@@ -131,7 +134,7 @@ sealed class Visualizer : IDisposable
             _retryTimer = Feed.Later(EmbedRetryDelay, () => { if (On && _viz == null && !_creating) Create(); });
             return;
         }
-        if (r.Ok) _log.Info("visualizer", $"Visualiser: on the wallpaper ({r.Layout} desktop)");
+        if (r.Ok) { _log.Info("visualizer", $"Visualiser: on the wallpaper ({r.Layout} desktop)"); Joined?.Invoke(); }
         else
         {
             _log.Warn("visualizer", $"Visualiser: couldn't join the wallpaper, floating instead ({r.Reason})");

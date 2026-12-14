@@ -86,10 +86,11 @@ public static class DevCommands
                             var parts2 = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
                             if (host.Wall is { } wall)
                             {
+                                if (parts2.Length > 1 && parts2[0] == "js") { log.Info("dev", "livewall = " + await wall.LiveEval(parts2[1])); break; }
                                 if (parts2.Length > 0 && parts2[0] == "maketest") { var made = await WallpaperFeatures.MakeTestVideo(System.IO.Path.Combine(host.DataDir, "test-video")); log.Info("dev", "test video: " + made); wall.SetLiveFileForTest(made); }
                                 else if (parts2.Length > 1 && parts2[0] == "file") wall.SetLiveFileForTest(parts2[1].Trim('"'));
                                 else if (parts2.Length > 0 && parts2[0] == "clear") wall.SetLiveFileForTest("");
-                                log.Info("dev", "live wallpaper: " + wall.LiveState);
+                                log.Info("dev", "live wallpaper: " + wall.LiveState + " | page: " + await wall.LivePage());
                             }
                             break;
                         }

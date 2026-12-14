@@ -27,6 +27,10 @@ static class Scripts
           onStats: 'desk-stats', onWallpaper: 'desk-wallpaper', onActive: 'desk-active', onPerf: 'desk-perf' }
         """);
 
+    public static readonly string LiveBridge = Bridge("lw", """
+        { onConfig: 'lw-config', onPlay: 'lw-play', onRelease: 'lw-release' }
+        """);
+
     public static readonly string VizBridge = Bridge("viz", """
         { onConfig: 'viz-config', onCover: 'viz-cover', onMedia: 'viz-media', onListen: 'viz-listen', onActive: 'viz-active', onPerf: 'viz-perf' }
         """);

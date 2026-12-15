@@ -18,9 +18,9 @@ public sealed class IslandCall : IIslandTab
     readonly Log _log;
     readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
     VolumeWatcher? _mic;
-    IReadOnlyList<string> _micApps = [], _camApps = [];
-    DateTime? _since;
-    TimeSpan _lastLength;
+    internal IReadOnlyList<string> _micApps = [], _camApps = [];
+    internal DateTime? _since;
+    internal TimeSpan _lastLength;
     int _version;
 
     public string[] Tabs => ["call"];
@@ -37,9 +37,9 @@ public sealed class IslandCall : IIslandTab
         _tick.Tick += (_, _) => { if (!InCall) _tick.Stop(); Bump(); };
     }
 
-    void Bump() { _version++; Changed?.Invoke(); }
+    internal void Bump() { _version++; Changed?.Invoke(); }
 
-    VolumeWatcher? Mic
+    internal VolumeWatcher? Mic
     {
         get
         {
@@ -65,7 +65,7 @@ public sealed class IslandCall : IIslandTab
 
     static string Clock(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
 
-    string? MeetingLine()
+    internal string? MeetingLine()
     {
         if (Meeting?.Invoke() is not { } m) return null;
         var left = m.Ends - DateTime.Now;

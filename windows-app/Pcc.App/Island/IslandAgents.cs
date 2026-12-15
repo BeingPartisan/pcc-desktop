@@ -26,7 +26,7 @@ public sealed class IslandAgents : IIslandTab
 
     readonly Log _log;
     readonly int _port;
-    readonly Dictionary<string, Agent> _agents = new();
+    internal readonly Dictionary<string, Agent> _agents = new();
     TcpListener? _listener;
     int _version;
 
@@ -40,7 +40,7 @@ public sealed class IslandAgents : IIslandTab
     readonly HashSet<string> _logged = [];
     public IslandAgents(Log log, int port) { _log = log; _port = port; }
 
-    void Bump() { _version++; Changed?.Invoke(); }
+    internal void Bump() { _version++; Changed?.Invoke(); }
 
     // ===== The listener =====
 
@@ -198,7 +198,7 @@ public sealed class IslandAgents : IIslandTab
     static string ClaudeFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json");
     static string CodexHome => Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } h ? h : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
     static string CodexFile => Path.Combine(CodexHome, "hooks.json");
-    static bool CodexInstalled => Directory.Exists(CodexHome);
+    internal static bool CodexInstalled => Directory.Exists(CodexHome);
 
     static bool Has(string file, string mark) { try { return File.Exists(file) && File.ReadAllText(file).Contains(mark); } catch { return false; } }
 
@@ -206,10 +206,10 @@ public sealed class IslandAgents : IIslandTab
     public bool Connected => Has(ClaudeFile, "/pcc-agents");
     public bool CodexConnected => Has(CodexFile, "--agent-hook");
 
-    void Connect(bool on) => Edit(ClaudeFile, ClaudeEvents, "/pcc-agents", on,
+    internal void Connect(bool on) => Edit(ClaudeFile, ClaudeEvents, "/pcc-agents", on,
         () => new JsonObject { ["type"] = "http", ["url"] = Url, ["timeout"] = 5 }, "Claude Code");
 
-    void ConnectCodex(bool on)
+    internal void ConnectCodex(bool on)
     {
         string exe = Environment.ProcessPath ?? "PCC.exe";
         // Codex runs hooks through PowerShell on Windows, where a quoted path on its own doesn't run;

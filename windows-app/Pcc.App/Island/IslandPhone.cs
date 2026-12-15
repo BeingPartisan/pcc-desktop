@@ -28,12 +28,12 @@ public sealed class IslandPhone : IIslandTab
     readonly Log _log;
     readonly int _port;
     readonly string _inbox;
-    readonly Func<IReadOnlyList<string>> _files;
+    internal readonly Func<IReadOnlyList<string>> _files;
     readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromMinutes(1) };
     TcpListener? _listener;
-    string _token = "", _url = "", _problem = "";
+    internal string _token = "", _url = "", _problem = "";
     DateTime _lastSeen, _lastRemote;
-    int _received, _version;
+    internal int _received, _version;
 
     public string[] Tabs => ["phone"];
     public event Action? Changed;
@@ -46,7 +46,7 @@ public sealed class IslandPhone : IIslandTab
     public bool RemoteAllowed { get; set; }
     /// <summary>A phone started (true) or stopped (false) using the remote.</summary>
     public event Action<bool>? RemoteChanged;
-    int _remotes;
+    internal int _remotes;
 
     public IslandPhone(Log log, int port, string inbox, Func<IReadOnlyList<string>> shelfFiles)
     {

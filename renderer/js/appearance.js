@@ -178,6 +178,7 @@ function inkForAccent(hex){
 
 function currentAccent(){
   const p = prefs();
+  if(p.newLook && typeof moonPair === 'function') return moonPair().moon;   // the new look: the theme's moonlight (moon.js)
   if(p.palette && p.palette !== 'custom'){
     const dark = p.theme === 'dark' || (p.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     return themeColours(dark)[4];

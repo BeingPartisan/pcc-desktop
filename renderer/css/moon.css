@@ -209,3 +209,113 @@ html[data-theme="light"] .mt-add input[type="time"]{color-scheme:light;}
 .mt-peek span{font-size:12px; color:var(--muted); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .mt-peek.warn b{color:var(--alarm);}
 html[data-ui="moon"] .dock [hidden], .mt-blk[hidden]{display:none !important;}
+
+/* ==========================================================================
+   Settings: v5's big window (the controls are PCC's own, restyled)
+   ========================================================================== */
+html[data-ui="moon"] #settings-overlay{background:rgba(5,8,14,.55); backdrop-filter:blur(8px);}
+html[data-ui="moon"][data-theme="light"] #settings-overlay{background:rgba(20,40,60,.25);}
+html[data-ui="moon"] #settings-overlay.open{animation:overlay-in .3s ease;}
+html[data-ui="moon"]:root #settings-modal{
+  width:min(1440px, calc(100vw - 56px)); height:calc(100vh - 56px); border-radius:30px;
+  background:var(--sheet); border:1px solid var(--line-2); box-shadow:0 50px 120px -40px var(--shadow-c);
+  animation:m-win .5s var(--ease) both;
+}
+@keyframes m-win{from{opacity:0; transform:translateY(12px) scale(.98);}}
+html[data-ui="moon"][data-motion="reduced"] #settings-modal{animation:none;}
+html[data-ui="moon"] .settings-nav{width:300px; padding:26px 16px 16px; gap:2px; background:color-mix(in srgb, var(--bg) 35%, transparent); border-right:1px solid var(--line);}
+html[data-ui="moon"] .settings-nav .settings-title{font-family:var(--sans); font-size:26px; font-weight:300; letter-spacing:-.02em; padding:0 12px 4px;}
+html[data-ui="moon"] .settings-search{margin:12px 4px 8px; padding:0 14px; height:44px; border-radius:16px; background:none; border:1px solid var(--line); color:var(--faint);}
+html[data-ui="moon"] .settings-search:focus-within{border-color:color-mix(in srgb, var(--moon) 60%, transparent); box-shadow:0 0 0 4px color-mix(in srgb, var(--moon) 12%, transparent);}
+html[data-ui="moon"] .settings-search input{font-size:14px;}
+html[data-ui="moon"] .settings-search input::placeholder{color:var(--faint);}
+html[data-ui="moon"] .settings-group{font-size:12px; font-weight:400; letter-spacing:0; text-transform:none; color:var(--faint); opacity:1; padding:16px 12px 6px;}
+html[data-ui="moon"] .settings-tab{gap:12px; padding:7px 10px; border-radius:14px; font-size:14px; font-weight:400; color:var(--muted); transition:background .2s, color .2s;}
+html[data-ui="moon"] .settings-tab:hover{background:var(--glass-2); color:var(--ink);}
+html[data-ui="moon"] .settings-tab.active{background:var(--glass-2); color:var(--ink); box-shadow:inset 0 0 0 1px var(--line);}
+html[data-ui="moon"] .settings-tab-icon{width:30px; height:30px; border-radius:10px; background:color-mix(in srgb, var(--h, var(--moon)) 16%, transparent); color:var(--h, var(--moon)); transition:transform .25s var(--ease);}
+html[data-ui="moon"] .settings-tab:hover .settings-tab-icon{transform:scale(1.06); color:var(--h, var(--moon));}
+html[data-ui="moon"] .settings-tab.active .settings-tab-icon{background:color-mix(in srgb, var(--h, var(--moon)) 22%, transparent); color:var(--h, var(--moon));}
+html[data-ui="moon"] .settings-tab-icon svg{width:16px; height:16px;}
+html[data-ui="moon"] .settings-me{margin-top:12px; padding:11px; border:1px solid var(--line); border-radius:16px;}
+html[data-ui="moon"] .settings-me:hover{background:var(--glass-2); border-radius:16px;}
+html[data-ui="moon"] .settings-me-avatar{width:34px; height:34px; background:var(--lamp); color:var(--bg);}
+html[data-ui="moon"] .settings-me-text b{font-weight:500;}
+
+html[data-ui="moon"] .settings-close{top:22px; right:24px; width:40px; height:40px; border-radius:13px; background:var(--sheet); border:1px solid var(--line); color:var(--muted); transition:background .2s, color .2s, transform .2s var(--ease);}
+html[data-ui="moon"] .settings-close:hover{background:var(--glass-2); color:var(--ink); transform:rotate(90deg);}
+html[data-ui="moon"] .settings-pane{padding:34px 52px 64px;}
+html[data-ui="moon"] .settings-pane > *{max-width:880px;}
+html[data-ui="moon"] .settings-pane.active{animation:m-enter .45s var(--ease) both;}
+html[data-ui="moon"] .pane-head{gap:18px; margin-bottom:28px;}
+html[data-ui="moon"] .pane-head-icon{width:56px; height:56px; border-radius:18px; background:color-mix(in srgb, var(--h, var(--moon)) 16%, transparent); color:var(--h, var(--moon));}
+html[data-ui="moon"] .pane-head .pane-title{font-size:34px; font-weight:250; letter-spacing:-.025em; line-height:1.1;}
+html[data-ui="moon"] .pane-head .pane-intro{font-size:14.5px; color:var(--muted);}
+html[data-ui="moon"] .settings-card{background:var(--glass); border:1px solid var(--line); border-radius:26px; padding:6px 28px; margin-bottom:18px;}
+html[data-ui="moon"] .settings-card .settings-card-title, html[data-ui="moon"] .pane-subtitle{font-size:14px; font-weight:500; text-transform:none; letter-spacing:0; color:var(--muted); margin:18px 0 4px;}
+html[data-ui="moon"] .settings-card .setting-row, html[data-ui="moon"] .setting-row{padding:18px 0;}
+html[data-ui="moon"] .setting-block{padding:18px 0;}
+html[data-ui="moon"] .setting-name{font-size:15px; font-weight:450;}
+html[data-ui="moon"] .setting-desc{font-size:13px; color:var(--faint); max-width:60ch;}
+html[data-ui="moon"] .setting-row.danger .setting-name{color:var(--alarm);}
+
+/* Controls */
+html[data-ui="moon"] .switch{width:44px; height:26px; background:var(--glass-2); border:1px solid var(--line-2); transition:background .3s;}
+html[data-ui="moon"] .switch::after{top:3px; left:3px; transition:transform .35s var(--ease), background .3s;}
+html[data-ui="moon"] .switch:checked, html[data-ui="moon"] .switch:checked:hover{background:var(--moon); border-color:transparent;}
+html[data-ui="moon"] .switch:checked::after{background:var(--bg);}
+html[data-ui="moon"] .segmented{padding:3px; border-radius:13px; background:none; border:1px solid var(--line-2);}
+html[data-ui="moon"] .segmented button{padding:6px 14px; border-radius:10px; font-weight:400; font-size:13px; color:var(--muted); transition:color .3s, background .3s;}
+html[data-ui="moon"] .segmented button.active{background:var(--ink); color:var(--bg);}
+html[data-ui="moon"] .setting-control select, html[data-ui="moon"] .settings-pane select{border-radius:13px; border-color:var(--line-2); background-color:var(--glass);}
+html[data-ui="moon"] .settings-pane input[type="text"], html[data-ui="moon"] .settings-pane input[type="number"], html[data-ui="moon"] .settings-pane input[type="email"], html[data-ui="moon"] .settings-pane input[type="password"]{border-radius:13px; border-color:var(--line-2); background:var(--glass);}
+html[data-ui="moon"] .settings-pane input:focus-visible{border-color:var(--moon); box-shadow:0 0 0 4px color-mix(in srgb, var(--moon) 12%, transparent);}
+html[data-ui="moon"] .settings-pane .btn{border-radius:13px; border-color:var(--line-2); background:none;}
+html[data-ui="moon"] .settings-pane .btn:hover{background:var(--glass-2);}
+html[data-ui="moon"] .settings-pane .btn-primary{background:var(--ink); color:var(--bg); border-color:transparent;}
+html[data-ui="moon"] .settings-pane .btn-danger, html[data-ui="moon"] .setting-row.danger .btn{color:var(--alarm); border-color:color-mix(in srgb, var(--alarm) 45%, transparent);}
+html[data-ui="moon"] .order-item{border-radius:14px;}
+
+/* Colour themes as moon-and-lamp pairs (moon.js draws the little dials) */
+html[data-ui="moon"] .theme-picker{grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:12px;}
+html[data-ui="moon"] .theme-card{align-items:center; text-align:center; padding:14px 10px 12px; border-radius:20px; background:none; color:var(--muted); transition:transform .25s var(--ease), border-color .2s, color .2s, background .2s;}
+html[data-ui="moon"] .theme-card:hover{transform:translateY(-3px); border-color:var(--line-2); color:var(--ink); background:var(--glass-2);}
+html[data-ui="moon"] .theme-card.active{border-color:var(--lamp); color:var(--ink); box-shadow:0 0 0 1px var(--lamp) inset;}
+html[data-ui="moon"] .theme-card b{font-weight:450; color:inherit;}
+html[data-ui="moon"] .theme-card small{color:var(--faint);}
+.m-theme-dial{width:70px; height:70px; display:block; margin:0 auto 9px; border-radius:50%; transition:transform .5s var(--ease);}
+.theme-card:hover .m-theme-dial{transform:rotate(30deg);}
+
+/* Search results */
+html[data-ui="moon"] .settings-body.searching .pane-head-icon{width:34px; height:34px; border-radius:11px;}
+html[data-ui="moon"] .settings-body.searching .pane-head .pane-title{font-size:18px; font-weight:400;}
+html[data-ui="moon"] #settings-search-empty{text-align:center; align-items:center; color:var(--faint);}
+
+@media (max-width:820px){
+  html[data-ui="moon"]:root #settings-modal{width:100vw; height:100vh; border-radius:0; flex-direction:column;}
+  html[data-ui="moon"] .settings-nav{width:auto; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; align-items:center; padding:14px 12px 8px; border-right:0; border-bottom:1px solid var(--line);}
+  html[data-ui="moon"] .settings-nav .settings-title, html[data-ui="moon"] .settings-group, html[data-ui="moon"] .settings-me{display:none;}
+  html[data-ui="moon"] .settings-search{flex:0 0 180px; margin:0 6px 0 0;}
+  html[data-ui="moon"] .settings-tab{white-space:nowrap; flex-shrink:0;}
+  html[data-ui="moon"] .settings-pane{padding:22px 18px 48px;}
+  html[data-ui="moon"] .pane-head .pane-title{font-size:26px;}
+  html[data-ui="moon"] .settings-card{padding:4px 18px;}
+  html[data-ui="moon"] .setting-row{flex-wrap:wrap; gap:10px 16px;}
+}
+
+/* ==========================================================================
+   Ctrl+K palette
+   ========================================================================== */
+html[data-ui="moon"] #cmd-palette-overlay{padding-top:16vh; background:rgba(5,8,12,.45); backdrop-filter:blur(4px);}
+html[data-ui="moon"][data-theme="light"] #cmd-palette-overlay{background:rgba(20,40,60,.2);}
+html[data-ui="moon"] #cmd-palette{max-width:560px; border-radius:22px; background:var(--sheet); border:1px solid var(--line-2); box-shadow:0 30px 80px -30px var(--shadow-c); animation:m-pal .3s var(--ease) both;}
+@keyframes m-pal{from{opacity:0; transform:translateY(-8px) scale(.98);}}
+html[data-ui="moon"] #cmd-input-large{font-size:16px; padding:18px 20px 8px;}
+html[data-ui="moon"] .cmd-hint-text{padding:0 20px 12px; color:var(--faint);}
+html[data-ui="moon"] .cmd-hint-text b{font-family:var(--sans); color:var(--muted);}
+html[data-ui="moon"] #cmd-results{padding:8px;}
+html[data-ui="moon"] #cmd-results .cmd-group-label{background:var(--sheet); color:var(--faint);}
+html[data-ui="moon"] .cmd-item{padding:10px 12px; border-radius:12px; color:var(--muted);}
+html[data-ui="moon"] .cmd-item:hover{background:var(--glass-2); color:var(--ink);}
+html[data-ui="moon"] .cmd-item.selected{background:var(--glass-2); color:var(--ink); box-shadow:inset 2px 0 0 var(--lamp);}
+html[data-ui="moon"] #cmd-input-large:focus-visible{outline:none; box-shadow:none;}

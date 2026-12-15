@@ -474,3 +474,35 @@ hookRender('renderPageTabs', () => { if(!moonOn()) return; renderMoonDock(); if(
 
 // The day moves on: turn the dial and refresh the times every half minute (not while you're pointing at something).
 setInterval(() => { if(moonOn() && currentSection === 'today' && !moonHot && !document.hidden) renderMoonToday(); }, 30 * 1000);
+
+/* ----- Settings and the theme picker ----- */
+
+// Each Settings page has its own tint, for its icon tile (harmless in the old look: nothing reads --h there).
+const MOON_HUES = { general: '#9DB9D8', appearance: '#FF9EC7', layout: '#FFD45E', island: '#74D3F4', desktop: '#8FB0FF', sounds: '#FFB86B',
+  timetable: '#FFD45E', mail: '#FF9B82', messages: '#5EE0D6', sync: '#74D3F4', performance: '#A3E27C', data: '#B9C6D3', feedback: '#FFB86B', about: '#E1E6EC', dev: '#9FB3C8' };
+document.querySelectorAll('.settings-tab[data-tab], .settings-pane[data-tab]').forEach(el => { const h = MOON_HUES[el.dataset.tab]; if(h) el.style.setProperty('--h', h); });
+
+// A tiny dial in a theme's own moon and lamp colours.
+function moonThemeDial(t){
+  const r = 30, arc = (a, b) => { const p = h => { const x = (h / 24 * 360 - 90) * Math.PI / 180; return [Math.cos(x) * r, Math.sin(x) * r]; }; const [x1, y1] = p(a), [x2, y2] = p(b); return `M${x1} ${y1}A${r} ${r} 0 0 1 ${x2} ${y2}`; };
+  return `<svg class="m-theme-dial" viewBox="-35 -35 70 70" aria-hidden="true"><circle r="35" fill="${t.bg2}"/><circle r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="5"/>`
+    + `<path d="${arc(9, 12.5)}" fill="none" stroke="${t.moon}" stroke-width="5" stroke-linecap="round"/><path d="${arc(14.5, 17)}" fill="none" stroke="${t.moon}" stroke-width="5" stroke-linecap="round" opacity=".55"/>`
+    + `<line x1="0" y1="-12" x2="0" y2="-30" stroke="${t.lamp}" stroke-width="2" stroke-linecap="round"/><circle cy="-${r}" r="3.4" fill="${t.lamp}"/></svg>`;
+}
+
+const moonOldThemePicker = renderThemePicker;
+renderThemePicker = function(){
+  moonOldThemePicker();
+  const el = document.getElementById('theme-picker');
+  if(!el || !moonOn()) return;
+  // The new look's own theme comes first.
+  if(!el.querySelector('[data-moonlamp]')) el.insertAdjacentHTML('afterbegin', `<button class="theme-card ${prefs().palette === 'moonlamp' ? 'active' : ''}" data-moonlamp onclick="setPalette('moonlamp')"><span class="theme-swatch"></span><b>Moon and lamp</b><small>Moonlight and a warm lamp</small></button>`);
+  el.querySelectorAll('.theme-card').forEach(card => {
+    const id = card.hasAttribute('data-moonlamp') ? 'moonlamp' : ((card.getAttribute('onclick') || '').match(/setPalette\('(\w+)'\)/) || [])[1];
+    if(!id) return;
+    const t = { ...(MOON_THEMES[id] || MOON_THEMES.moonlamp) };
+    if(id === 'custom') t.moon = prefs().accent;
+    const sw = card.querySelector('.theme-swatch');
+    if(sw) sw.outerHTML = moonThemeDial(t);
+  });
+};

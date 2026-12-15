@@ -333,6 +333,7 @@ sealed partial class SkiaIsland
     // ---------- Today ----------
 
     string _todayKey = "";
+    long _timerWoken;
 
     void PushToday()
     {
@@ -342,6 +343,14 @@ sealed partial class SkiaIsland
         var timer = P(state, "timer");
         bool running = timer.ValueKind == JsonValueKind.Object && timer.TryGetProperty("running", out var r) && r.ValueKind == JsonValueKind.True;
         var ts = new TimerSnap(running, S(timer, "mode") == "break", N(timer, "remaining"), (long)N(timer, "endsAt"), N(timer, "total"), v.TimerLabel);
+        // The focus timer lives in the dashboard's page, which the browser only wakes about once a minute
+        // while PCC sits in the tray: the island sat on 00:00 until then. Wake it the moment its time is up.
+        if (running && ts.EndsAtMs > 0 && ts.EndsAtMs != _timerWoken && DateTimeOffset.Now.ToUnixTimeMilliseconds() >= ts.EndsAtMs && _host.Dashboard is { } dash)
+        {
+            _timerWoken = ts.EndsAtMs;
+            _ = dash.Eval("(function(){ if(typeof pomo !== 'undefined' && pomo.running && Date.now() >= pomo.endsAt){ pomoTick(); if(typeof pushIsland === 'function') pushIsland(); } return 1; })()")
+                .ContinueWith(t => { if (t.IsFaulted) _host.Logger.Warn("island", "couldn't wake the timer: " + t.Exception?.GetBaseException().Message); });
+        }
         WeatherSnap? weather = null;
         var w = P(state, "weather");
         if (w.ValueKind == JsonValueKind.Object && w.TryGetProperty("temp", out var t) && t.TryGetDouble(out var temp))

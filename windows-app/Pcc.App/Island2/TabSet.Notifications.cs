@@ -5,8 +5,8 @@ static partial class TabSet
     // Notifications, Files (Shelf) and Clipboard.
     static void Notifications(Kit k, IslandFeed f, List<Tab> list)
     {
-        list.Add(new Placeholder(k, f, Panel.Notifications, 232, "Notifications"));
-        list.Add(new Placeholder(k, f, Panel.Shelf, 156, "Files"));
-        list.Add(new Placeholder(k, f, Panel.Clipboard, 196, "Clipboard"));
+        list.Add(new NotificationsTab(k, f));
+        list.Add(new ShelfTab(k, f));
+        list.Add(new ClipboardTab(k, f));
     }
 }

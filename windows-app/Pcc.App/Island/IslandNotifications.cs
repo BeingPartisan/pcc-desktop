@@ -26,7 +26,7 @@ public sealed class IslandNotifications : IIslandTab
 
     const int Max = 24;
     readonly Log _log;
-    readonly List<Note> _notes = new();
+    internal readonly List<Note> _notes = new();
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly string _db = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Notifications\wpndatabase.db");
     long _last = -1;
@@ -65,7 +65,7 @@ public sealed class IslandNotifications : IIslandTab
 
     public void MarkSeen() { if (Unseen == 0) return; Unseen = 0; Bump(); }
 
-    void Bump() { _version++; Changed?.Invoke(); }
+    internal void Bump() { _version++; Changed?.Invoke(); }
 
     void Poll()
     {

@@ -31,6 +31,8 @@ sealed partial class IslandFeed
 
     /// <summary>PCC's own closed-island look settings (music look, bars, notch).</summary>
     public volatile PccLookSnap? Look;
+    /// <summary>PCC's closed-pill line when something's up and no music plays; null when all quiet.</summary>
+    public volatile PillLine? Line;
     /// <summary>System sound levels (n bands, 0..1) while PCC listens; null otherwise. Thread-safe.</summary>
     public Func<int, float[]?>? Bands;
 

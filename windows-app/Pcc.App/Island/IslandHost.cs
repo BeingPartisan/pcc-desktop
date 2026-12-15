@@ -349,7 +349,9 @@ public sealed class IslandHost
     public JsonElement? State => _hasState ? Merge(_state) : null;
     public bool Notch => _settings.Get("islandNotch", false);
 
-    public void SetUpdate(IslandUpdate? update) { _update = update; foreach (var w in _wins) w.SetUpdate(update); }
+    public void SetUpdate(IslandUpdate? update) { _update = update; foreach (var w in _wins) w.SetUpdate(update); StateChanged?.Invoke(Merge(_state)); }
+    public IslandUpdate? Update => _update;
+    public IslandNudge? Nudge => _nudge;
 
     public void Celebrate(string kind)
     {
@@ -458,7 +460,7 @@ public sealed class IslandHost
     }
 
     /// <summary>Shows (or clears) the break nudge. Also used by DevCommands to test it.</summary>
-    public void SetNudge(IslandNudge? n) { _nudge = n; foreach (var w in _wins) w.SetNudge(n); }
+    public void SetNudge(IslandNudge? n) { _nudge = n; foreach (var w in _wins) w.SetNudge(n); if (_hasState) StateChanged?.Invoke(Merge(_state)); }
 
     // --- buttons ---
 

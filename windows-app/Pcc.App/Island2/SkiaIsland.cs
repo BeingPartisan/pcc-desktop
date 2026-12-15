@@ -45,6 +45,23 @@ sealed partial class SkiaIsland : IDisposable
     // ---- PCC's own look: music look / bars / notch (kept as PCC has them) ----
     SKColor[] _album = { new(138, 180, 255), new(255, 143, 199), new(134, 198, 255) };
     bool _listening, _desktop, _mini, _hidden;
+    System.Windows.Threading.DispatcherTimer? _lineTimer;
+
+    void UpdateLine()
+    {
+        var ih = _host.IslandCtl;
+        PillLine? line = null;
+        if (ih?.State is { } st)
+        {
+            try
+            {
+                var v = Pcc.Core.Island.IslandModel.Build(st, Pcc.Core.Island.IslandMedia.None, ih.Update, ih.Nudge, DateTime.Now, "");
+                if (!v.Idle && !v.Pill.ShowsTrack && v.Pill.Text != "") line = new PillLine(v.Pill.Text, v.Pill.Side, v.Pill.Pulse);
+            }
+            catch { }
+        }
+        if (line != Feed.Line) { Feed.Line = line; Feed.Touch(); }
+    }
 
     /// <summary>PCC's hide rules (from IslandHost): hidden by a rule or snoozed, over PCC itself, desktop in front.</summary>
     public void SetRules(bool hidden, bool mini, bool desktop)
@@ -71,7 +88,12 @@ sealed partial class SkiaIsland : IDisposable
         {
             ih.StateChanged += _ => UpdateLook();
             ih.OptionsChanged += UpdateLook;
+            ih.StateChanged += _ => UpdateLine();
         }
+        // The line counts down (focus timer) and its clock moves: refresh it each second.
+        _lineTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _lineTimer.Tick += (_, _) => UpdateLine();
+        _lineTimer.Start();
         UpdateLook();
     }
 
@@ -118,6 +140,7 @@ sealed partial class SkiaIsland : IDisposable
     public void Dispose()
     {
         _media.Changed -= OnMedia;
+        _lineTimer?.Stop();
         if (_listening) Pcc.App.Audio.AudioTap.Shared.Release(this);
         _overlay.Dispose();
     }

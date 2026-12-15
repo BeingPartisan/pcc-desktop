@@ -1,4 +1,4 @@
-// Developer test hooks (only with --dev): lines written to <data>\debug\cmd.txt are carried out,
+﻿// Developer test hooks (only with --dev): lines written to <data>\debug\cmd.txt are carried out,
 // so PCC can be tested without moving the mouse. Results go to the log (logs\pcc.log).
 //   show | hide | unload | js <script> | shot <file.png> | island open|close|tab <name>|notch|pill|hud
 //   notify <text> | snooze <minutes> | built | close-signin | quit
@@ -72,8 +72,9 @@ public static class DevCommands
                     }
                     case "island":
                         var isl = host.IslandWin;
-                        if (isl == null) { log.Info("dev", "island is off"); break; }
                         var parts = rest.Split(' ', 2);
+                        if (parts[0] == "update") { host.IslandCtl?.SetUpdate(new Pcc.Core.Island.IslandUpdate(parts.Length > 1 ? parts[1] : "available", "3.0.1", 40)); break; }
+                        if (isl == null) { log.Info("dev", "island is off"); break; }
                         switch (parts[0])
                         {
                             case "open": isl.OpenIsland(pin: true); break;

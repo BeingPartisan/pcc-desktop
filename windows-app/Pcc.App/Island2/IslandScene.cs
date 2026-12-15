@@ -79,7 +79,16 @@ sealed class IslandScene : IOverlayScene
         var lk = _feed.Look;
         bool notch = lk?.Notch == true;
         // PCC's resting looks: the thin strip when nothing's up (pet and desktop get the pill), and over PCC itself.
-        bool strip = media == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
+        var line = media == null && lk?.Mini != true ? _feed.Line : null;
+        float lineW = 0;
+        if (line != null)
+        {
+            // As wide as the line needs, 150 to 300 (PCC's pill).
+            float tw = _k.Measure(_k.Body, line.Text), sw = line.Side == "" ? 0 : _k.Measure(_k.Mono, line.Side) + 10;
+            lineW = Math.Clamp(MathF.Ceiling(30 + tw + sw + 16 + 2), 150, 300);
+        }
+        if (MathF.Abs(lineW - _m.LineWidth) > 0.5f) { _m.LineWidth = lineW; _m.Refresh(); }
+        bool strip = media == null && line == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
         if (strip != _m.Strip) { _m.Strip = strip; _m.Refresh(); }
         _m.Top.SetTarget(notch || (strip && _m.Mode == Mode.Idle) ? 0 : IslandModel.TopOffset);
         bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded;
@@ -153,7 +162,8 @@ sealed class IslandScene : IOverlayScene
             }
             _media.DrawCompact(c, r, K, _m.ShowTitle, lk?.Bars == true ? _look : null);
         }
-        _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
+        if (!_m.HasMusic && _m.LineWidth > 0 && _feed.Line is { } ln && K > 0.001f) DrawLine(c, r, ln, K);
+        else _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
         if ((expanded || q > 0.3f) && x > 0.001f && _tabs.TryGetValue(_m.Panel, out var tab))
         {
             int hits = _k.HitCount, save = c.Save();
@@ -176,6 +186,21 @@ sealed class IslandScene : IOverlayScene
             c.Restore();
         }
         _animating = _k.Animating;
+    }
+
+    /// <summary>PCC's closed-pill line: a dot (breathing when live), the text, and the side note (countdown, time).</summary>
+    void DrawLine(SKCanvas c, SKRect r, PillLine ln, float a)
+    {
+        float cy = r.MidY;
+        float pulse = ln.Pulse ? 0.55f + 0.45f * MathF.Sin((float)_now * 4f) : 1f;
+        if (ln.Pulse) _animating = true;
+        _k.FillP.Color = Kit.A(Kit.Accent, 255 * a * pulse);
+        c.DrawCircle(r.Left + 18, cy, 3.5f, _k.FillP);
+        float sideW = ln.Side == "" ? 0 : _k.Measure(_k.Mono, ln.Side);
+        float right = r.Right - 16;
+        if (sideW > 0) _k.Text(c, ln.Side, right, cy + 4, SKTextAlign.Right, _k.Mono, Kit.T(153, a));
+        float maxW = right - (sideW > 0 ? sideW + 10 : 0) - (r.Left + 30);
+        _k.Text(c, _k.Ellipsize(ln.Text, _k.Body, maxW), r.Left + 30, cy + 4.5f, SKTextAlign.Left, _k.Body, Kit.T(255, a));
     }
 
     /// <summary>The outline (spec 1.6): a rounded rectangle, or with the notch shape concave shoulders into the screen edge.</summary>

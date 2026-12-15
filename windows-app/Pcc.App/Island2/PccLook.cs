@@ -7,6 +7,9 @@ using SkiaSharp;
 
 namespace Pcc.App.Island2;
 
+/// <summary>PCC's closed-pill line (timer, next class, messages, updates...), from Pcc.Core's IslandModel.</summary>
+sealed record PillLine(string Text, string Side, bool Pulse);
+
 sealed record PccLookSnap(string Look, string Colors, bool Bars, bool Notch, SKColor[] Album, string Pet = "off", string Rest = "strip", bool Desktop = false, bool Mini = false);
 
 sealed class PccLook

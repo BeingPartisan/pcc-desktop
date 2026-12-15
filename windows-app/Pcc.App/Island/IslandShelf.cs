@@ -28,10 +28,10 @@ public sealed class IslandShelf : IIslandTab
     readonly string _file;
     // Saved snippets: text you bookmark from the clipboard; kept across restarts, encrypted for this Windows user.
     readonly Pcc.App.Platform.Secrets.FileSecret? _snipFile;
-    readonly List<string> _snippets = new();
+    internal readonly List<string> _snippets = new();
     readonly Log _log;
     readonly List<string> _shelf = new();
-    readonly List<ClipItem> _clips = new();
+    internal readonly List<ClipItem> _clips = new();
     string _filter = "all";
     int _version;
     DateTime _ignoreClipUntil = DateTime.MinValue;
@@ -63,7 +63,7 @@ public sealed class IslandShelf : IIslandTab
         Bump();
     }
 
-    void Bump() { _version++; Changed?.Invoke(); }
+    internal void Bump() { _version++; Changed?.Invoke(); }
 
     // ===== Shelf =====
 
@@ -222,7 +222,7 @@ public sealed class IslandShelf : IIslandTab
 
     static bool LooksLikeLink(string t) => !t.Contains('\n') && (t.Trim().StartsWith("http://") || t.Trim().StartsWith("https://") || t.Trim().StartsWith("www."));
 
-    void CopyBack(ClipItem c)
+    internal void CopyBack(ClipItem c)
     {
         try
         {
@@ -261,7 +261,7 @@ public sealed class IslandShelf : IIslandTab
         Bump();
     }
 
-    void CopySnippet(string text)
+    internal void CopySnippet(string text)
     {
         try { _ignoreClipUntil = DateTime.Now.AddMilliseconds(600); Clipboard.SetText(text); }
         catch (Exception ex) { _log.Warn("clipboard", "couldn't copy: " + ex.Message); }

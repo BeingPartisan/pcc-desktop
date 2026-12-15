@@ -22,7 +22,7 @@ public sealed class IslandHost
     static readonly TimeSpan NudgeShown = TimeSpan.FromMinutes(3);
 
     readonly MediaWatcher _media;
-    readonly VolumeWatcher? _volume;
+    internal readonly VolumeWatcher? _volume;
     readonly SettingsStore _settings;
     readonly Log _log;
     readonly Bridge _bridge;
@@ -32,10 +32,10 @@ public sealed class IslandHost
     readonly List<IslandWindow> _wins = new();     // the main screen's first
     readonly HashSet<IslandWindow> _listening = new();
     SystemSignals? _signals;
-    JsonElement _state;
-    bool _hasState;
-    IslandUpdate? _update;
-    IslandNudge? _nudge;
+    internal JsonElement _state;
+    internal bool _hasState;
+    internal IslandUpdate? _update;
+    internal IslandNudge? _nudge;
     DateTime _nudgeUntil, _snoozedUntil;
     DispatcherTimer? _snoozeTimer;
     int _activeMinutes;
@@ -439,7 +439,7 @@ public sealed class IslandHost
 
     // --- buttons ---
 
-    void OnAction(object action)
+    internal void OnAction(object action)
     {
         var a = JsonSerializer.SerializeToElement(action);
         string type = S(a, "type", "");

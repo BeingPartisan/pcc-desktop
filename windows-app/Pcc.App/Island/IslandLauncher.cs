@@ -24,7 +24,7 @@ public sealed class IslandLauncher : IIslandTab
     const int Max = 24;
     readonly string _file;
     readonly Log _log;
-    readonly List<Pin> _pins = new();
+    internal readonly List<Pin> _pins = new();
     int _version;
 
     public string[] Tabs => ["launcher"];
@@ -72,9 +72,9 @@ public sealed class IslandLauncher : IIslandTab
         Save();
     }
 
-    void Unpin(Pin p) { _pins.Remove(p); Save(); }
+    internal void Unpin(Pin p) { _pins.Remove(p); Save(); }
 
-    void Open(Pin p)
+    internal void Open(Pin p)
     {
         try { Process.Start(new ProcessStartInfo(p.Target) { UseShellExecute = true }); }
         catch (Exception ex) { _log.Warn("launcher", $"couldn't open {p.Name}: {ex.Message}"); }
@@ -92,9 +92,9 @@ public sealed class IslandLauncher : IIslandTab
         catch (Exception ex) { _log.Warn("launcher", "couldn't start a recording: " + ex.Message); }
     }
 
-    static string RecordingsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Screen Recordings");
+    internal static string RecordingsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Screen Recordings");
 
-    static List<FileInfo> Captures()
+    internal static List<FileInfo> Captures()
     {
         var list = new List<FileInfo>();
         void Add(string? dir, params string[] exts)

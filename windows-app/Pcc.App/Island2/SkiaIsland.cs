@@ -30,6 +30,7 @@ sealed partial class SkiaIsland : IDisposable
         Feed.PlayPause = media.Toggle; Feed.Next = media.Next; Feed.Previous = media.Previous;
         media.Changed += OnMedia;
         OnMedia(media.Current);
+        WirePccLook();
         WireNotifications(); WireControls(); WireWeb();
     }
 
@@ -39,6 +40,41 @@ sealed partial class SkiaIsland : IDisposable
     partial void WireWeb();
 
     public IslandOverlay Overlay => _overlay;
+
+    // ---- PCC's own look: music look / bars / notch (kept as PCC has them) ----
+    SKColor[] _album = { new(138, 180, 255), new(255, 143, 199), new(134, 198, 255) };
+    bool _listening;
+
+    void WirePccLook()
+    {
+        Feed.Bands = n => Pcc.App.Audio.AudioTap.Shared.Listening ? Pcc.App.Audio.AudioTap.Shared.Bands(n) : null;
+        if (_host.IslandCtl is { } ih)
+        {
+            ih.StateChanged += _ => UpdateLook();
+            ih.OptionsChanged += UpdateLook;
+        }
+        UpdateLook();
+    }
+
+    void UpdateLook()
+    {
+        var ih = _host.IslandCtl;
+        string look = "off", colors = "album"; bool bars = false;
+        if (ih?.State is { } st)
+        {
+            if (st.TryGetProperty("musicLook", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.String && a.GetString() is { Length: > 0 } l) look = l;
+            if (st.TryGetProperty("musicColors", out var b) && b.ValueKind == System.Text.Json.JsonValueKind.String && b.GetString() is { Length: > 0 } co) colors = co;
+            bars = st.TryGetProperty("musicBars", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True;
+        }
+        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off");
+        bool want = _media.Current?.Playing == true && (bars || look != "off");
+        if (want != _listening)
+        {
+            _listening = want;
+            if (want) Pcc.App.Audio.AudioTap.Shared.Acquire(this); else Pcc.App.Audio.AudioTap.Shared.Release(this);
+        }
+        Feed.Touch();
+    }
     public string Adapter => _overlay.Adapter;
 
     /// <summary>Runs something on the island's thread with its scene (dev commands).</summary>
@@ -53,14 +89,17 @@ sealed partial class SkiaIsland : IDisposable
             _artKey = key;
             _art = SkImages.From(m.Art, 320);
             try { _icon = SkImages.From(IslandNotifications.AppIcon(m.App), 64); } catch { _icon = null; }
+            if (MusicLook.AlbumColors(m.Art) is { } cols) _album = Array.ConvertAll(cols, x => x.Sk());
         }
         Feed.Media = new MediaSnap(m.Title, m.Artist, m.App, m.Playing, m.Position, m.Duration,
             m.PositionAt == default ? DateTimeOffset.Now : m.PositionAt, _art, _icon, true, true);
+        UpdateLook();
     }
 
     public void Dispose()
     {
         _media.Changed -= OnMedia;
+        if (_listening) Pcc.App.Audio.AudioTap.Shared.Release(this);
         _overlay.Dispose();
     }
 }

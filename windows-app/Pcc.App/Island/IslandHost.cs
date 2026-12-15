@@ -141,6 +141,7 @@ public sealed class IslandHost
         SyncScreens();
         foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); w.ApplyTabs(); if (_hasState) w.SetState(Merge(_state)); }
         ApplyVisibility();
+        OptionsChanged?.Invoke();
     }
 
     /// <summary>One window on the main screen, plus one on each other screen if chosen.</summary>
@@ -330,7 +331,15 @@ public sealed class IslandHost
         _state = state.Clone(); _hasState = true;
         var merged = Merge(_state);
         foreach (var w in _wins) w.SetState(merged);
+        StateChanged?.Invoke(merged);
     }
+
+    /// <summary>The dashboard's island state, merged (for the new Skia island).</summary>
+    public event Action<JsonElement>? StateChanged;
+    public event Action? OptionsChanged;
+    public IslandOptions Options => _opt;
+    public JsonElement? State => _hasState ? Merge(_state) : null;
+    public bool Notch => _settings.Get("islandNotch", false);
 
     public void SetUpdate(IslandUpdate? update) { _update = update; foreach (var w in _wins) w.SetUpdate(update); }
 

@@ -29,6 +29,11 @@ sealed partial class IslandFeed
     volatile MediaSnap? _media;
     public MediaSnap? Media { get => _media; set { _media = value; Changed?.Invoke(); } }
 
+    /// <summary>PCC's own closed-island look settings (music look, bars, notch).</summary>
+    public volatile PccLookSnap? Look;
+    /// <summary>System sound levels (n bands, 0..1) while PCC listens; null otherwise. Thread-safe.</summary>
+    public Func<int, float[]?>? Bands;
+
     /// <summary>Raised (on any thread) when something changed; the overlay redraws.</summary>
     public event Action? Changed;
     public void Touch() => Changed?.Invoke();

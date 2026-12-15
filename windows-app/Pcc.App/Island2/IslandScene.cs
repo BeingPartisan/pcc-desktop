@@ -15,6 +15,8 @@ sealed class IslandScene : IOverlayScene
     readonly IslandFeed _feed;
     readonly IslandModel _m = new();
     readonly MediaTab _media;
+    readonly PccLook _look = new();
+    readonly PetPainter _pet = new();
     readonly Dictionary<Panel, Tab> _tabs = new();
     float _stageW = 480;
     double _now, _hoverSince = -1, _leftSince = -1;
@@ -73,6 +75,14 @@ sealed class IslandScene : IOverlayScene
         bool hadMusic = _m.HasMusic;
         _m.HasMusic = media != null;
         if (hadMusic != _m.HasMusic) _m.Refresh();
+        var lk = _feed.Look;
+        bool notch = lk?.Notch == true;
+        _m.Top.SetTarget(notch ? 0 : IslandModel.TopOffset);
+        bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded;
+        if (lookOn || _look.Visible) { _look.Step(_feed.Bands?.Invoke(16), lookOn, dt); _animating = true; }
+        if (lk?.Bars == true && media?.Playing == true) _look.StepEq(_feed.Bands?.Invoke(4));
+        // PCC's pet lives on the resting pill when nothing is up (music, open card).
+        if (_pet.Step(lk?.Pet ?? "off", _m.Mode == Mode.Idle && !_m.HasMusic, dt)) _animating = true;
         _media.Update(media, _m.Mode == Mode.Expanded && _m.Shown == Panel.Media, _m.TrackChanged);
 
         // Hover: open after 0.15 s in the zone, close 0.2 s after leaving it.
@@ -106,8 +116,9 @@ sealed class IslandScene : IOverlayScene
 
         var r = ShapeRect;
         float radius = _m.Radius;
-        using var path = new SKPath();
-        path.AddRoundRect(new SKRoundRect(r, radius));
+        bool notch = _feed.Look?.Notch == true;
+        float flare = notch ? 10f * (1 - Math.Clamp(_m.Top.Value / 1f, 0, 1)) : 0;
+        using var path = IslandPath(r, radius, flare);
         _k.AddHit(Hit.Body, r);
         _k.FillP.Color = Kit.Fill;
         c.DrawPath(path, _k.FillP);
@@ -124,8 +135,21 @@ sealed class IslandScene : IOverlayScene
             _media.DrawBackground(c, r, onMedia, x, K, art);
             float artAlpha = onMedia || !expanded ? 1 : K;
             _media.DrawArt(c, art, _m.ArtRadius.Value, onMedia, x, artAlpha);
-            _media.DrawCompact(c, r, K, _m.ShowTitle);
+            var lk = _feed.Look;
+            if (lk != null && lk.Look != "off" && _look.Visible)
+            {
+                // PCC's music look sits behind the pill's content, over its top 34 DIP.
+                var colors = lk.Colors switch
+                {
+                    "accent" => new[] { Kit.Accent, Kit.Accent, Kit.Accent },
+                    "rainbow" => Array.ConvertAll(Pcc.App.Island.MusicLook.Rainbow(Environment.TickCount64 / 1000.0), x => x.Sk()),
+                    _ => lk.Album,
+                };
+                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K);
+            }
+            _media.DrawCompact(c, r, K, _m.ShowTitle, lk?.Bars == true ? _look : null);
         }
+        _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
         if ((expanded || q > 0.3f) && x > 0.001f && _tabs.TryGetValue(_m.Panel, out var tab))
         {
             int hits = _k.HitCount, save = c.Save();
@@ -140,8 +164,34 @@ sealed class IslandScene : IOverlayScene
         // The hairline border, on top.
         var b = r; b.Inflate(-0.5f, -0.5f);
         _k.StrokeP.StrokeWidth = 1; _k.StrokeP.Color = new SKColor(255, 255, 255, 20);
-        c.DrawRoundRect(b, MathF.Max(0, radius - 0.5f), MathF.Max(0, radius - 0.5f), _k.StrokeP);
+        using (var border = IslandPath(b, MathF.Max(0, radius - 0.5f), flare))
+        {
+            c.Save();
+            if (flare > 0.01f) c.ClipRect(new SKRect(r.Left + 0.5f - flare + 1, r.Top, r.Right - 0.5f + flare - 1, r.Bottom + 2));
+            c.DrawPath(border, _k.StrokeP);
+            c.Restore();
+        }
         _animating = _k.Animating;
+    }
+
+    /// <summary>The outline (spec 1.6): a rounded rectangle, or with the notch shape concave shoulders into the screen edge.</summary>
+    static SKPath IslandPath(SKRect r, float radius, float flare)
+    {
+        var p = new SKPath();
+        if (flare <= 0.01f) { p.AddRoundRect(new SKRoundRect(r, radius)); return p; }
+        float L = r.Left, T = r.Top, R = r.Right, B = r.Bottom;
+        float rr = MathF.Min(radius, MathF.Min(r.Width, r.Height) / 2f), f = MathF.Min(flare, (B - T) / 2f);
+        p.MoveTo(L - f, T - 4f); p.LineTo(L - f, T);
+        p.ArcTo(new SKRect(L - 2 * f, T, L, T + 2 * f), -90f, 90f, false);
+        p.LineTo(L, B - rr);
+        p.ArcTo(new SKRect(L, B - 2 * rr, L + 2 * rr, B), 180f, -90f, false);
+        p.LineTo(R - rr, B);
+        p.ArcTo(new SKRect(R - 2 * rr, B - 2 * rr, R, B), 90f, -90f, false);
+        p.LineTo(R, T + f);
+        p.ArcTo(new SKRect(R, T, R + 2 * f, T + 2 * f), 180f, 90f, false);
+        p.LineTo(R + f, T - 4f);
+        p.Close();
+        return p;
     }
 
     static readonly Panel[] Order = { Panel.Media, Panel.Web, Panel.Notifications, Panel.Chat, Panel.Mail, Panel.Agents, Panel.Shelf, Panel.Clipboard,

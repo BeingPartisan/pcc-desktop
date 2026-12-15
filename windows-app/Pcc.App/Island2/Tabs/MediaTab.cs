@@ -215,7 +215,7 @@ sealed class MediaTab : Tab
     }
 
     // ---------- the closed pill's right side (spec 8.11) ----------
-    public void DrawCompact(SKCanvas c, SKRect r, float k, bool showTitle)
+    public void DrawCompact(SKCanvas c, SKRect r, float k, bool showTitle, PccLook? eq = null)
     {
         if (_m == null || k <= 0.003f) return;
         float right = r.Right - 10;
@@ -227,6 +227,13 @@ sealed class MediaTab : Tab
             float tw = K.Measure(K.Body, t), rest = maxW - tw - 7;
             if (_m.Artist.Length > 0 && t == _m.Title && rest >= 36)
                 K.Text(c, K.Ellipsize(_m.Artist, K.Body, rest), x + tw + 7, r.MidY + 4.5f, SKTextAlign.Left, K.Body, Kit.T(140, k));
+        }
+        if (eq != null)
+        {
+            // PCC's own music bars option (kept as PCC has it) in place of NotchPixel's pixel meter.
+            eq.DrawEq(c, right, r.MidY, K.Music, k);
+            K.Animating = true;
+            return;
         }
         float baseY = r.MidY + 8.25f;
         var col = Kit.A(K.Music, 255 * k);

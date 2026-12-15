@@ -127,20 +127,25 @@ async function msgListen(){
   await msgHashTopics();
   if(typeof sync !== 'undefined' && sync.readTopic) topics.push(sync.readTopic);   // "read up to here" from your other devices
   const mine = messages.stream = new AbortController();
+  // Nothing for 100 s (the relay's keep-alive comes every 45 s): the connection died quietly; start over.
+  const quiet = () => { clearTimeout(mine.quiet); mine.quiet = setTimeout(() => { mine.silent = true; mine.abort(); }, 100000); };
   const since = messages.since || '12h';
   try {
+    quiet();
     const res = await fetch(`${RELAY}/${topics.join(',')}/json?since=${since}`, { signal: mine.signal });
     const reader = res.body.getReader();
     let buffer = '';
     for(;;){
+      quiet();
       const { value, done } = await reader.read();
       if(done) break;
       buffer += dec.decode(value, { stream: true });
       const lines = buffer.split('\n'); buffer = lines.pop();
       for(const line of lines) if(line.trim()) { try { msgEvent(JSON.parse(line)); } catch(e){} }
     }
-  } catch(e){ if(mine.signal.aborted) return; }
-  if(!mine.signal.aborted) setTimeout(msgListen, 5000);
+  } catch(e){ if(mine.signal.aborted && !mine.silent) return; }
+  finally { clearTimeout(mine.quiet); }
+  if(!mine.signal.aborted || mine.silent) setTimeout(msgListen, mine.silent ? 0 : 5000);
 }
 
 // Relay messages already handled here, so each one notifies at most once.

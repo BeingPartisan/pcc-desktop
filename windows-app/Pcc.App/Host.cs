@@ -119,7 +119,7 @@ public sealed class Host
         try { await _media.StartAsync(); } catch (Exception ex) { _log.Warn("island", "no media sessions: " + ex.Message); }
         _island = new IslandHost(_media, _volume, _settings, _log, _bridge, () => _dash is { IsActive: true }, () => _dash?.ShowAndFocus())
         {
-            Shelf = new IslandShelf(_paths.File("shelf.json"), _log, _paths.File("snippets.dat")),
+            Shelf = new IslandShelf(_paths.File("shelf.json"), _log, _paths.File("snippets.dat"), _paths.File("clip-pins.dat")),
             Reminders = new IslandReminders(_paths.File("reminders.dat"), _log),
             Launcher = new IslandLauncher(_paths.File("launcher.json"), _log),
             Notifications = new IslandNotifications(_log),

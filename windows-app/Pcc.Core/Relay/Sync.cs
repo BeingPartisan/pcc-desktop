@@ -15,6 +15,10 @@ public sealed class SyncService : IRelayListener
 {
     const int PieceChars = 3000;
     const long PiecesExpireMs = 2 * 60 * 1000;
+    /// <summary>A "hello" older than this is history from the catch-up, not a device starting now.</summary>
+    const long HelloFreshSeconds = 120;
+    /// <summary>One message at a time: several snapshots sent at once burst past the relay's rate limit.</summary>
+    readonly SemaphoreSlim _sending = new(1, 1);
 
     readonly IRelay _relay;
     readonly Log _log;
@@ -143,6 +147,9 @@ public sealed class SyncService : IRelayListener
             list = DeviceList();
         }
         _emit("onSyncDevices", list);
+        // A "hello" is a device that has just started and wants everything. Catching up on the last
+        // 12 hours replays old ones too; answering each with a full snapshot hit the relay's rate limit.
+        if (Json.Str(msg["type"]) == "hello" && e.Time > 0 && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - e.Time > HelloFreshSeconds) return;
         _emit("onSyncReceived", msg);
     }
 
@@ -163,6 +170,7 @@ public sealed class SyncService : IRelayListener
         var sealedText = SyncCrypto.Seal(key, json);
         var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
         int n = (sealedText.Length + PieceChars - 1) / PieceChars;
+        await _sending.WaitAsync();
         try
         {
             for (int i = 0; i < n; i++)
@@ -177,6 +185,7 @@ public sealed class SyncService : IRelayListener
             _log.Warn("sync", "could not reach the relay: " + ex.Message);
             return new { ok = false, error = "Could not reach the relay" };
         }
+        finally { _sending.Release(); }
     }
 
     /// <summary>Once per run: catch up on the last 12 hours, then say hello.</summary>

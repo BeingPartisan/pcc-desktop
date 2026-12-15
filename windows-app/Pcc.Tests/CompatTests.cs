@@ -180,6 +180,62 @@ public class SyncServiceTests
     }
 
     [Fact]
+    public async Task An_old_hello_from_the_catch_up_is_not_answered()
+    {
+        using var t = new TempFolder();
+        var log = new Log(new AppPaths(t.Path));
+        var relay = new FakeRelay();
+        var got = new List<string>();
+        var a = new SyncService(relay, log, (_, _) => { }, Path.Combine(t.Path, "a.json"), s => s, s => s, () => false);
+        var b = new SyncService(relay, log, (n, _) => got.Add(n), Path.Combine(t.Path, "b.json"), s => s, s => s, () => false);
+        await a.Join("SYNC-ANDY-CHMP-2345-ABCD-EFGH-JKLM");
+        await b.Join("SYNC-ANDY-CHMP-2345-ABCD-EFGH-JKLM");
+        relay.Sent.Clear();
+        await a.Send(J("{\"type\":\"hello\"}"));
+        var (topic, message) = relay.Sent.Single();
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        // Godfather's phone said hello an hour ago: replayed by the catch-up, it must not ask for a snapshot.
+        b.Handle(new RelayEvent("old", topic, message, now - 3600));
+        Assert.DoesNotContain("onSyncReceived", got);
+        Assert.Contains("onSyncDevices", got);   // still counts as seen
+        // One saying hello just now does.
+        relay.Sent.Clear();
+        await a.Send(J("{\"type\":\"hello\"}"));
+        b.Handle(new RelayEvent("new", relay.Sent.Single().topic, relay.Sent.Single().message, now - 5));
+        Assert.Contains("onSyncReceived", got);
+    }
+
+    [Fact]
+    public async Task Sends_go_one_at_a_time()
+    {
+        using var t = new TempFolder();
+        var log = new Log(new AppPaths(t.Path));
+        var relay = new SlowRelay();
+        var a = new SyncService(relay, log, (_, _) => { }, Path.Combine(t.Path, "a.json"), s => s, s => s, () => false);
+        await a.Join("SYNC-ANDY-CHMP-2345-ABCD-EFGH-JKLM");
+        var big = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6000));
+        var msg = J($"{{\"type\":\"snapshot\",\"items\":[{{\"c\":\"notes\",\"id\":\"n1\",\"text\":\"{big}\"}}]}}");
+        await Task.WhenAll(a.Send(msg), a.Send(msg), a.Send(msg));
+        Assert.Equal(1, relay.MostAtOnce);
+    }
+
+    /// <summary>A relay that takes a moment per message and notes how many were in flight together.</summary>
+    sealed class SlowRelay : IRelay
+    {
+        int _now; public int MostAtOnce;
+        public async Task<JsonElement> Publish(string topic, object payload)
+        {
+            int n = Interlocked.Increment(ref _now);
+            lock (this) MostAtOnce = Math.Max(MostAtOnce, n);
+            await Task.Delay(15);
+            Interlocked.Decrement(ref _now);
+            return JsonDocument.Parse("{}").RootElement.Clone();
+        }
+        public Task<List<RelayEvent>> Poll(string topic, string since) => Task.FromResult(new List<RelayEvent>());
+        public void Refresh() { }
+    }
+
+    [Fact]
     public async Task The_code_is_saved_protected_and_comes_back()
     {
         using var t = new TempFolder();

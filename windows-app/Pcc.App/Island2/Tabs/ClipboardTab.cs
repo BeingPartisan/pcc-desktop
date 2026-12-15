@@ -207,7 +207,7 @@ sealed class ClipboardTab : Tab
             Filter.Links => ("Globe", "No links yet", "Copy a web address and it shows here."),
             Filter.Images => ("Image", "No images yet", "Copy a picture in File Explorer and it shows here."),
             Filter.Files => ("Folder", "No files yet", "Copy files in File Explorer to paste them again from here."),
-            Filter.Pinned => ("Pin", "Nothing pinned", "Pin a card to keep it while PCC runs."),
+            Filter.Pinned => ("Pin", "Nothing pinned", "Pin a card to keep it, even after PCC restarts."),
             Filter.Snippets => ("Bookmark", "No snippets yet", "Bookmark a text card and it stays here, even after PCC closes."),
             _ => ("Copy", "Copy anything", "Ctrl+C, and it lands here. Pin the ones you keep."),
         };

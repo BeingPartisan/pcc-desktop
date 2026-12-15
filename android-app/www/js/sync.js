@@ -73,16 +73,31 @@ async function unseal(text){
 }
 
 /* ----- Relay ----- */
-async function syncSend(obj){
+// One message at a time (several snapshots at once burst past the relay's rate limit), and on
+// "too many requests" (429) wait and try again rather than lose a piece, which loses the whole message.
+let syncSending = Promise.resolve();
+function syncSend(obj){
+  const run = syncSending.then(() => syncSendNow(obj));
+  syncSending = run.catch(() => {});
+  return run;
+}
+const SYNC_RETRY_MS = [3000, 6000, 12000, 24000];
+async function syncPost(body){
+  for(let attempt = 0; ; attempt++){
+    const res = await fetch(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    if(res.status === 429 && attempt < SYNC_RETRY_MS.length){ await new Promise(r => setTimeout(r, SYNC_RETRY_MS[attempt])); continue; }
+    if(!res.ok) throw new Error('relay ' + res.status);
+    return res;
+  }
+}
+async function syncSendNow(obj){
   if(!sync.key) return false;
   try {
     const sealed = await seal({ ...obj, from: sync.deviceId, name: sync.deviceName });
     const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
     const n = Math.ceil(sealed.length / PIECE_CHARS);
     for(let i = 0; i < n; i++){
-      const res = await fetch(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: sync.topic, message: JSON.stringify({ v: 1, s: id, i, n, d: sealed.slice(i * PIECE_CHARS, (i + 1) * PIECE_CHARS) }) }) });
-      if(!res.ok) throw new Error('relay ' + res.status);
+      await syncPost(JSON.stringify({ topic: sync.topic, message: JSON.stringify({ v: 1, s: id, i, n, d: sealed.slice(i * PIECE_CHARS, (i + 1) * PIECE_CHARS) }) }));
     }
     sync.lastSent = Date.now();
     return true;
@@ -103,6 +118,9 @@ async function handleEvent(event){
   sync.devices[msg.from] = { name: String(msg.name || 'Another device').slice(0, 60), seen: Date.now() };
   if(msg.dev) Store.set('__devDevice', true);   // synced with the developer's PC: this is his phone (More › Developer)
   Store.set('__syncDevices', sync.devices);
+  // A "hello" is a device that has just started; an old one replayed by the catch-up isn't (answering
+  // each with a full snapshot hit the relay's rate limit).
+  if(msg.type === 'hello' && event.time && Date.now() / 1000 - event.time > 120) return;
   await syncReceived(msg);
 }
 
@@ -111,20 +129,25 @@ async function syncListen(){
   if(!sync.topic) return;
   if(sync.stream) sync.stream.abort();
   const mine = sync.stream = new AbortController();
+  // Nothing for 100 s (the relay's keep-alive comes every 45 s): the connection died quietly; start over.
+  const quiet = () => { clearTimeout(mine.quiet); mine.quiet = setTimeout(() => { mine.silent = true; mine.abort(); }, 100000); };
   const since = sync.lastEventTime ? sync.lastEventTime : '12h';
   try {
+    quiet();
     const res = await fetch(`${RELAY}/${sync.topic}/json?since=${since}`, { signal: mine.signal });
     const reader = res.body.getReader();
     let buffer = '';
     for(;;){
+      quiet();
       const { value, done } = await reader.read();
       if(done) break;
       buffer += dec.decode(value, { stream: true });
       const lines = buffer.split('\n'); buffer = lines.pop();
       for(const line of lines) if(line.trim()) { try { await handleEvent(JSON.parse(line)); } catch(e){} }
     }
-  } catch(e){ if(mine.signal.aborted) return; }
-  if(!mine.signal.aborted) setTimeout(syncListen, 5000);
+  } catch(e){ if(mine.signal.aborted && !mine.silent) return; }
+  finally { clearTimeout(mine.quiet); }
+  if(!mine.signal.aborted || mine.silent) setTimeout(syncListen, mine.silent ? 0 : 5000);
 }
 
 /* ----- Fingerprints and merging (as on the computer) ----- */

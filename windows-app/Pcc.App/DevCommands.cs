@@ -100,6 +100,13 @@ public static class DevCommands
                             case "remind": ih?.Reminders?.Add(arg == "" ? "stretch in 1 min" : arg); break;
                             case "save": ih?.Shelf?.ToggleSaved(arg == "" ? "Champ's test snippet" : arg); break;
                             case "clips": ih?.Shelf?.SetFilter(arg == "" ? "all" : arg); break;
+                            // A clip without touching the real clipboard: "cliptest add <text>", "cliptest pin <text>", "cliptest list".
+                            case "cliptest" when ih?.Shelf is { } sh:
+                                var ca = arg.Split(' ', 2); string ct = ca.Length > 1 ? ca[1] : "Champ's test clip";
+                                if (ca[0] == "add") sh.AddClipForTest(ct);
+                                else if (ca[0] == "pin") sh.TogglePin("text\u0001" + ct);
+                                log.Info("dev", "clips: " + string.Join(" | ", sh._clips.Select(c => (c.Pinned ? "[pinned] " : "") + c.Text)));
+                                break;
                             case "notes": ih?.Notifications?.AddTest(int.TryParse(arg, out var nn) ? nn : 12); break;
                             case "state": foreach (var ni in host.NewIslands) log.Info("dev", "island state: " + ni.Describe() + " | front " + Pcc.App.Platform.Foreground.Current); break;
                             case "update": ih?.SetUpdate(new Pcc.Core.Island.IslandUpdate(arg == "" ? "available" : arg, "3.0.1", 40)); break;

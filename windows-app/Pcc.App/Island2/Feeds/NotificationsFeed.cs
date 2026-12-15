@@ -97,7 +97,6 @@ sealed partial class IslandFeed
 sealed partial class SkiaIsland
 {
     readonly Dictionary<string, SKImage?> _noticeIcons = new();
-    readonly HashSet<string> _pins = new();          // pinned clipboard cards (by key), kept while PCC runs
     System.Windows.Threading.DispatcherTimer? _attach;
     bool _notesWired, _shelfWired;
 
@@ -116,21 +115,12 @@ sealed partial class SkiaIsland
         };
         Feed.ShelfClearAll = () => _host.IslandCtl?.Shelf?.ClearShelf();
 
-        ClipItem? Find(string key) => _host.IslandCtl?.Shelf?._clips.FirstOrDefault(c => c.Kind + "\u0001" + c.Text == key);
+        ClipItem? Find(string key) => _host.IslandCtl?.Shelf?._clips.FirstOrDefault(c => c.Key == key);
         Feed.ClipCopy = key => { if (Find(key) is { } c) _host.IslandCtl!.Shelf!.CopyBack(c); };
-        Feed.ClipRemove = key =>
-        {
-            if (_host.IslandCtl?.Shelf is not { } s || Find(key) is not { } c) return;
-            s._clips.Remove(c); _pins.Remove(key); s.Bump();
-        };
-        Feed.ClipPin = key => { if (!_pins.Remove(key)) _pins.Add(key); BuildClips(); };
+        Feed.ClipRemove = key => _host.IslandCtl?.Shelf?.RemoveClip(key);
+        Feed.ClipPin = key => _host.IslandCtl?.Shelf?.TogglePin(key);
         Feed.ClipSnippet = key => { if (Find(key) is { } c && c.Kind != "files") _host.IslandCtl!.Shelf!.ToggleSaved(c.Text); };
-        Feed.ClipClearUnpinned = () =>
-        {
-            if (_host.IslandCtl?.Shelf is not { } s) return;
-            s._clips.RemoveAll(c => !_pins.Contains(c.Kind + "\u0001" + c.Text));
-            s.Bump();
-        };
+        Feed.ClipClearUnpinned = () => _host.IslandCtl?.Shelf?.ClearUnpinned();
         Feed.SnippetCopy = t => _host.IslandCtl?.Shelf?.CopySnippet(t);
         Feed.SnippetRemove = t => { if (_host.IslandCtl?.Shelf is { } s && s.IsSaved(t)) s.ToggleSaved(t); };
 
@@ -203,7 +193,7 @@ sealed partial class SkiaIsland
     void BuildClips()
     {
         if (_host.IslandCtl?.Shelf is not { } s) return;
-        Feed.Clips = s._clips.Select(c => new ClipSnap(c.Kind, c.Text, c.Files, new DateTimeOffset(c.At), _pins.Contains(c.Kind + "\u0001" + c.Text))).ToArray();
+        Feed.Clips = s._clips.Select(c => new ClipSnap(c.Kind, c.Text, c.Files, new DateTimeOffset(c.At), c.Pinned)).ToArray();
         Feed.Snippets = s._snippets.Where(t => !string.IsNullOrWhiteSpace(t)).ToArray();
     }
 }

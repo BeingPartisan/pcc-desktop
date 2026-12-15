@@ -19,7 +19,10 @@ using Pcc.Core;
 
 namespace Pcc.App.Island;
 
-public sealed record ClipItem(string Kind, string Text, string[] Files, DateTime At);
+public sealed record ClipItem(string Kind, string Text, string[] Files, DateTime At, bool Pinned = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public string Key => Kind + "\u0001" + Text;
+}
 
 public sealed class IslandShelf : IIslandTab
 {
@@ -32,6 +35,9 @@ public sealed class IslandShelf : IIslandTab
     readonly Log _log;
     readonly List<string> _shelf = new();
     internal readonly List<ClipItem> _clips = new();
+    // Pinned clips: the only part of the clipboard kept across restarts, encrypted for this Windows user.
+    // The rest of the history is never written to disk, on purpose.
+    readonly Pcc.App.Platform.Secrets.FileSecret? _pinFile;
     string _filter = "all";
     int _version;
     DateTime _ignoreClipUntil = DateTime.MinValue;
@@ -39,9 +45,15 @@ public sealed class IslandShelf : IIslandTab
     public event Action? Changed;
     public bool ClipboardOn { get; set; } = true;
 
-    public IslandShelf(string file, Log log, string? snippetsFile = null)
+    public IslandShelf(string file, Log log, string? snippetsFile = null, string? pinsFile = null)
     {
         _file = file; _log = log;
+        if (pinsFile != null)
+        {
+            _pinFile = new Pcc.App.Platform.Secrets.FileSecret(pinsFile, "pcc-island-clip-pins");
+            try { if (_pinFile.Load() is string j) _clips.AddRange((JsonSerializer.Deserialize<ClipItem[]>(j) ?? []).Select(c => c with { Pinned = true })); }
+            catch (Exception ex) { _log.Warn("clipboard", "couldn't read pinned clips: " + ex.Message); }
+        }
         if (snippetsFile != null)
         {
             _snipFile = new Pcc.App.Platform.Secrets.FileSecret(snippetsFile, "pcc-island-snippets");
@@ -212,9 +224,11 @@ public sealed class IslandShelf : IIslandTab
             else if (data.GetDataPresent(DataFormats.UnicodeText) && data.GetData(DataFormats.UnicodeText) is string t && t.Trim() != "")
                 item = new ClipItem(LooksLikeLink(t) ? "link" : "text", t.Length > 20000 ? t[..20000] : t, [], DateTime.Now);
             if (item == null) return;
-            _clips.RemoveAll(c => c.Kind == item.Kind && c.Text == item.Text);
-            _clips.Insert(0, item);
-            while (_clips.Count > MaxClips) _clips.RemoveAt(_clips.Count - 1);
+            bool wasPinned = _clips.Any(c => c.Key == item.Key && c.Pinned);
+            _clips.RemoveAll(c => c.Key == item.Key);
+            _clips.Insert(0, item with { Pinned = wasPinned });
+            // Too many: the oldest unpinned ones go (pins stay).
+            while (_clips.Count > MaxClips && _clips.FindLastIndex(c => !c.Pinned) is var i and >= 0) _clips.RemoveAt(i);
             Bump();
         }
         catch { /* the clipboard is busy; next time */ }
@@ -235,7 +249,34 @@ public sealed class IslandShelf : IIslandTab
         catch (Exception ex) { _log.Warn("clipboard", "couldn't copy: " + ex.Message); }
     }
 
-    public void ClearClips() { _clips.Clear(); Bump(); }
+    public void ClearClips() { _clips.Clear(); SavePins(); Bump(); }
+
+    /// <summary>Pins or unpins a clip by its key.</summary>
+    internal void TogglePin(string key)
+    {
+        int i = _clips.FindIndex(c => c.Key == key);
+        if (i < 0) return;
+        _clips[i] = _clips[i] with { Pinned = !_clips[i].Pinned };
+        SavePins(); Bump();
+    }
+
+    internal void RemoveClip(string key)
+    {
+        if (_clips.RemoveAll(c => c.Key == key) > 0) { SavePins(); Bump(); }
+    }
+
+    internal void ClearUnpinned() { _clips.RemoveAll(c => !c.Pinned); Bump(); }
+
+    /// <summary>Dev command only: a text clip as if it had been copied, without touching the real clipboard.</summary>
+    internal void AddClipForTest(string text) { _clips.RemoveAll(c => c.Key == "text\u0001" + text); _clips.Insert(0, new ClipItem("text", text, [], DateTime.Now)); Bump(); }
+
+    void SavePins()
+    {
+        if (_pinFile == null) return;
+        var pins = _clips.Where(c => c.Pinned).ToArray();
+        try { _pinFile.Save(pins.Length == 0 ? null : JsonSerializer.Serialize(pins)); }
+        catch (Exception ex) { _log.Warn("clipboard", "couldn't save pinned clips: " + ex.Message); }
+    }
 
     // ===== Saved snippets =====
 

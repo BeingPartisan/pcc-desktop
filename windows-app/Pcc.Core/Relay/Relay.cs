@@ -38,6 +38,7 @@ public sealed class NtfyRelay : IRelay, IDisposable
     const int CatchUpSeconds = 10 * 60;            // first start: the last 10 minutes
     const int RelayKeepsSeconds = 12 * 60 * 60 - 120;  // the relay keeps messages about 12 hours
     static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(100), ConnectLimit = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan[] RateLimitRetries = [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(24)];
 
     readonly HttpClient _http;
     readonly string _url;
@@ -181,11 +182,23 @@ public sealed class NtfyRelay : IRelay, IDisposable
     {
         var message = payload is string s ? s : JsonSerializer.Serialize(payload, Json.Options);
         var body = JsonSerializer.Serialize(new { topic, message }, Json.Options);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var res = await _http.PostAsync(_url, new StringContent(body, Encoding.UTF8, "application/json"), cts.Token);
-        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Relay answered {(int)res.StatusCode}");
-        try { using var d = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token)); return d.RootElement.Clone(); }
-        catch { return JsonDocument.Parse("{}").RootElement.Clone(); }
+        // "Too many requests" (429): the relay lets a burst through, then about one every few seconds.
+        // Wait and try again rather than lose the message (a lost piece loses a whole sync message).
+        for (int attempt = 0; ; attempt++)
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var res = await _http.PostAsync(_url, new StringContent(body, Encoding.UTF8, "application/json"), cts.Token);
+            if ((int)res.StatusCode == 429 && attempt < RateLimitRetries.Length)
+            {
+                var wait = res.Headers.RetryAfter?.Delta is { } ra && ra > TimeSpan.Zero && ra < TimeSpan.FromSeconds(60) ? ra : RateLimitRetries[attempt];
+                _log.Info("relay", $"the relay asked to slow down; trying again in {wait.TotalSeconds:0} s");
+                await Task.Delay(wait);
+                continue;
+            }
+            if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Relay answered {(int)res.StatusCode}");
+            try { using var d = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token)); return d.RootElement.Clone(); }
+            catch { return JsonDocument.Parse("{}").RootElement.Clone(); }
+        }
     }
 
     /// <summary>What a channel still holds (the relay keeps about 12 hours), without staying connected.</summary>

@@ -18,7 +18,7 @@ sealed class IslandScene : IOverlayScene
     readonly PccLook _look = new();
     readonly PetPainter _pet = new();
     readonly ComposeBar _compose;
-    float _composeH;
+    float _composeH, _chatA;
     /// <summary>Asks the window to drag these files out (runs Windows' drag loop between frames).</summary>
     public Action<string[]>? DragOutWanted;
     SKPoint _downAt;
@@ -48,7 +48,8 @@ sealed class IslandScene : IOverlayScene
         _m.Allowed = p => _tabs.TryGetValue(p, out var t) && t.Available;
         _compose = new ComposeBar(_k, feed);
         feed.StartReply = ch => _compose.Reply(ch, _now);
-        _m.HeightOf = p => (_tabs.TryGetValue(p, out var t) ? t.Height : 150) + _compose.Height(p);
+        // Replying to someone: just the tab bar and the chat (the page steps aside).
+        _m.HeightOf = p => (_compose.ChatMode(p) ? 34 : _tabs.TryGetValue(p, out var t) ? t.Height : 150) + _compose.Height(p);
         _m.Start(_tabs.Keys.FirstOrDefault(p => p != Panel.Media));
     }
 
@@ -213,8 +214,10 @@ sealed class IslandScene : IOverlayScene
         if (!_m.Allowed(_m.Panel) && _m.Mode == Mode.Expanded && _tabs.Keys.FirstOrDefault(_m.Allowed) is var first) _m.SelectTab(first);
 
         _compose.Step(_m.Panel, _now, _m.Mode == Mode.Expanded);
-        float chNow = _compose.Height(_m.Panel);
+        float chNow = _compose.Height(_m.Panel) + (_compose.ChatMode(_m.Panel) ? 10000 : 0);
         if (MathF.Abs(chNow - _composeH) > 0.5f) { _composeH = chNow; _m.Refresh(); }
+        _chatA = _k.Smooth(_chatA, _compose.ChatMode(_m.Panel) ? 1 : 0, 14);
+        if (_compose.Animating(_now) || (_chatA > 0.002f && _chatA < 0.998f)) _animating = true;
         _m.Step((float)dt);
         if (_m.Mode == Mode.Expanded && _tabs.TryGetValue(_m.Panel, out var tab)) tab.Step(_k.Dt);
         return _m.Moving || _animating || timing || inZone;
@@ -282,7 +285,19 @@ sealed class IslandScene : IOverlayScene
             int hits = _k.HitCount, save = c.Save();
             float cbh = _compose.Height(_m.Panel);
             var tr = r; tr.Bottom -= cbh;
-            try { tab.Draw(c, tr, x); if (cbh > 0) _compose.Draw(c, new SKRect(r.Left, tr.Bottom, r.Right, r.Bottom), _m.Panel, x, _now); }
+            try
+            {
+                // The page fades out of the way while a chat is open (and its buttons stop catching clicks).
+                if (_chatA < 0.98f)
+                {
+                    int th = _k.HitCount, ts = c.Save();
+                    c.ClipRect(tr);
+                    tab.Draw(c, tr, x * (1 - _chatA));
+                    c.RestoreToCount(ts);
+                    if (_chatA > 0.3f) _k.DropHitsFrom(th);
+                }
+                if (cbh > 0) _compose.Draw(c, new SKRect(r.Left, tr.Bottom, r.Right, r.Bottom), _m.Panel, x, _now);
+            }
             catch (Exception e) { _k.Text(c, "This tab hit a problem: " + e.Message, r.Left + 22, r.Top + 60, SKTextAlign.Left, _k.Caption, Kit.T(153, x)); }
             finally { c.RestoreToCount(save); }
             if (!expanded) _k.DropHitsFrom(hits);

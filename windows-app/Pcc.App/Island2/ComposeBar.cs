@@ -91,16 +91,33 @@ sealed class ComposeBar
 
     int NudgeRows(string[] n) { var l = NudgeLayout(n); return l.Count == 0 ? 0 : l.Max(e => e.Row) + 1; }
 
+    const float Bubble = 32;   // a chat bubble (26) and the gap under it
+
+    /// <summary>Replying to someone on Today or Messages: the page steps aside and the island fits the chat.</summary>
+    public bool ChatMode(Panel p) => Focused && Channel && p is Panel.Chat or Panel.Widgets && Modes(p).Count > 0;
+
+    double _chatSince = -10;
+    bool _wasChat;
+
+    /// <summary>The chat opening: item k fades in and rises from a little below, one after another.</summary>
+    (float A, float Dy) Rise(double now, double delay, float from = 10)
+    {
+        float t = (float)Math.Clamp((now - _chatSince - delay) / 0.26, 0, 1);
+        float e = 1 - MathF.Pow(1 - t, 3);   // ease out
+        return (e, (1 - e) * from);
+    }
+
     /// <summary>The bar's height on this tab (0 when the tab has none).</summary>
     public float Height(Panel p)
     {
         var modes = Modes(p);
         if (modes.Count == 0) return 0;
-        float h = 34 + 12;                                  // input row + bottom margin
-        if (modes.Count > 1) h += 28 + 8;                   // modes and people
-        h += Thread().Length * 26;
+        float h = 34 + 14;                                  // input row + bottom margin
+        if (modes.Count > 1) h += 28 + 10;                  // modes and people
+        if (ChatMode(p)) h += 4;                            // a little air above the chat
+        h += Thread().Length * Bubble;
         int rows = NudgeRows(Nudges());
-        if (rows > 0) h += rows * 28 + 4;
+        if (rows > 0) h += rows * 30 + 6;
         return h;
     }
 
@@ -118,7 +135,13 @@ sealed class ComposeBar
         }
         if (_note != "" && now > _noteUntil) _note = "";
         if (Focused && (!expanded || modes.Count == 0)) Stop();
+        bool chat = ChatMode(p);
+        if (chat && !_wasChat) _chatSince = now;
+        _wasChat = chat;
     }
+
+    /// <summary>Still animating the chat opening.</summary>
+    public bool Animating(double now) => _wasChat && now - _chatSince < 0.8;
 
     void SetMode(string id)
     {
@@ -163,22 +186,30 @@ sealed class ComposeBar
         var mode = modes.FirstOrDefault(m => m.Id == _mode) ?? modes[0];
         float L = area.Left + 14, R = area.Right - 14, y = area.Top;
 
-        if (modes.Count > 1) { DrawModes(c, modes, mode, L, R, y + 14, a); y += 28 + 8; }
+        bool chat = ChatMode(p);
+        if (chat) y += 4;
+        if (modes.Count > 1) { DrawModes(c, modes, mode, L, R, y + 14, a); y += 28 + 10; }
 
         // The chat: theirs on the left (grey, name dimmed), yours on the right (blue).
+        int k = 0;
         foreach (var t in Thread())
         {
+            var (ra, dy) = chat ? Rise(now, 0.04 + 0.045 * k++) : (1f, 0f);
+            float a0 = a; a *= ra;
+            c.Save(); c.Translate(0, dy);
             float maxW = (R - L) * 0.8f;
             string from = t.Mine ? "" : t.From + "  ";
             float fw = K.Measure(K.Caption, from);
             string body = K.Ellipsize(t.Text, K.Caption, maxW - 20 - fw);
             float w = fw + K.Measure(K.Caption, body) + 20;
-            var b = t.Mine ? SKRect.Create(R - w, y, w, 22) : SKRect.Create(L, y, w, 22);
-            K.Round(c, b, 11, t.Mine ? Kit.A(MineBlue, 255 * a) : Kit.Wh(23, a));
-            float tx = b.Left + 10;
+            w += 4;
+            var b = t.Mine ? SKRect.Create(R - w, y, w, 26) : SKRect.Create(L, y, w, 26);
+            K.Round(c, b, 13, t.Mine ? Kit.A(MineBlue, 255 * a) : Kit.Wh(23, a));
+            float tx = b.Left + 12;
             if (from != "") { K.Text(c, from, tx, b.MidY + 4, SKTextAlign.Left, K.Caption, Kit.A(Tone(t.From), 230 * a)); tx += fw; }
             K.Text(c, body, tx, b.MidY + 4, SKTextAlign.Left, K.Caption, t.Mine ? Kit.A(SKColors.White, 255 * a) : Kit.T(230, a));
-            y += 26;
+            c.Restore(); a = a0;
+            y += Bubble;
         }
 
         // Quick replies: outlined, with a reply arrow, so they never look like the people above.
@@ -188,9 +219,12 @@ sealed class ComposeBar
         {
             foreach (var (i, nx, row, w) in lay)
             {
-                var r = SKRect.Create(L + nx, y + row * 28, w, 24);
+                var r = SKRect.Create(L + nx, y + row * 30, w, 24);
                 float hv = K.Hover(Hit.ComposeNudge, r, i), pr = K.Press(Hit.ComposeNudge, r, i);
+                var (na, ndy) = chat ? Rise(now, 0.15 + 0.025 * i, 6) : (1f, 0f);
+                float a0 = a; a *= na;
                 c.Save();
+                c.Translate(0, ndy);
                 float sc = 1 - 0.06f * pr; c.Scale(sc, sc, r.MidX, r.MidY);
                 if (hv > 0.01f) K.Round(c, r, 12, Kit.Wh((int)(26 * hv), a));
                 K.StrokeP.StrokeWidth = 1; K.StrokeP.Color = Kit.T(64 + (int)(40 * hv), a);
@@ -198,10 +232,10 @@ sealed class ComposeBar
                 c.DrawRoundRect(o, K.R(12), K.R(12), K.StrokeP);
                 K.Icon(c, "Reply", r.Left + 14, r.MidY, 12, Kit.T(150, a));
                 K.Text(c, nudges[i], r.Left + 24, r.MidY + 4, SKTextAlign.Left, K.Caption, Kit.T(215, a));
-                c.Restore();
+                c.Restore(); a = a0;
                 K.AddHit(Hit.ComposeNudge, r, i);
             }
-            y += (lay.Max(e => e.Row) + 1) * 28 + 4;
+            y += (lay.Max(e => e.Row) + 1) * 30 + 6;
         }
 
         // The input: a soft rounded field with the send chip at its right.

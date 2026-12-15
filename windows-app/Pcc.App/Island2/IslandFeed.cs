@@ -33,6 +33,7 @@ sealed partial class IslandFeed
     public volatile PccLookSnap? Look;
     /// <summary>PCC's closed-pill line when something's up and no music plays; null when all quiet.</summary>
     public volatile PillLine? Line;
+    public volatile HudSnap? Hud;
     /// <summary>System sound levels (n bands, 0..1) while PCC listens; null otherwise. Thread-safe.</summary>
     public Func<int, float[]?>? Bands;
 

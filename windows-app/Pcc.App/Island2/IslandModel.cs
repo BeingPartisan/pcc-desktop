@@ -32,6 +32,8 @@ sealed class IslandModel
     public bool Strip;
     /// <summary>Width of PCC's text line on the closed pill (0 = none).</summary>
     public float LineWidth;
+    /// <summary>A HUD moment's closed size (0 = none): 236 x 36 for volume / brightness, 380 x 72 for a notification.</summary>
+    public float HudW, HudH;
     public bool ShowTitle;          // closed music pill shows the title (280 wide)
 
     public float Q => Math.Clamp(Progress.Value, 0, 1);
@@ -100,7 +102,8 @@ sealed class IslandModel
 
     void Collapse()
     {
-        if (Mode == Mode.Compact) { W.SetTarget(ShowTitle ? 280 : 212); H.SetTarget(36); }
+        if (HudW > 0) { W.SetTarget(HudW); H.SetTarget(HudH); }
+        else if (Mode == Mode.Compact) { W.SetTarget(ShowTitle ? 280 : 212); H.SetTarget(36); }
         else if (LineWidth > 0) { W.SetTarget(LineWidth); H.SetTarget(36); }
         else if (Strip) { W.SetTarget(96); H.SetTarget(5); }
         else { W.SetTarget(128); H.SetTarget(32); }

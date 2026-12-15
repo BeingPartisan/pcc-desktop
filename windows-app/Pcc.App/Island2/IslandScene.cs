@@ -17,6 +17,10 @@ sealed class IslandScene : IOverlayScene
     readonly MediaTab _media;
     readonly PccLook _look = new();
     readonly PetPainter _pet = new();
+    HudSnap? _hud;
+    long _hudSeen;
+    double _hudUntil;
+    float _hudA;
     readonly Dictionary<Panel, Tab> _tabs = new();
     float _stageW = 480;
     double _now, _hoverSince = -1, _leftSince = -1;
@@ -88,7 +92,22 @@ sealed class IslandScene : IOverlayScene
             lineW = Math.Clamp(MathF.Ceiling(30 + tw + sw + 16 + 2), 150, 300);
         }
         if (MathF.Abs(lineW - _m.LineWidth) > 0.5f) { _m.LineWidth = lineW; _m.Refresh(); }
-        bool strip = media == null && line == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
+        // HUD moments (volume, brightness, a new notification) take over the closed island for a moment.
+        var hs = _feed.Hud;
+        if (hs != null && hs.Stamp != _hudSeen && _m.Mode != Mode.Expanded)
+        {
+            _hudSeen = hs.Stamp; _hud = hs;
+            _hudUntil = _now + (hs.Kind == "notice" ? 5 : 1.4);
+            float hw = hs.Kind == "notice" ? 380 : 236, hh = hs.Kind == "notice" ? 72 : 36;
+            if (_m.HudW != hw || _m.HudH != hh) { _m.HudW = hw; _m.HudH = hh; _m.Refresh(); }
+        }
+        if (_hud != null && (_now > _hudUntil || _m.Mode == Mode.Expanded))
+        {
+            _hud = null; _m.HudW = _m.HudH = 0; _m.Refresh();
+        }
+        _hudA = _k.Smooth(_hudA, _hud != null ? 1 : 0, 12);
+        if (_hud != null) _animating = true;
+        bool strip = _hud == null && media == null && line == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
         if (strip != _m.Strip) { _m.Strip = strip; _m.Refresh(); }
         _m.Top.SetTarget(notch || (strip && _m.Mode == Mode.Idle) ? 0 : IslandModel.TopOffset);
         bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded;
@@ -146,7 +165,7 @@ sealed class IslandScene : IOverlayScene
         if (_m.HasMusic)
         {
             _media.DrawBackground(c, r, onMedia, x, K, art);
-            float artAlpha = onMedia || !expanded ? 1 : K;
+            float artAlpha = (onMedia || !expanded ? 1 : K) * (expanded ? 1 : 1 - _hudA);
             _media.DrawArt(c, art, _m.ArtRadius.Value, onMedia, x, artAlpha);
             var lk = _feed.Look;
             if (lk != null && lk.Look != "off" && _look.Visible)
@@ -158,11 +177,21 @@ sealed class IslandScene : IOverlayScene
                     "rainbow" => Array.ConvertAll(Pcc.App.Island.MusicLook.Rainbow(Environment.TickCount64 / 1000.0), x => x.Sk()),
                     _ => lk.Album,
                 };
-                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K);
+                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K * (1 - _hudA));
             }
-            _media.DrawCompact(c, r, K, _m.ShowTitle, lk?.Bars == true ? _look : null);
+            _media.DrawCompact(c, r, K * (1 - _hudA), _m.ShowTitle, lk?.Bars == true ? _look : null);
         }
-        if (!_m.HasMusic && _m.LineWidth > 0 && _feed.Line is { } ln && K > 0.001f) DrawLine(c, r, ln, K);
+        if (_hud != null && _hudA > 0.001f)
+        {
+            float ha = _hudA * K;
+            switch (_hud.Kind)
+            {
+                case "volume": NpUi.VolumeHud(_k, c, r, ha, _hud.Level, _hud.Muted); break;
+                case "brightness": NpUi.BrightnessHud(_k, c, r, ha, (int)MathF.Round(_hud.Level * 100)); break;
+                case "notice" when _hud.Notice != null: NotificationsTab.DrawBanner(_k, c, r, _hud.Notice, ha); break;
+            }
+        }
+        else if (!_m.HasMusic && _m.LineWidth > 0 && _feed.Line is { } ln && K > 0.001f) DrawLine(c, r, ln, K);
         else _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
         if ((expanded || q > 0.3f) && x > 0.001f && _tabs.TryGetValue(_m.Panel, out var tab))
         {
@@ -286,6 +315,7 @@ sealed class IslandScene : IOverlayScene
             case Hit.Tab: _m.SelectTab((Panel)hit.Index); return;
             case Hit.Settings: _feed.Do(_feed.OpenSettings); return;
             case Hit.Body: if (_m.Mode != Mode.Expanded) _m.Open(); return;
+            case Hit.Notification when _m.Mode != Mode.Expanded: _m.Open(); _m.SelectTab(Panel.Notifications); return;
         }
         if (_m.Panel == Panel.Media && _media.Click(hit.Kind, hit.Index, pt, right)) return;
         if (_tabs.TryGetValue(_m.Panel, out var tab)) tab.Click(hit.Kind, hit.Index, pt, right);

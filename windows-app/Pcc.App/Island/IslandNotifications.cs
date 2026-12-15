@@ -61,6 +61,7 @@ public sealed class IslandNotifications : IIslandTab
         if (_notes.Count > Max) _notes.RemoveRange(Max, _notes.Count - Max);
         _version++;
         Changed?.Invoke();
+        if (n > 0) Arrived?.Invoke(_notes[0]);
     }
 
     public void MarkSeen() { if (Unseen == 0) return; Unseen = 0; Bump(); }

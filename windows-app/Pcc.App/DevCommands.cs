@@ -81,6 +81,7 @@ public static class DevCommands
                     case "island":
                         var isl = host.IslandWin;
                         var parts = rest.Split(' ', 2);
+                        if (parts[0] == "notes") { host.IslandCtl?.Notifications?.AddTest(parts.Length > 1 && int.TryParse(parts[1], out var tn) ? tn : 12); break; }
                         if (parts[0] == "update") { host.IslandCtl?.SetUpdate(new Pcc.Core.Island.IslandUpdate(parts.Length > 1 ? parts[1] : "available", "3.0.1", 40)); break; }
                         if (isl == null) { log.Info("dev", "island is off"); break; }
                         switch (parts[0])

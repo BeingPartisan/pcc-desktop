@@ -31,6 +31,7 @@ sealed partial class SkiaIsland : IDisposable
         media.Changed += OnMedia;
         OnMedia(media.Current);
         WirePccLook();
+        WireHud();
         WireNotifications(); WireControls(); WireWeb();
     }
 
@@ -46,6 +47,33 @@ sealed partial class SkiaIsland : IDisposable
     SKColor[] _album = { new(138, 180, 255), new(255, 143, 199), new(134, 198, 255) };
     bool _listening, _desktop, _mini, _hidden;
     System.Windows.Threading.DispatcherTimer? _lineTimer;
+
+    long _hudStamp;
+
+    void WireHud()
+    {
+        var ih = _host.IslandCtl;
+        if (ih == null) return;
+        if (ih._volume is { } vol)
+            vol.Changed += (v, muted, ours) =>
+            {
+                if (ours || !ih.PopupsOn) return;
+                Feed.Hud = new HudSnap("volume", v, muted, null, ++_hudStamp); Feed.Touch();
+            };
+        ih.Popped += p =>
+        {
+            if (p.Kind == "brightness" && p.Value is double b) { Feed.Hud = new HudSnap("brightness", (float)b, false, null, ++_hudStamp); Feed.Touch(); }
+        };
+        if (ih.Notifications is { } notes)
+            notes.Arrived += n =>
+            {
+                if (!ih.PopupsOn) return;
+                SKImage? icon = null;
+                try { icon = SkImages.From(IslandNotifications.AppIcon(n.AppId), 72); } catch { }
+                Feed.Hud = new HudSnap("notice", 0, false, new NoticeSnap(n.Order, n.App, n.AppId, n.Title, n.Body, new DateTimeOffset(n.At), icon, n.AppId != ""), ++_hudStamp);
+                Feed.Touch();
+            };
+    }
 
     void UpdateLine()
     {

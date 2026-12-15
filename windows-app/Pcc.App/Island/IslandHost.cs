@@ -133,7 +133,7 @@ public sealed class IslandHost
                 _signals.Popped += p =>
                 {
                     if (p.Kind == "brightness" && p.Value is double bv) foreach (var w in _wins) w.OnBrightness(bv);
-                    if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(p);
+                    if (_opt.Popups && !IsSnoozed) { foreach (var w in _wins) w.ShowPop(p); Popped?.Invoke(p); }
                 };
                 _signals.ClipboardChanged += () => Shelf?.OnClipboard();
                 _signals.InUse += (mic, cam) => { _micUse = mic; _camUse = cam; foreach (var w in _wins) w.SetInUse(mic, cam); Call?.SetUse(mic, cam); };
@@ -345,6 +345,9 @@ public sealed class IslandHost
     /// <summary>The dashboard's island state, merged (for the new Skia island).</summary>
     public event Action<JsonElement>? StateChanged;
     public event Action? OptionsChanged;
+    /// <summary>A system pop-up (brightness, caps lock...) while pop-ups are on and not snoozed (for the new island).</summary>
+    public event Action<Pop>? Popped;
+    public bool PopupsOn => _opt.Popups && !IsSnoozed;
     public IslandOptions Options => _opt;
     public JsonElement? State => _hasState ? Merge(_state) : null;
     public bool Notch => _settings.Get("islandNotch", false);

@@ -58,15 +58,49 @@ sealed class ComposeBar
 
     string[] Nudges() => Focused && Channel && _feed.Compose is { } s && s.ThreadFor == _mode ? s.Nudges : [];
 
+    // Four looks for four different things, so they can't be confused:
+    //   modes (Note, Task, Sum, Remind) = one segmented switch;  people = round initial avatars;
+    //   quick replies = outlined chips with a reply arrow;        your messages = soft blue bubbles.
+    const float Inner = 400 - 28;                           // the open island's width minus the side margins
+    static readonly SKColor MineBlue = new(76, 132, 255);
+    static readonly SKColor[] AvatarTones =
+    [
+        new(242, 139, 130), new(251, 188, 4), new(129, 201, 149), new(120, 217, 236),
+        new(138, 180, 248), new(197, 138, 249), new(255, 139, 203), new(253, 214, 99),
+    ];
+
+    static bool IsChannel(string id) => id is not ("note" or "task" or "sum" or "remind");
+    static SKColor Tone(string name) { int h = 0; foreach (char ch in name) h = h * 31 + char.ToLowerInvariant(ch); return AvatarTones[(h & 0x7fffffff) % AvatarTones.Length]; }
+    static string Initial(string name) { foreach (char ch in name) if (char.IsLetterOrDigit(ch)) return char.ToUpperInvariant(ch).ToString(); return "?"; }
+
+    /// <summary>Quick replies laid out in up to two rows (x offsets from the left edge, row, width).</summary>
+    List<(int I, float X, int Row, float W)> NudgeLayout(string[] nudges)
+    {
+        var o = new List<(int, float, int, float)>();
+        float x = 0; int row = 0;
+        for (int i = 0; i < nudges.Length; i++)
+        {
+            float w = K.Measure(K.Caption, nudges[i]) + 34;
+            if (x > 0 && x + w > Inner) { row++; x = 0; }
+            if (row > 1 || w > Inner) break;
+            o.Add((i, x, row, w));
+            x += w + 6;
+        }
+        return o;
+    }
+
+    int NudgeRows(string[] n) { var l = NudgeLayout(n); return l.Count == 0 ? 0 : l.Max(e => e.Row) + 1; }
+
     /// <summary>The bar's height on this tab (0 when the tab has none).</summary>
     public float Height(Panel p)
     {
         var modes = Modes(p);
         if (modes.Count == 0) return 0;
         float h = 34 + 12;                                  // input row + bottom margin
-        if (modes.Count > 1) h += 24 + 8;                   // mode chips
+        if (modes.Count > 1) h += 28 + 8;                   // modes and people
         h += Thread().Length * 26;
-        if (Nudges().Length > 0) h += 24 + 6;
+        int rows = NudgeRows(Nudges());
+        if (rows > 0) h += rows * 28 + 4;
         return h;
     }
 
@@ -129,47 +163,51 @@ sealed class ComposeBar
         var mode = modes.FirstOrDefault(m => m.Id == _mode) ?? modes[0];
         float L = area.Left + 14, R = area.Right - 14, y = area.Top;
 
-        if (modes.Count > 1)
-        {
-            float x = L, cy = y + 12;
-            for (int i = 0; i < modes.Count; i++)
-            {
-                float w = K.Measure(K.Caption, modes[i].Label) + 22;
-                if (x + w > R) break;
-                x = NpUi.Chip(K, c, x, cy, modes[i].Label, null, modes[i].Id == mode.Id, Hit.ComposeMode, a, i) + 6;
-            }
-            y += 24 + 8;
-        }
+        if (modes.Count > 1) { DrawModes(c, modes, mode, L, R, y + 14, a); y += 28 + 8; }
 
+        // The chat: theirs on the left (grey, name dimmed), yours on the right (blue).
         foreach (var t in Thread())
         {
-            string s = (t.Mine ? "" : t.From + ": ") + t.Text;
             float maxW = (R - L) * 0.8f;
-            s = K.Ellipsize(s, K.Caption, maxW - 18);
-            float w = K.Measure(K.Caption, s) + 18;
+            string from = t.Mine ? "" : t.From + "  ";
+            float fw = K.Measure(K.Caption, from);
+            string body = K.Ellipsize(t.Text, K.Caption, maxW - 20 - fw);
+            float w = fw + K.Measure(K.Caption, body) + 20;
             var b = t.Mine ? SKRect.Create(R - w, y, w, 22) : SKRect.Create(L, y, w, 22);
-            K.Round(c, b, 11, t.Mine ? Kit.A(Kit.Ink, 255 * a) : Kit.Wh(23, a));
-            K.Text(c, s, b.Left + 9, b.MidY + 4, SKTextAlign.Left, K.Caption, t.Mine ? Kit.A(Kit.Dark, 255 * a) : Kit.T(230, a));
+            K.Round(c, b, 11, t.Mine ? Kit.A(MineBlue, 255 * a) : Kit.Wh(23, a));
+            float tx = b.Left + 10;
+            if (from != "") { K.Text(c, from, tx, b.MidY + 4, SKTextAlign.Left, K.Caption, Kit.A(Tone(t.From), 230 * a)); tx += fw; }
+            K.Text(c, body, tx, b.MidY + 4, SKTextAlign.Left, K.Caption, t.Mine ? Kit.A(SKColors.White, 255 * a) : Kit.T(230, a));
             y += 26;
         }
 
+        // Quick replies: outlined, with a reply arrow, so they never look like the people above.
         var nudges = Nudges();
-        if (nudges.Length > 0)
+        var lay = NudgeLayout(nudges);
+        if (lay.Count > 0)
         {
-            float x = L, cy = y + 12;
-            for (int i = 0; i < nudges.Length; i++)
+            foreach (var (i, nx, row, w) in lay)
             {
-                float w = K.Measure(K.Caption, nudges[i]) + 22;
-                if (x + w > R) break;
-                x = NpUi.Chip(K, c, x, cy, nudges[i], null, false, Hit.ComposeNudge, a, i) + 6;
+                var r = SKRect.Create(L + nx, y + row * 28, w, 24);
+                float hv = K.Hover(Hit.ComposeNudge, r, i), pr = K.Press(Hit.ComposeNudge, r, i);
+                c.Save();
+                float sc = 1 - 0.06f * pr; c.Scale(sc, sc, r.MidX, r.MidY);
+                if (hv > 0.01f) K.Round(c, r, 12, Kit.Wh((int)(26 * hv), a));
+                K.StrokeP.StrokeWidth = 1; K.StrokeP.Color = Kit.T(64 + (int)(40 * hv), a);
+                var o = r; o.Inflate(-0.5f, -0.5f);
+                c.DrawRoundRect(o, K.R(12), K.R(12), K.StrokeP);
+                K.Icon(c, "Reply", r.Left + 14, r.MidY, 12, Kit.T(150, a));
+                K.Text(c, nudges[i], r.Left + 24, r.MidY + 4, SKTextAlign.Left, K.Caption, Kit.T(215, a));
+                c.Restore();
+                K.AddHit(Hit.ComposeNudge, r, i);
             }
-            y += 24 + 6;
+            y += (lay.Max(e => e.Row) + 1) * 28 + 4;
         }
 
         // The input: a soft rounded field with the send chip at its right.
         var box = new SKRect(L, y, R, y + 34);
-        float hv = K.Hover(Hit.ComposeInput, box);
-        K.Round(c, box, 17, Kit.Wh(Focused ? 31 : 18 + (int)(10 * hv), a));
+        float bh = K.Hover(Hit.ComposeInput, box);
+        K.Round(c, box, 17, Kit.Wh(Focused ? 31 : 18 + (int)(10 * bh), a));
         if (Focused) NpUi.OutlinePill(K, c, box, 17, a * 0.8f);
         string label = Button(mode);
         float bw = K.Measure(K.Caption, label) + 22;
@@ -177,6 +215,82 @@ sealed class ComposeBar
         bool live = _field.Text.Trim().Length > 0;
         NpUi.Chip(K, c, box.Right - 5 - bw, box.MidY, label, null, live, Hit.ComposeSend, a * (live ? 1 : 0.6f));
         _field.Draw(K, c, new SKRect(box.Left + 14, box.Top, box.Right - bw - 14, box.Bottom), a, Hint(mode), Focused, now);
+    }
+
+    /// <summary>The top row: the modes as one segmented switch, then the people as avatars (names when they fit).</summary>
+    void DrawModes(SKCanvas c, List<ComposeMode> modes, ComposeMode sel, float L, float R, float cy, float a)
+    {
+        float x = L;
+        var tools = new List<int>(); var people = new List<int>();
+        for (int i = 0; i < modes.Count; i++) (IsChannel(modes[i].Id) ? people : tools).Add(i);
+
+        if (tools.Count > 0)
+        {
+            float tw = tools.Sum(i => K.Measure(K.Caption, modes[i].Label) + 22) + 4;
+            var track = SKRect.Create(x, cy - 14, tw, 28);
+            K.Round(c, track, 14, Kit.Wh(18, a));
+            float sx = x + 2;
+            foreach (int i in tools)
+            {
+                float w = K.Measure(K.Caption, modes[i].Label) + 22;
+                var seg = SKRect.Create(sx, cy - 12, w, 24);
+                bool on = modes[i].Id == sel.Id;
+                float hv = K.Hover(Hit.ComposeMode, seg, i);
+                if (on) K.Round(c, seg, 12, Kit.A(Kit.Ink, 255 * a));
+                else if (hv > 0.01f) K.Round(c, seg, 12, Kit.Wh((int)(20 * hv), a));
+                K.Text(c, modes[i].Label, seg.MidX, cy + 4, SKTextAlign.Center, K.Caption, on ? Kit.A(Kit.Dark, 255 * a) : Kit.T(190, a));
+                K.AddHit(Hit.ComposeMode, seg, i);
+                sx += w;
+            }
+            x = track.Right;
+            if (people.Count > 0) { x += 9; K.Rect(c, SKRect.Create(x, cy - 9, 1, 18), Kit.T(46, a)); x += 9; }
+        }
+        if (people.Count == 0) return;
+
+        // Names next to every avatar when they all fit; otherwise avatars, with the chosen one's name.
+        const float D = 24;
+        float NameW(int i) => K.Measure(K.Caption, modes[i].Label);
+        float full = people.Sum(i => D + 6 + NameW(i) + 10) + (people.Count - 1) * 4;
+        bool names = x + full <= R;
+        float W(int i) => D + (names || modes[i].Id == sel.Id ? 6 + NameW(i) + 10 : 0);
+        // Who fits: the chosen person always, then the others in order, keeping room for a "+N" avatar.
+        var shown = people.ToList();
+        float Need(List<int> l, bool more) => l.Sum(W) + (l.Count - 1) * 4 + (more ? 4 + D : 0);
+        while (shown.Count > 1 && x + Need(shown, shown.Count < people.Count) > R)
+        {
+            int drop = shown.FindLastIndex(i => modes[i].Id != sel.Id);
+            if (drop < 0) break;
+            shown.RemoveAt(drop);
+        }
+        foreach (int i in shown)
+        {
+            var m = modes[i];
+            bool on = m.Id == sel.Id;
+            bool showName = names || on;
+            float w = W(i);
+            var hitR = SKRect.Create(x, cy - 14, w, 28);
+            float hv = K.Hover(Hit.ComposeMode, hitR, i);
+            if (on) K.Round(c, hitR, 14, Kit.Wh(30, a));
+            else if (hv > 0.01f) K.Round(c, hitR, 14, Kit.Wh((int)(16 * hv), a));
+            float ax = x + D / 2;
+            K.Circle(c, ax, cy, D / 2 - 2, Kit.A(Tone(m.Label), (on ? 255 : 200) * a));
+            K.Text(c, Initial(m.Label), ax, cy + 4, SKTextAlign.Center, K.Caption, Kit.A(new SKColor(20, 20, 24), 255 * a));
+            if (showName) K.Text(c, m.Label, x + D + 4, cy + 4, SKTextAlign.Left, K.Caption, on ? Kit.A(Kit.Ink, 255 * a) : Kit.T(170, a));
+            K.AddHit(Hit.ComposeMode, hitR, i);
+            x += w + 4;
+        }
+        int hidden = people.Count - shown.Count;
+        if (hidden > 0)
+        {
+            // "+N": picks the next person who isn't showing.
+            int at = Math.Max(0, people.FindIndex(i => modes[i].Id == sel.Id));
+            int next = Enumerable.Range(1, people.Count).Select(k => people[(at + k) % people.Count]).First(i => !shown.Contains(i));
+            var r = SKRect.Create(x, cy - D / 2, D, D);
+            float hv = K.Hover(Hit.ComposeMode, r, next);
+            K.Circle(c, r.MidX, cy, D / 2 - 1, Kit.Wh(26 + (int)(20 * hv), a));
+            K.Text(c, "+" + hidden, r.MidX, cy + 4, SKTextAlign.Center, K.Caption, Kit.T(210, a));
+            K.AddHit(Hit.ComposeMode, r, next);
+        }
     }
 
     public bool Click(Hit hit, int idx, Panel p, double now)

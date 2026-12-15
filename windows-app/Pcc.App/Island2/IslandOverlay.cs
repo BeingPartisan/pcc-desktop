@@ -30,6 +30,11 @@ interface IOverlayScene
     void Char(char c) { }
     void Key(int vk, bool ctrl) { }
     void FocusLost() { }
+    /// <summary>Files dragged over the island (dip, window space). Enter returns whether it takes them.</summary>
+    bool DragEnter(string[] files, float x, float y) => false;
+    void DragOver(float x, float y) { }
+    void DragLeave() { }
+    void Drop(string[] files, float x, float y) { }
 }
 
 /// <summary>Where the pointer is, in the island window's dip space, and whether it's over the window at all.</summary>
@@ -88,7 +93,7 @@ sealed class IslandOverlay : IDisposable
         _dirty = true;
     });
 
-    public string Describe() => $"win={_x},{_y} {_w}x{_h} scale={_scale} visible={_visible} through={_clickThrough} scene={(_scene as IslandScene)?.Describe()}";
+    public string Describe() => $"win={_x},{_y} {_w}x{_h} scale={_scale} visible={_visible} through={_clickThrough} scene={(_scene as IslandScene)?.Describe()} drop={(_dropError == "" ? "ok" : _dropError)}";
 
     public void SetVisible(bool on) => Post(() =>
     {
@@ -131,7 +136,13 @@ sealed class IslandOverlay : IDisposable
             _scale = GetDpiForWindow(_hwnd) / 96f;
             _gpu = new GpuSurface(_hwnd, _w, _h);
             _scene = _makeScene();
-            if (_scene is IslandScene isc) isc.KeyboardWanted = SetKeyboardNow;
+            if (_scene is IslandScene isc)
+            {
+                isc.KeyboardWanted = SetKeyboardNow;
+                // Dragging out blocks inside Windows' drag loop, so it runs between frames, not inside one.
+                isc.DragOutWanted = paths => Post(() => { try { OleDrag.DragOut(paths); } catch (Exception e) { Failed?.Invoke("drag: " + e.Message); } _pressed = false; _dirty = true; });
+            }
+            try { if (OleDrag.Register(_hwnd, new DropSink(this)) is { Length: > 0 } why) _dropError = why; } catch (Exception e) { _dropError = e.Message; }
             _wheel = new Pcc.App.Island.IslandWheel(_hwnd);
             _wheel.Enable(true);
             ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
@@ -139,10 +150,21 @@ sealed class IslandOverlay : IDisposable
         catch (Exception e) { _startError = e; _ready.Set(); return; }
         _ready.Set();
         Loop();
+        OleDrag.Revoke(_hwnd);
         _wheel?.Dispose();
         try { _gpu?.Dispose(); } catch { }
         s_all.TryRemove(_hwnd, out _);
         DestroyWindow(_hwnd);
+    }
+
+    /// <summary>Turns Windows' drag calls (screen pixels) into the scene's (dip, window space).</summary>
+    sealed class DropSink(IslandOverlay o) : IDropSink
+    {
+        (float, float) Dip(int x, int y) => ((x - o._x) / o._scale, (y - o._y) / o._scale);
+        public bool DragEnter(string[] files, int x, int y) { var (a, b) = Dip(x, y); o._dirty = true; return o._scene?.DragEnter(files, a, b) == true; }
+        public void DragOver(int x, int y) { var (a, b) = Dip(x, y); o._scene?.DragOver(a, b); }
+        public void DragLeave() => o._scene?.DragLeave();
+        public void Drop(string[] files, int x, int y) { var (a, b) = Dip(x, y); o._scene?.Drop(files, a, b); o._dirty = true; }
     }
 
     long _last = Stopwatch.GetTimestamp();
@@ -224,6 +246,7 @@ sealed class IslandOverlay : IDisposable
     }
 
     bool _pressed, _keyboard;
+    string _dropError = "";
 
     /// <summary>The island takes the keyboard only while you type in it (island thread).</summary>
     void SetKeyboardNow(bool on)

@@ -30,6 +30,8 @@ sealed class IslandModel
     public bool HasMusic;
     /// <summary>PCC's resting strip (96 x 5, flush with the top) instead of the 128 x 32 pill.</summary>
     public bool Strip;
+    /// <summary>PCC's mini rest (over PCC itself, or a maximised window with the shrink rule): "strip" 96x5, "handle" 96x18 (music look), "slim" 220x4; "" = not mini.</summary>
+    public string Mini = "";
     /// <summary>Width of PCC's text line on the closed pill (0 = none).</summary>
     public float LineWidth;
     /// <summary>A HUD moment's closed size (0 = none): 236 x 36 for volume / brightness, 380 x 72 for a notification.</summary>
@@ -106,6 +108,9 @@ sealed class IslandModel
     {
         if (HudW > 0) { W.SetTarget(HudW); H.SetTarget(HudH); }
         else if (PillW > 0) { W.SetTarget(PillW); H.SetTarget(36); }
+        else if (Mini == "handle") { W.SetTarget(96); H.SetTarget(18); }
+        else if (Mini == "slim") { W.SetTarget(220); H.SetTarget(4); }
+        else if (Mini == "strip") { W.SetTarget(96); H.SetTarget(5); }
         else if (Mode == Mode.Compact) { W.SetTarget(ShowTitle ? 280 : 212); H.SetTarget(36); }
         else if (LineWidth > 0) { W.SetTarget(LineWidth); H.SetTarget(36); }
         else if (Strip) { W.SetTarget(96); H.SetTarget(5); }

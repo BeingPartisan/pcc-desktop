@@ -19,9 +19,16 @@ public sealed class RelayFeatures : IDisposable
     static string Protect(string code) => Secrets.Protect(code, "PCC sync code");
     static string? Unprotect(string secret) => Secrets.Unprotect(secret, "PCC sync code");
 
+    readonly Log _log;
+
     public RelayFeatures(AppPaths paths, Log log, Bridge bridge, bool testCopy)
     {
-        Relay = new NtfyRelay(log);
+        _log = log;
+        Relay = new NtfyRelay(log) { SinceFile = paths.File("relay-since.txt") };
+        // A connection that slept through a sleep or a network change is usually dead without anyone noticing:
+        // open a fresh one straight away (it catches up on what arrived meanwhile).
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetwork;
         string? BroadcastKey() => paths.KeyFile("pcc-broadcast-key.pem");
         Messaging = new MessagingService(Relay, log, bridge.Emit, BroadcastKey, Relay.Restart);
         Sync = new SyncService(Relay, log, bridge.Emit, paths.File("sync.json"), Protect, Unprotect, () => BroadcastKey() != null);
@@ -62,5 +69,21 @@ public sealed class RelayFeatures : IDisposable
         })));
     }
 
-    public void Dispose() { Feedback.Dispose(); Relay.Dispose(); }
+    DateTime _lastKick;
+    void Kick(string why)
+    {
+        if (!Relay.Listening || DateTime.UtcNow - _lastKick < TimeSpan.FromSeconds(5)) return;
+        _lastKick = DateTime.UtcNow;
+        _log.Info("relay", "reconnecting after " + why);
+        Relay.Restart();
+    }
+    void OnPower(object? s, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) Kick("sleep"); }
+    void OnNetwork(object? s, EventArgs e) => Kick("a network change");
+
+    public void Dispose()
+    {
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPower;
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetwork;
+        Feedback.Dispose(); Relay.Dispose();
+    }
 }

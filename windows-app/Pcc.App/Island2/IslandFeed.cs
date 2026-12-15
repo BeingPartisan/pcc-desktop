@@ -42,6 +42,8 @@ sealed partial class IslandFeed
     public Action<string, string, bool>? ComposeSend;   // mode, text, isNudge
     /// <summary>Messages tab: reply to a chat in the text box (island thread).</summary>
     public Action<string>? StartReply;
+    /// <summary>Files dropped on the island (WPF thread): true = pin them in the Launcher, false = the Shelf.</summary>
+    public Action<string[], bool>? FilesDropped;
     /// <summary>System sound levels (n bands, 0..1) while PCC listens; null otherwise. Thread-safe.</summary>
     public Func<int, float[]?>? Bands;
 

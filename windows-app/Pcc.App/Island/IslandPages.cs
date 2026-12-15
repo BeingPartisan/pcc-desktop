@@ -62,6 +62,74 @@ public partial class IslandWindow
         return b;
     }
 
+    static bool IsChannelMode(string id) => id is not ("note" or "task" or "sum" or "remind");
+    static readonly SolidColorBrush MineBlue = Frozen(Color.FromRgb(76, 132, 255));
+    static readonly Color[] AvatarTones =
+    [
+        Color.FromRgb(242, 139, 130), Color.FromRgb(251, 188, 4), Color.FromRgb(129, 201, 149), Color.FromRgb(120, 217, 236),
+        Color.FromRgb(138, 180, 248), Color.FromRgb(197, 138, 249), Color.FromRgb(255, 139, 203), Color.FromRgb(253, 214, 99),
+    ];
+    static SolidColorBrush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+    static Color Tone(string name) { int h = 0; foreach (char ch in name) h = h * 31 + char.ToLowerInvariant(ch); return AvatarTones[(h & 0x7fffffff) % AvatarTones.Length]; }
+    static string Initial(string name) { foreach (char ch in name) if (char.IsLetterOrDigit(ch)) return char.ToUpperInvariant(ch).ToString(); return "?"; }
+    static SolidColorBrush Wh(byte a) => Frozen(Color.FromArgb(a, 255, 255, 255));
+
+    /// <summary>A clickable rounded piece with a hover tint (the island's own little buttons).</summary>
+    static Border Clickable(UIElement child, double radius, Brush rest, Brush hover, Action click, Thickness pad, Thickness margin)
+    {
+        var b = new Border { Child = child, CornerRadius = new CornerRadius(radius), Background = rest, Padding = pad, Margin = margin, Cursor = Cursors.Hand };
+        b.MouseEnter += (_, _) => b.Background = hover;
+        b.MouseLeave += (_, _) => b.Background = rest;
+        b.MouseLeftButtonUp += (_, e) => { e.Handled = true; click(); };
+        return b;
+    }
+
+    /// <summary>One segment of the modes switch (Note, Task, Sum, Remind).</summary>
+    static Border Segment(string label, bool on, Action click)
+    {
+        var t = new TextBlock { Text = label, FontSize = 12, FontWeight = FontWeights.Medium, Foreground = on ? Frozen(Color.FromRgb(11, 11, 11)) : Wh(0xC0) };
+        return Clickable(t, 12, on ? Frozen(Color.FromRgb(245, 245, 247)) : Brushes.Transparent, on ? Frozen(Color.FromRgb(255, 255, 255)) : Wh(0x18), click, new Thickness(11, 4, 11, 4), new Thickness(0));
+    }
+
+    /// <summary>A person: a coloured initial avatar and their name; the chosen one sits on a soft pill.</summary>
+    static double TextW(string s, double size) =>
+        new FormattedText(s, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(new FontFamily(new Uri("pack://application:,,,/"), "./Fonts/#Geist, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), size, Brushes.White, 1).WidthIncludingTrailingWhitespace * 1.06;
+
+    static Border PersonChip(string name, bool on, Action click, bool showName = true)
+    {
+        var tone = Tone(name);
+        var dot = new Grid { Width = 20, Height = 20, Margin = new Thickness(0, 0, 6, 0) };
+        dot.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Frozen(on ? tone : Color.FromArgb(0xC8, tone.R, tone.G, tone.B)) });
+        dot.Children.Add(new TextBlock { Text = Initial(name), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Frozen(Color.FromRgb(20, 20, 24)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(dot);
+        if (showName) row.Children.Add(new TextBlock { Text = name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = on ? Frozen(Color.FromRgb(245, 245, 247)) : Wh(0xAA), FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal });
+        else dot.Margin = new Thickness(0);
+        var chip = Clickable(row, 14, on ? Wh(0x1E) : Brushes.Transparent, on ? Wh(0x26) : Wh(0x10), click, showName ? new Thickness(3, 3, 10, 3) : new Thickness(3), new Thickness(0, 0, 4, 4));
+        if (!showName) chip.ToolTip = name;
+        return chip;
+    }
+
+    /// <summary>A quick reply: outlined, with a reply arrow, so it never looks like a person or a mode.</summary>
+    static Border ReplyChip(string text, Action click)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock { Text = "\uE97A", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = Wh(0x96), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 6, 0) });
+        row.Children.Add(new TextBlock { Text = text, FontSize = 12, Foreground = Wh(0xD8), VerticalAlignment = VerticalAlignment.Center });
+        var b = Clickable(row, 12, Brushes.Transparent, Wh(0x1A), click, new Thickness(9, 3, 11, 4), new Thickness(0, 0, 6, 6));
+        b.BorderBrush = Wh(0x40); b.BorderThickness = new Thickness(1);
+        return b;
+    }
+
+    /// <summary>A chat bubble's text: their name in their avatar colour, then the message.</summary>
+    static TextBlock BubbleText(string from, string text, bool mine)
+    {
+        var tb = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White };
+        if (!mine) tb.Inlines.Add(new System.Windows.Documents.Run(from + "  ") { Foreground = Frozen(Tone(from)), FontWeight = FontWeights.SemiBold });
+        tb.Inlines.Add(new System.Windows.Documents.Run(text));
+        return tb;
+    }
+
     Button ChipButton(string text, Action click, bool on = false)
     {
         var btn = new Button { Content = text, Style = (Style)FindResource("Chip"), Tag = on ? "on" : null };
@@ -408,11 +476,42 @@ public partial class IslandWindow
         _composeKey = key;
         ComposeModes.Children.Clear();
         if (modes.Count > 1)
-            foreach (var m in modes)
+        {
+            // Four looks for four things: modes = one segmented switch, people = initial avatars,
+            // quick replies = outlined chips with a reply arrow, your messages = blue bubbles.
+            void Pick(string id) { _composeMode = id; _composeKey = ""; RenderCompose(true); }
+            var tools = modes.Where(m => !IsChannelMode(m.Id)).ToList();
+            var people = modes.Where(m => IsChannelMode(m.Id)).ToList();
+            if (tools.Count > 0)
             {
-                string id = m.Id;
-                ComposeModes.Children.Add(ChipButton(m.Label, () => { _composeMode = id; _composeKey = ""; RenderCompose(true); }, on: id == _composeMode));
+                var seg = new StackPanel { Orientation = Orientation.Horizontal };
+                foreach (var m in tools) { string id = m.Id; seg.Children.Add(Segment(m.Label, id == _composeMode, () => Pick(id))); }
+                ComposeModes.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(0x1F, 255, 255, 255)), CornerRadius = new CornerRadius(14), Padding = new Thickness(2), Margin = new Thickness(0, 0, 8, 4), Child = seg });
+                if (people.Count > 0) ComposeModes.Children.Add(new Border { Width = 1, Height = 18, Background = new SolidColorBrush(Color.FromArgb(0x2E, 255, 255, 255)), Margin = new Thickness(0, 5, 8, 9), VerticalAlignment = VerticalAlignment.Top });
             }
+            // One row: names when they all fit, else avatars with the chosen one's name, and "+N" for the rest.
+            double avail = (ComposeBar.ActualWidth > 0 ? ComposeBar.ActualWidth : 372) - 12;
+            double used = tools.Count == 0 ? 0 : tools.Sum(m => TextW(m.Label, 12) + 22) + 4 + 8 + (people.Count > 0 ? 9 : 0);
+            double ChipW(ComposeMode m, bool name) => 3 + 20 + (name ? 6 + TextW(m.Label, 12) + 10 : 3) + 4;
+            bool names = used + people.Sum(m => ChipW(m, true)) <= avail;
+            var shown = people.ToList();
+            while (shown.Count > 1 && used + shown.Sum(m => ChipW(m, names || m.Id == _composeMode)) + (shown.Count < people.Count ? 28 : 0) > avail)
+            {
+                int drop = shown.FindLastIndex(m => m.Id != _composeMode);
+                if (drop < 0) break;
+                shown.RemoveAt(drop);
+            }
+            foreach (var m in shown) { string id = m.Id; ComposeModes.Children.Add(PersonChip(m.Label, id == _composeMode, () => Pick(id), names || id == _composeMode)); }
+            if (shown.Count < people.Count)
+            {
+                int at = Math.Max(0, people.FindIndex(m => m.Id == _composeMode));
+                var next = Enumerable.Range(1, people.Count).Select(k => people[(at + k) % people.Count]).First(m => !shown.Contains(m));
+                var more = new TextBlock { Text = "+" + (people.Count - shown.Count), FontSize = 11, Foreground = Wh(0xD2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var plus = Clickable(more, 12, Wh(0x1A), Wh(0x2E), () => Pick(next.Id), new Thickness(0), new Thickness(0, 0, 0, 4));
+                plus.Width = 24; plus.Height = 24; plus.ToolTip = string.Join(", ", people.Where(m => !shown.Contains(m)).Select(m => m.Label));
+                ComposeModes.Children.Add(plus);
+            }
+        }
         ComposeThread.Children.Clear();
         ComposeNudges.Children.Clear();
         bool channel = _composeMode is not ("note" or "task" or "sum" or "remind");
@@ -422,17 +521,17 @@ public partial class IslandWindow
             {
                 var bubble = new Border
                 {
-                    Background = t.Mine ? (Brush)FindResource("Accent") : (Brush)FindResource("Card"),
+                    Background = t.Mine ? MineBlue : (Brush)FindResource("Card"),
                     CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 5, 9, 5), Margin = new Thickness(0, 0, 0, 4), MaxWidth = 300,
                     HorizontalAlignment = t.Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-                    Child = new TextBlock { Text = (t.Mine ? "" : t.From + ": ") + t.Text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = t.Mine ? (Brush)FindResource("AccentInk") : Brushes.White },
+                    Child = BubbleText(t.From, t.Text, t.Mine),
                 };
                 ComposeThread.Children.Add(bubble);
             }
             foreach (var n in v.NudgeChips)
             {
                 string text = n, ch = _composeMode;
-                ComposeNudges.Children.Add(ChipButton(text, () => { Act(new { type = "send-message", channelId = ch, text, kind = "nudge" }); Sent(ch); }));
+                ComposeNudges.Children.Add(ReplyChip(text, () => { Act(new { type = "send-message", channelId = ch, text, kind = "nudge" }); Sent(ch); }));
             }
         }
     }

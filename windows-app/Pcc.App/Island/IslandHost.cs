@@ -49,6 +49,8 @@ public sealed class IslandHost
     public string Position => _position;
     /// <summary>The hide rules for the new island: (hidden by a rule or snoozed, over PCC itself, desktop in front).</summary>
     public event Action<bool, bool, bool>? RulesChanged;
+    /// <summary>The new island's mini rest is the slim 220 x 4 bar (a maximised window with the "slim" rule).</summary>
+    public bool MiniSlim { get; private set; }
     bool _showMedia = true, _breaks = true, _allScreens;
     string _position = "center", _hide = "fullscreen";
     int _breakMinutes = 90;
@@ -162,7 +164,7 @@ public sealed class IslandHost
             _shelf = value;
             if (value == null) return;
             AddTab(value);
-            value.ScreenshotAdded += _ => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("shot", "", "Screenshot on the Shelf")); };
+            value.ScreenshotAdded += _ => { if (_opt.Popups && !IsSnoozed) ShowPopEverywhere(new Pop("shot", "", "Screenshot on the Shelf")); };
         }
     }
 
@@ -212,13 +214,13 @@ public sealed class IslandHost
             value.FilesReceived += files =>
             {
                 Shelf?.Add(files);
-                foreach (var w in _wins) w.ShowPop(new Pop("phone", "", "From your phone: " + System.IO.Path.GetFileName(files[0])));
+                ShowPopEverywhere(new Pop("phone", "", "From your phone: " + System.IO.Path.GetFileName(files[0])));
             };
-            value.RemoteChanged += on => { foreach (var w in _wins) w.ShowPop(new Pop("phone", "", on ? "Your phone is now a remote" : "Phone remote disconnected")); };
+            value.RemoteChanged += on => { ShowPopEverywhere(new Pop("phone", "", on ? "Your phone is now a remote" : "Phone remote disconnected")); };
             value.TextReceived += text =>
             {
                 try { System.Windows.Clipboard.SetText(text); } catch { }
-                foreach (var w in _wins) w.ShowPop(new Pop("phone", "", "Text from your phone copied"));
+                ShowPopEverywhere(new Pop("phone", "", "Text from your phone copied"));
             };
         }
     }
@@ -232,7 +234,7 @@ public sealed class IslandHost
             _agents = value;
             if (value == null) return;
             AddTab(value);
-            value.Alert += (project, what) => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("agent", "", project + ": " + what)); };
+            value.Alert += (project, what) => { if (_opt.Popups && !IsSnoozed) ShowPopEverywhere(new Pop("agent", "", project + ": " + what)); };
         }
     }
 
@@ -247,7 +249,7 @@ public sealed class IslandHost
             AddTab(value);
             value.SetUse(_micUse, _camUse);
             value.Meeting = CurrentClass;
-            value.CallChanged += app => { if (app != null && _opt.Popups && _opt.Tabs.Contains("call") && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("mic", "", "Call started · " + app)); };
+            value.CallChanged += app => { if (app != null && _opt.Popups && _opt.Tabs.Contains("call") && !IsSnoozed) ShowPopEverywhere(new Pop("mic", "", "Call started · " + app)); };
         }
     }
 
@@ -281,7 +283,7 @@ public sealed class IslandHost
             _reminders = value;
             if (value == null) return;
             value.Changed += () => { foreach (var w in _wins) w.RefreshPage(); };
-            value.Due += r => { foreach (var w in _wins) w.ShowPop(new Pop("reminder", "", r.Text)); };
+            value.Due += r => { ShowPopEverywhere(new Pop("reminder", "", r.Text)); };
         }
     }
 
@@ -347,6 +349,8 @@ public sealed class IslandHost
     public event Action? OptionsChanged;
     /// <summary>A system pop-up (brightness, caps lock...) while pop-ups are on and not snoozed (for the new island).</summary>
     public event Action<Pop>? Popped;
+    /// <summary>A pop-up on the old island windows and the new island alike.</summary>
+    void ShowPopEverywhere(Pop p) { foreach (var w in _wins) w.ShowPop(p); Popped?.Invoke(p); }
     public bool PopupsOn => _opt.Popups && !IsSnoozed;
     public IslandOptions Options => _opt;
     public JsonElement? State => _hasState ? Merge(_state) : null;
@@ -401,7 +405,12 @@ public sealed class IslandHost
     {
         string front = Foreground.Current;
         bool hide = (_hide is "fullscreen" or "shrink" or "slim" && front == "fullscreen") || (_hide == "maximized" && front is "fullscreen" or "maximized");
-        if (NewEngine && !(front == "self" && !_dashActive())) RulesChanged?.Invoke(hide || IsSnoozed, front == "self", front == "desktop");
+        if (NewEngine && !(front == "self" && !_dashActive()))
+        {
+            bool shrink = _hide is "shrink" or "slim" && front == "maximized";
+            MiniSlim = _hide == "slim" && shrink;
+            RulesChanged?.Invoke(hide || IsSnoozed, front == "self" || shrink, front == "desktop");
+        }
         if (_wins.Count == 0) return;
         if (hide != _lastHide) { _lastHide = hide; _log.Info("island", hide ? $"hiding: {front} window in front ({Pcc.App.Platform.Foreground.FrontClass()})" : "showing again"); }
         // Over PCC itself it's just a handle: everything it shows is in the app anyway,

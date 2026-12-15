@@ -9,11 +9,11 @@ namespace Pcc.App.Island2;
 
 /// <summary>PCC's closed-pill line (timer, next class, messages, updates...), from Pcc.Core's IslandModel.</summary>
 /// <summary>A short moment on the closed island: "volume", "brightness" or "notice".</summary>
-sealed record HudSnap(string Kind, float Level, bool Muted, NoticeSnap? Notice, long Stamp);
+sealed record HudSnap(string Kind, float Level, bool Muted, NoticeSnap? Notice, long Stamp, string Icon = "", string Text = "", string Side = "");
 
 sealed record PillLine(string Text, string Side, bool Pulse);
 
-sealed record PccLookSnap(string Look, string Colors, bool Bars, bool Notch, SKColor[] Album, string Pet = "off", string Rest = "strip", bool Desktop = false, bool Mini = false);
+sealed record PccLookSnap(string Look, string Colors, bool Bars, bool Notch, SKColor[] Album, string Pet = "off", string Rest = "strip", bool Desktop = false, bool Mini = false, bool Slim = false);
 
 sealed class PccLook
 {

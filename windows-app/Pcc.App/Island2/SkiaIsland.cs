@@ -63,7 +63,24 @@ sealed partial class SkiaIsland : IDisposable
             };
         ih.Popped += p =>
         {
-            if (p.Kind == "brightness" && p.Value is double b) { Feed.Hud = new HudSnap("brightness", (float)b, false, null, ++_hudStamp); Feed.Touch(); }
+            if (p.Kind == "brightness" && p.Value is double b) { Feed.Hud = new HudSnap("brightness", (float)b, false, null, ++_hudStamp); Feed.Touch(); return; }
+            if (p.Kind is "volume" or "notification") return;     // these have their own pop-ups here
+            string icon = p.Kind switch
+            {
+                "battery" => p.Text.Contains("Charging", StringComparison.OrdinalIgnoreCase) ? "BatteryCharging" : "Battery",
+                "bluetooth" => "Bluetooth",
+                "caps" => "Type",
+                "num" => "Keyboard",
+                "copied" => "Copy",
+                "shot" => "Image",
+                "reminder" => "AlarmClock",
+                "agent" => "Terminal",
+                "phone" => "Smartphone",
+                "mic" => p.Text.Contains("muted", StringComparison.OrdinalIgnoreCase) ? "MicOff" : "Mic",
+                _ => "Bell",
+            };
+            bool alarm = p.Kind == "mic" && icon == "MicOff";
+            Feed.Hud = new HudSnap("text", 0, alarm, null, ++_hudStamp, icon, p.Text, p.Side); Feed.Touch();
         };
         if (ih.Notifications is { } notes)
             notes.Arrived += n =>
@@ -183,6 +200,7 @@ sealed partial class SkiaIsland : IDisposable
         _lineTimer.Start();
         Feed.ComposeRefresh = UpdateLine;
         Feed.ComposeSend = SendCompose;
+        Feed.FilesDropped = (files, pin) => { var ih = _host.IslandCtl; if (pin && ih?.Launcher is { } l) l.PinPaths(files); else ih?.Shelf?.Add(files); };
         UpdateLook();
     }
 
@@ -196,7 +214,7 @@ sealed partial class SkiaIsland : IDisposable
             if (st.TryGetProperty("musicColors", out var b) && b.ValueKind == System.Text.Json.JsonValueKind.String && b.GetString() is { Length: > 0 } co) colors = co;
             bars = st.TryGetProperty("musicBars", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True;
         }
-        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off", ih?.Options.Rest ?? "strip", _desktop, _mini);
+        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off", ih?.Options.Rest ?? "strip", _desktop, _mini, _mini && ih?.MiniSlim == true);
         bool want = _media.Current?.Playing == true && (bars || look != "off");
         if (want != _listening)
         {

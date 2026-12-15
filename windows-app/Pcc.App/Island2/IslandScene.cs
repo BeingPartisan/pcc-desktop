@@ -19,6 +19,13 @@ sealed class IslandScene : IOverlayScene
     readonly PetPainter _pet = new();
     readonly ComposeBar _compose;
     float _composeH;
+    /// <summary>Asks the window to drag these files out (runs Windows' drag loop between frames).</summary>
+    public Action<string[]>? DragOutWanted;
+    SKPoint _downAt;
+    bool _dragMaybe, _dropping;
+    string _dnd = "";
+    Panel? _dragTab;
+    double _dragTabSince;
     public Action<bool>? KeyboardWanted { get => _compose.WantKeyboard; set => _compose.WantKeyboard = value; }
     HudSnap? _hud;
     long _hudSeen;
@@ -63,9 +70,46 @@ sealed class IslandScene : IOverlayScene
     }
 
     public SKRect Bounds => ShapeRect;
-    public string Describe() => $"mode={_m.Mode} strip={_m.Strip} shape={ShapeRect} stage={_stageW} pointer={_k.Pointer}";
+    public string Describe() => $"mode={_m.Mode} strip={_m.Strip} mini={_m.Mini} dnd={_dnd} shape={ShapeRect} stage={_stageW} pointer={_k.Pointer}";
 
-    public bool Catches(float x, float y) => HoverZone().Contains(x, y) && (_m.Mode == Mode.Expanded || ShapeRect.Contains(x, y));
+    public bool Catches(float x, float y) => (HoverZone().Contains(x, y) && (_m.Mode == Mode.Expanded || ShapeRect.Contains(x, y))) || (_dragMaybe && DropZone().Contains(x, y));
+
+    /// <summary>While something is being dragged from elsewhere, a roomier target so a small resting island is easy to drop on.</summary>
+    SKRect DropZone() { var r = ShapeRect; r.Inflate(40, 0); r.Top = 0; r.Bottom = MathF.Max(r.Bottom, 40); return r; }
+
+    static bool IsApp(string p) => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".exe" or ".lnk" or ".url" or ".appref-ms";
+
+    // ---------- drag and drop ----------
+    public bool DragEnter(string[] files, float x, float y)
+    {
+        // Apps and shortcuts go to the Launcher (to pin), anything else to the Shelf.
+        var to = Array.TrueForAll(files, IsApp) && _m.Allowed(Panel.Launcher) ? Panel.Launcher : Panel.Shelf;
+        _dnd = $"enter {files.Length} to {to}";
+        if (!_m.Allowed(to)) return false;
+        _dropping = true;
+        if (_compose.Focused) _compose.Stop();
+        if (_m.Mode == Mode.Expanded) { if (_m.Panel is not (Panel.Shelf or Panel.Launcher)) _m.SelectTab(to); }
+        else { _m.Start(to); _m.Open(); }
+        return true;
+    }
+
+    public void DragOver(float x, float y)
+    {
+        // Resting a file on the Shelf or Launcher tab icon (a third of a second) switches to it, so you choose where it lands.
+        Panel? over = _k.HitAt(x, y) is { Kind: Hit.Tab } h && (Panel)h.Index is Panel.Shelf or Panel.Launcher ? (Panel)h.Index : null;
+        if (over != _dragTab) { _dragTab = over; _dragTabSince = _now; return; }
+        if (over is { } t && t != _m.Panel && _now - _dragTabSince >= 0.35) _m.SelectTab(t);
+    }
+
+    public void DragLeave() => _dropping = false;
+
+    public void Drop(string[] files, float x, float y)
+    {
+        _dropping = false;
+        _dnd = $"drop {files.Length} on {_m.Panel}";
+        bool pin = _m.Panel == Panel.Launcher;
+        _feed.Do(() => _feed.FilesDropped?.Invoke(files, pin));
+    }
 
     SKRect HoverZone()
     {
@@ -103,7 +147,7 @@ sealed class IslandScene : IOverlayScene
         if (hs != null && hs.Stamp != _hudSeen && _m.Mode != Mode.Expanded)
         {
             _hudSeen = hs.Stamp; _hud = hs;
-            _hudUntil = _now + (hs.Kind == "notice" ? 5 : 1.4);
+            _hudUntil = _now + (hs.Kind == "notice" ? 5 : hs.Kind is "battery" or "bluetooth" or "phone" or "agent" or "reminder" ? 2.5 : 1.4);
             float hw = hs.Kind == "notice" ? 380 : 236, hh = hs.Kind == "notice" ? 72 : 36;
             if (_m.HudW != hw || _m.HudH != hh) { _m.HudW = hw; _m.HudH = hh; _m.Refresh(); }
         }
@@ -127,29 +171,43 @@ sealed class IslandScene : IOverlayScene
         _pillA = _k.Smooth(_pillA, _pill != "" ? 1 : 0, 12);
         if (_pill == "timer") _animating = true;
         if (_hud != null) _animating = true;
-        bool strip = _hud == null && _pill == "" && media == null && line == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
+        // Mini (over PCC itself / shrink rule): the slim bar, a small handle with the music look, or the strip.
+        string mini = lk?.Mini != true || _hud != null ? ""
+            : lk.Slim ? "slim"
+            : media?.Playing == true && lk.Look != "off" ? "handle" : "strip";
+        if (mini != _m.Mini) { _m.Mini = mini; _m.Refresh(); }
+        bool strip = _hud == null && _pill == "" && media == null && line == null && lk != null && !lk.Mini && lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off";
         if (strip != _m.Strip) { _m.Strip = strip; _m.Refresh(); }
-        _m.Top.SetTarget(notch || (strip && _m.Mode == Mode.Idle) ? 0 : IslandModel.TopOffset);
-        bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded;
+        _m.Top.SetTarget(notch || ((strip || mini == "strip") && _m.Mode != Mode.Expanded) ? 0 : mini == "slim" && _m.Mode != Mode.Expanded ? 2 : IslandModel.TopOffset);
+        bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded && mini is "" or "handle";
         if (lookOn || _look.Visible) { _look.Step(_feed.Bands?.Invoke(16), lookOn, dt); _animating = true; }
         if (lk?.Bars == true && media?.Playing == true) _look.StepEq(_feed.Bands?.Invoke(4));
         // PCC's pet lives on the resting pill when nothing is up (music, open card).
         if (_pet.Step(lk?.Pet ?? "off", _m.Mode == Mode.Idle && !_m.HasMusic, dt)) _animating = true;
         _media.Update(media, _m.Mode == Mode.Expanded && _m.Shown == Panel.Media, _m.TrackChanged);
 
+        // A drag from another app (button held, not pressed on us): give it a roomier target.
+        _dragMaybe = p.LeftDown && _k.Pressed == null && !_k.PointerDown && p.Inside;
+        // Dragging a Shelf file or a screenshot out: past 8 dip from where the button went down.
+        if (_k.PointerDown && p.LeftDown && _k.Pressed is var (ph, pi) && SKPoint.Distance(new SKPoint(p.X, p.Y), _downAt) > 8)
+        {
+            string? path = ph == Hit.ShelfItem && _feed.Shelf is { } sh && pi >= 0 && pi < sh.Length ? sh[pi].Path
+                : ph == Hit.CaptureCard && _tabs.TryGetValue(Panel.Launcher, out var lt) && lt is LauncherTab ltab ? ltab.CapturePath(pi) : null;
+            if (path != null && DragOutWanted != null) { _k.Pressed = null; _k.PointerDown = false; _k.ClearHover(); DragOutWanted([path]); }
+        }
         // Hover: open after 0.15 s in the zone, close 0.2 s after leaving it.
         bool inZone = p.Inside && HoverZone().Contains(p.X, p.Y);
         bool timing = false;
         if (_m.Mode != Mode.Expanded)
         {
             _leftSince = -1;
-            if (inZone) { if (_hoverSince < 0) _hoverSince = _now; if (_now - _hoverSince >= 0.15) { _m.Open(); _hoverSince = -1; } else timing = true; }
+            if (inZone) { if (_hoverSince < 0) _hoverSince = _now; if (_now - _hoverSince >= (_m.Strip || _m.Mini != "" ? 0.4 : 0.15)) { _m.Open(); _hoverSince = -1; } else timing = true; }
             else _hoverSince = -1;
         }
         else
         {
             _hoverSince = -1;
-            if (inZone || _pinned || p.LeftDown || _compose.Focused) _leftSince = -1;
+            if (inZone || _pinned || p.LeftDown || _compose.Focused || _dropping) _leftSince = -1;
             else { if (_leftSince < 0) _leftSince = _now; if (_now - _leftSince >= 0.2) { _m.Close(); _leftSince = -1; } else timing = true; }
         }
         if (!_m.Allowed(_m.Panel) && _m.Mode == Mode.Expanded && _tabs.Keys.FirstOrDefault(_m.Allowed) is var first) _m.SelectTab(first);
@@ -188,7 +246,8 @@ sealed class IslandScene : IOverlayScene
         if (_m.HasMusic)
         {
             _media.DrawBackground(c, r, onMedia, x, K, art);
-            float artAlpha = (onMedia || !expanded ? 1 : K) * (expanded ? 1 : (1 - _hudA) * (1 - _pillA));
+            float miniOff = _m.Mini != "" && !expanded ? 0 : 1;
+            float artAlpha = (onMedia || !expanded ? 1 : K) * (expanded ? 1 : (1 - _hudA) * (1 - _pillA)) * miniOff;
             _media.DrawArt(c, art, _m.ArtRadius.Value, onMedia, x, artAlpha);
             var lk = _feed.Look;
             if (lk != null && lk.Look != "off" && _look.Visible)
@@ -200,9 +259,9 @@ sealed class IslandScene : IOverlayScene
                     "rainbow" => Array.ConvertAll(Pcc.App.Island.MusicLook.Rainbow(Environment.TickCount64 / 1000.0), x => x.Sk()),
                     _ => lk.Album,
                 };
-                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K * (1 - _hudA) * (1 - _pillA));
+                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K * (1 - _hudA) * (1 - _pillA) * (_m.Mini == "handle" && !expanded ? 1 : miniOff));
             }
-            _media.DrawCompact(c, r, K * (1 - _hudA) * (1 - _pillA), _m.ShowTitle, lk?.Bars == true ? _look : null);
+            _media.DrawCompact(c, r, K * (1 - _hudA) * (1 - _pillA) * miniOff, _m.ShowTitle, lk?.Bars == true ? _look : null);
         }
         if (_hud != null && _hudA > 0.001f)
         {
@@ -212,11 +271,12 @@ sealed class IslandScene : IOverlayScene
                 case "volume": NpUi.VolumeHud(_k, c, r, ha, _hud.Level, _hud.Muted); break;
                 case "brightness": NpUi.BrightnessHud(_k, c, r, ha, (int)MathF.Round(_hud.Level * 100)); break;
                 case "notice" when _hud.Notice != null: NotificationsTab.DrawBanner(_k, c, r, _hud.Notice, ha); break;
+                case "text": NpUi.TextHud(_k, c, r, ha, _hud.Icon, _hud.Text, _hud.Side, _hud.Muted ? new SKColor(255, 90, 80) : Kit.Ink); break;
             }
         }
         else if (_pill != "" && _pillA > 0.001f) DrawPill(c, r, _pillA * K);
         else if (!_m.HasMusic && _m.LineWidth > 0 && _feed.Line is { } ln && K > 0.001f) DrawLine(c, r, ln, K);
-        else _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
+        else if (_m.Mini == "") _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
         if ((expanded || q > 0.3f) && x > 0.001f && _tabs.TryGetValue(_m.Panel, out var tab))
         {
             int hits = _k.HitCount, save = c.Save();
@@ -343,6 +403,7 @@ sealed class IslandScene : IOverlayScene
         var h = _k.HitAt(x, y);
         _k.Pressed = h is { } hh ? (hh.Kind, hh.Index) : null;
         _k.PointerDown = true;
+        _downAt = new SKPoint(x, y);
         if (h is { } d && _tabs.TryGetValue(_m.Panel, out var tab)) tab.Down(d.Kind, d.Index, new SKPoint(x, y));
     }
 

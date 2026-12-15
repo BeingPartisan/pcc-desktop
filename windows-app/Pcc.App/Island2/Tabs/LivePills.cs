@@ -450,6 +450,20 @@ static class NpUi
         HudBar(K, c, r.Left + 50, r.Right - 16, r.MidY, Math.Clamp(percent, 0, 100) / 100f, a);
     }
 
+    /// <summary>A one-line pop-up (Caps Lock, mic, Bluetooth, Copied...): icon, text, optional right-hand side.</summary>
+    public static void TextHud(Kit K, SKCanvas c, SKRect r, float a, string icon, string text, string side, SKColor tint)
+    {
+        float cy = r.MidY, x = r.Left + 16;
+        K.Icon(c, icon, x + 9, cy, 20, At(tint, 255 * a));
+        float right = r.Right - 16;
+        if (side != "")
+        {
+            K.Text(c, side, right, cy + 4, SKTextAlign.Right, K.Caption, Kit.T(166, a));
+            right -= K.Measure(K.Caption, side) + 10;
+        }
+        K.Text(c, K.Ellipsize(text, K.Caption, right - (x + 28)), x + 28, cy + 4, SKTextAlign.Left, K.Caption, At(Kit.Ink, 255 * a));
+    }
+
     public static void HudBar(Kit K, SKCanvas c, float x0, float x1, float cy, float v, float a)
     {
         var track = new SKRect(x0, cy - 3, x1, cy + 3);

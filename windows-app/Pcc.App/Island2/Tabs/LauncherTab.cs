@@ -35,6 +35,9 @@ sealed class LauncherTab : Tab
 
     public override void Step(float dt) { _pos.Step(dt); _gridScroll.Step(dt); }
 
+    /// <summary>The file behind a screenshot / recording card (for dragging it out).</summary>
+    public string? CapturePath(int i) { var caps = Caps; return i >= 0 && i < caps.Count ? caps[i].Path : null; }
+
     public override void Draw(SKCanvas c, SKRect r, float a)
     {
         Feed.Seen(ref Feed.LauncherSeen);

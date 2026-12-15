@@ -3,8 +3,10 @@
 // (and, for sync and feedback, the encryption) are what keep things private.
 //
 // One streaming connection listens to every channel at once. The relay sends one JSON event
-// per line; a dropped connection is retried after 5 s, doubling up to 60 s, and resumes from the
-// last event it saw. Same behaviour as Electron PCC's messaging.js.
+// per line, plus a keep-alive every 45 s. A dropped connection is retried after 5 s, doubling up
+// to 60 s; one that goes quiet for 100 s (dead after sleep or a Wi-Fi change, without Windows
+// noticing) is dropped and reopened. Each connection resumes from the last event seen, which is
+// kept on disk, so a restart catches up on what the relay still holds (about 12 hours).
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -33,7 +35,9 @@ public interface IRelay
 public sealed class NtfyRelay : IRelay, IDisposable
 {
     public const string DefaultUrl = "https://ntfy.sh";
-    const int CatchUpSeconds = 10 * 60;
+    const int CatchUpSeconds = 10 * 60;            // first start: the last 10 minutes
+    const int RelayKeepsSeconds = 12 * 60 * 60 - 120;  // the relay keeps messages about 12 hours
+    static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(100), ConnectLimit = TimeSpan.FromSeconds(30);
 
     readonly HttpClient _http;
     readonly string _url;
@@ -44,7 +48,20 @@ public sealed class NtfyRelay : IRelay, IDisposable
     readonly object _gate = new();
     CancellationTokenSource? _cts;
     long _lastTime;
+    long _savedTime;
     bool _configured;
+
+    /// <summary>Where the last event's time is kept between runs (null = not kept).</summary>
+    public string? SinceFile
+    {
+        get => _sinceFile;
+        set
+        {
+            _sinceFile = value;
+            try { if (value != null && File.Exists(value) && long.TryParse(File.ReadAllText(value).Trim(), out var t)) _lastTime = _savedTime = t; } catch { }
+        }
+    }
+    string? _sinceFile;
 
     public NtfyRelay(Log log, string url = DefaultUrl, HttpMessageHandler? handler = null)
     {
@@ -85,25 +102,34 @@ public sealed class NtfyRelay : IRelay, IDisposable
             string[] topics;
             lock (_gate) topics = _listeners.SelectMany(l => l.Topics()).Distinct().ToArray();
             if (topics.Length == 0) return;
-            long since = _lastTime > 0 ? _lastTime : DateTimeOffset.UtcNow.ToUnixTimeSeconds() - CatchUpSeconds;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            long since = _lastTime > 0 ? Math.Max(_lastTime, now - RelayKeepsSeconds) : now - CatchUpSeconds;
+            // This connection's own clock: it gives up when the relay goes quiet for too long.
+            using var conn = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bool quiet = false;
             try
             {
+                conn.CancelAfter(ConnectLimit);
                 using var req = new HttpRequestMessage(HttpMethod.Get, $"{_url}/{string.Join(',', topics)}/json?since={since}");
-                using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, conn.Token);
                 if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Relay answered {(int)res.StatusCode}");
                 delay = 5000;
-                using var stream = await res.Content.ReadAsStreamAsync(ct);
+                using var stream = await res.Content.ReadAsStreamAsync(conn.Token);
                 using var reader = new StreamReader(stream, Encoding.UTF8);
                 while (!ct.IsCancellationRequested)
                 {
-                    var line = await reader.ReadLineAsync(ct);
+                    conn.CancelAfter(SilenceLimit);   // every line, keep-alives included, resets it
+                    var line = await reader.ReadLineAsync(conn.Token);
                     if (line == null) break;
                     if (line.Trim().Length == 0) continue;
                     if (Parse(line) is { } e) Dispatch(e);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) { quiet = true; _log.Info("relay", "the relay went quiet, reconnecting"); }
             catch (Exception ex) { _log.Warn("relay", "connection to the relay dropped: " + ex.Message); }
+            SaveSince();
+            if (quiet) { delay = 5000; try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { return; } continue; }
             try { await Task.Delay(delay, ct); } catch (OperationCanceledException) { return; }
             delay = Math.Min(delay * 2, 60000);
         }
@@ -138,7 +164,18 @@ public sealed class NtfyRelay : IRelay, IDisposable
         }
         try { owner?.Handle(e); }
         catch (Exception ex) { _log.Warn("relay", "an incoming message could not be handled: " + ex.Message); }
+        SaveSince();
     }
+
+    /// <summary>Keeps the last event's time on disk (at most once a minute while things arrive).</summary>
+    void SaveSince()
+    {
+        long t; lock (_gate) t = _lastTime;
+        if (_sinceFile == null || t <= _savedTime || (t - _savedTime < 60 && _savedTime > 0 && DateTime.UtcNow < _nextSave)) return;
+        _savedTime = t; _nextSave = DateTime.UtcNow.AddMinutes(1);
+        try { File.WriteAllText(_sinceFile, t.ToString()); } catch { }
+    }
+    DateTime _nextSave;
 
     public async Task<JsonElement> Publish(string topic, object payload)
     {
@@ -159,7 +196,7 @@ public sealed class NtfyRelay : IRelay, IDisposable
         return text.Split('\n').Select(l => l.Trim()).Where(l => l != "").Select(Parse).OfType<RelayEvent>().ToList();
     }
 
-    public void Dispose() { Stop(); _http.Dispose(); }
+    public void Dispose() { Stop(); _savedTime = 0; _nextSave = DateTime.MinValue; SaveSince(); _http.Dispose(); }
 }
 
 /// <summary>JSON settings shared by the relay parts: names as written, no escaping of non-English letters.</summary>

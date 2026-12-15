@@ -464,7 +464,12 @@ public partial class IslandWindow
         // Today: notes, tasks and channels; Messages: channels only.
         var modes = _lastTab == "messages" ? v.Modes.Where(m => m.Id is not ("note" or "task")).ToList()
             : v.Modes.Where(m => m.Id is "note" or "task").Concat(v.Capture ? Tools : []).Concat(v.Modes.Where(m => m.Id is not ("note" or "task"))).ToList();
-        if (!here || modes.Count == 0) { ComposeBar.Visibility = Visibility.Collapsed; return; }
+        if (!here || modes.Count == 0)
+        {
+            ComposeBar.Visibility = Visibility.Collapsed;
+            if (_chatMode) { _chatMode = false; ChatFade(PageScroll, 1, 1); ComposeBar.Margin = new Thickness(14, 6, 14, 14); }
+            return;
+        }
         ComposeBar.Visibility = Visibility.Visible;
         if (!modes.Any(m => m.Id == _composeMode)) _composeMode = modes[0].Id;
         var mode = modes.First(m => m.Id == _composeMode);
@@ -515,6 +520,15 @@ public partial class IslandWindow
         ComposeThread.Children.Clear();
         ComposeNudges.Children.Clear();
         bool channel = _composeMode is not ("note" or "task" or "sum" or "remind");
+        // Chat mode: replying to someone, the page steps aside and the island grows to fit the chat.
+        bool chat = channel && _composing && _lastTab is "today" or "messages";
+        if (chat != _chatMode)
+        {
+            _chatMode = chat;
+            _chatEnter = chat;
+            ChatFade(PageScroll, chat ? 0 : 1, chat ? 160 : 220);
+            ComposeBar.Margin = new Thickness(14, chat ? 2 : 6, 14, 14);
+        }
         if (channel && _composing)
         {
             foreach (var t in v.Thread.TakeLast(3))
@@ -522,7 +536,7 @@ public partial class IslandWindow
                 var bubble = new Border
                 {
                     Background = t.Mine ? MineBlue : (Brush)FindResource("Card"),
-                    CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 5, 9, 5), Margin = new Thickness(0, 0, 0, 4), MaxWidth = 300,
+                    CornerRadius = new CornerRadius(12), Padding = new Thickness(11, 6, 11, 7), Margin = new Thickness(0, 0, 0, 6), MaxWidth = 290,
                     HorizontalAlignment = t.Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
                     Child = BubbleText(t.From, t.Text, t.Mine),
                 };
@@ -534,6 +548,36 @@ public partial class IslandWindow
                 ComposeNudges.Children.Add(ReplyChip(text, () => { Act(new { type = "send-message", channelId = ch, text, kind = "nudge" }); Sent(ch); }));
             }
         }
+        if (_chatEnter && chat)
+        {
+            // The chat opening: bubbles rise in one after another, then the quick replies.
+            _chatEnter = false;
+            int k = 0;
+            foreach (FrameworkElement el in ComposeThread.Children) Rise(el, 40 + 45 * k++);
+            k = 0;
+            foreach (FrameworkElement el in ComposeNudges.Children) Rise(el, 150 + 25 * k++, 6);
+        }
+        if (_mode == Mode.Open) SetShapeSize(OpenSize(), true);
+    }
+
+    bool _chatMode, _chatEnter;
+
+    /// <summary>Fades in and slides up from a little below (the chat opening).</summary>
+    static void Rise(FrameworkElement el, int delayMs, double from = 10)
+    {
+        var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+        var t = new TranslateTransform(0, from);
+        el.RenderTransform = t;
+        el.Opacity = 0;
+        var begin = TimeSpan.FromMilliseconds(delayMs);
+        el.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { BeginTime = begin, EasingFunction = ease });
+        t.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(260)) { BeginTime = begin, EasingFunction = ease });
+    }
+
+    static void ChatFade(UIElement el, double to, int ms)
+    {
+        el.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
+        el.IsHitTestVisible = to > 0.5;
     }
 
     void StartReply(string channelId)

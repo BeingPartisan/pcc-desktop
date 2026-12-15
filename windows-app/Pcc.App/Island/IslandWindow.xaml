@@ -367,11 +367,11 @@
         </Grid>
 
         <!-- The text box: a note, a task, or a message to a channel -->
-        <Border x:Name="ComposeBar" Grid.Row="2" Margin="14,0,14,12" Visibility="Collapsed">
+        <Border x:Name="ComposeBar" Grid.Row="2" Margin="14,6,14,14" Visibility="Collapsed">
           <StackPanel>
-            <WrapPanel x:Name="ComposeModes" Margin="0,0,0,6"/>
-            <StackPanel x:Name="ComposeThread" Margin="0,0,0,4"/>
-            <WrapPanel x:Name="ComposeNudges" Margin="0,0,0,4"/>
+            <WrapPanel x:Name="ComposeModes" Margin="0,0,0,8"/>
+            <StackPanel x:Name="ComposeThread" Margin="2,2,2,6"/>
+            <WrapPanel x:Name="ComposeNudges" Margin="0,0,0,6"/>
             <Border Background="#1C1C1E" BorderBrush="#2C2C2E" BorderThickness="1" CornerRadius="14" Padding="12,2,4,2">
               <Grid>
                 <Grid.ColumnDefinitions>

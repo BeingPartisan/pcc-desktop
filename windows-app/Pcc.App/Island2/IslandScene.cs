@@ -439,13 +439,21 @@ sealed class IslandScene : IOverlayScene
     public void Key(int vk, bool ctrl) => _compose.Key(vk, ctrl, _now);
     public void FocusLost() => _compose.Stop();
 
+    double _tabScrolledAt = -10;
+    Panel? _scrolls;
+
     public void Wheel(float x, float y, int delta, bool horizontal)
     {
         if (_m.Mode != Mode.Expanded) return;
-        if (_tabs.TryGetValue(_m.Panel, out var tab) && tab.Wheel(-delta / 120f, horizontal)) { _wheelSum = 0; return; }
+        if (_tabs.TryGetValue(_m.Panel, out var tab) && tab.Wheel(-delta / 120f, horizontal)) { _wheelSum = 0; _tabScrolledAt = _now; _scrolls = _m.Panel; return; }
         if (horizontal) return;
+        // A tab that scrolls doesn't flip to the next one just by reaching its end: stop for a moment,
+        // then keep scrolling (two notches).
+        bool scrolls = _scrolls == _m.Panel;
+        if (scrolls && _now - _tabScrolledAt < 0.65) { _tabScrolledAt = _now; _wheelSum = 0; return; }
+        if (_wheelSum != 0 && MathF.Sign(_wheelSum) != Math.Sign(delta)) _wheelSum = 0;
         _wheelSum += delta;
-        if (MathF.Abs(_wheelSum) < 120) return;
+        if (MathF.Abs(_wheelSum) < (scrolls ? 240 : 120)) return;
         int dir = _wheelSum <= 0 ? 1 : -1;
         _wheelSum = 0;
         var tabs = Order.Where(_m.Allowed).ToList();

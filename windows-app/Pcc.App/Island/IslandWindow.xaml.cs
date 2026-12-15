@@ -598,6 +598,12 @@ public partial class IslandWindow : Window
             _ => ComposeBar.Visibility == Visibility.Visible ? 262 : 214,
         };
         if (_lastTab == "messages" && _composing) h = 300;
+        if (_chatMode && ComposeBar.Visibility == Visibility.Visible)
+        {
+            // Chat mode: just the tab bar and the chat, with room around it.
+            ComposeBar.Measure(new Size(372, double.PositiveInfinity));
+            h = Math.Clamp(34 + 6 + ComposeBar.DesiredSize.Height + 4, 214, 460);
+        }
         Expanded.Width = 400; Expanded.Height = h;
         return (400, h, 36);
     }
@@ -1050,10 +1056,18 @@ public partial class IslandWindow : Window
         {
             double from = _scrollTarget >= 0 ? _scrollTarget : PageScroll.VerticalOffset;
             double to = Math.Clamp(from - e.Delta / 120.0 * 52, 0, PageScroll.ScrollableHeight);
-            if (Math.Abs(to - from) > 0.01) { _scrollTarget = to; _wheelSum = 0; Frames(); return; }
+            if (Math.Abs(to - from) > 0.01) { _scrollTarget = to; _wheelSum = 0; _lastPageScroll = DateTime.UtcNow; Frames(); return; }
+            // At the end of a page that scrolls: reaching the end never flips the tab by itself. Stop for a
+            // moment, then keep scrolling (two notches) to go to the next tab.
+            if (DateTime.UtcNow - _lastPageScroll < EdgeRest) { _lastPageScroll = DateTime.UtcNow; _wheelSum = 0; return; }
+            SwitchByWheel(e.Delta, 240);
+            return;
         }
         SwitchByWheel(e.Delta);
     }
+
+    static readonly TimeSpan EdgeRest = TimeSpan.FromMilliseconds(650);
+    DateTime _lastPageScroll;
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
@@ -1063,12 +1077,13 @@ public partial class IslandWindow : Window
         SwitchByWheel(e.Delta);
     }
 
-    void SwitchByWheel(int delta)
+    void SwitchByWheel(int delta, int needed = 120)
     {
         var shown = ShownTabs;
         if (shown.Length == 0) return;
+        if (_wheelSum != 0 && Math.Sign(_wheelSum) != Math.Sign(delta)) _wheelSum = 0;
         _wheelSum += delta;
-        if (Math.Abs(_wheelSum) < 120) return;
+        if (Math.Abs(_wheelSum) < needed) return;
         int step = _wheelSum < 0 ? 1 : -1;
         _wheelSum = 0;
         int i = Math.Clamp(Array.IndexOf(shown, _lastTab) + step, 0, shown.Length - 1);

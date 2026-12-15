@@ -28,6 +28,8 @@ sealed class IslandModel
     /// <summary>Each tab's open height.</summary>
     public Func<Panel, float> HeightOf = _ => 150;
     public bool HasMusic;
+    /// <summary>PCC's resting strip (96 x 5, flush with the top) instead of the 128 x 32 pill.</summary>
+    public bool Strip;
     public bool ShowTitle;          // closed music pill shows the title (280 wide)
 
     public float Q => Math.Clamp(Progress.Value, 0, 1);
@@ -97,6 +99,7 @@ sealed class IslandModel
     void Collapse()
     {
         if (Mode == Mode.Compact) { W.SetTarget(ShowTitle ? 280 : 212); H.SetTarget(36); }
+        else if (Strip) { W.SetTarget(96); H.SetTarget(5); }
         else { W.SetTarget(128); H.SetTarget(32); }
         ArtX.SetTarget(MathF.Max(6, 18 - 6)); ArtY.SetTarget(6); ArtSize.SetTarget(24); ArtRadius.SetTarget(6);
     }

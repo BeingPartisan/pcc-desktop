@@ -43,6 +43,12 @@ public sealed class IslandHost
 
     // Settings from the dashboard (islandConfigure)
     public bool Enabled { get; private set; }
+    /// <summary>The new Skia island draws instead of the WPF windows (Host makes it).</summary>
+    public bool NewEngine { get; private set; }
+    public bool AllScreens => _allScreens;
+    public string Position => _position;
+    /// <summary>The hide rules for the new island: (hidden by a rule or snoozed, over PCC itself, desktop in front).</summary>
+    public event Action<bool, bool, bool>? RulesChanged;
     bool _showMedia = true, _breaks = true, _allScreens;
     string _position = "center", _hide = "fullscreen";
     int _breakMinutes = 90;
@@ -83,6 +89,7 @@ public sealed class IslandHost
     public void Configure(JsonElement c)
     {
         Enabled = B(c, "enabled", false);
+        NewEngine = S(c, "engine", "classic") == "new";
         _showMedia = B(c, "media", true);
         _position = S(c, "position", "center") is "left" or "right" ? S(c, "position", "center") : "center";
         _hide = S(c, "hide", "fullscreen");
@@ -281,6 +288,7 @@ public sealed class IslandHost
     void SyncScreens()
     {
         if (!Enabled) return;
+        if (NewEngine) { foreach (var w in _wins.ToList()) { SetListening(w, false); w.Close(); } _wins.Clear(); return; }
         var screens = Monitors.All();
         var wanted = new List<string?> { null };
         if (_allScreens) wanted.AddRange(screens.Where(m => !m.Primary).Select(m => (string?)m.Key));
@@ -370,8 +378,12 @@ public sealed class IslandHost
     bool _lastHide;
     DateTime _lastBuriedLog;
 
+    /// <summary>Asked about once a second and when the front window changes: put the new island back on top.</summary>
+    public event Action? TopWanted;
+
     void KeepOnTop()
     {
+        TopWanted?.Invoke();
         foreach (var w in _wins)
             if (w.KeepOnTop() && DateTime.Now - _lastBuriedLog > TimeSpan.FromMinutes(1))
             {
@@ -382,9 +394,10 @@ public sealed class IslandHost
 
     void ApplyVisibility()
     {
-        if (_wins.Count == 0) return;
         string front = Foreground.Current;
         bool hide = (_hide is "fullscreen" or "shrink" or "slim" && front == "fullscreen") || (_hide == "maximized" && front is "fullscreen" or "maximized");
+        if (NewEngine && !(front == "self" && !_dashActive())) RulesChanged?.Invoke(hide || IsSnoozed, front == "self", front == "desktop");
+        if (_wins.Count == 0) return;
         if (hide != _lastHide) { _lastHide = hide; _log.Info("island", hide ? $"hiding: {front} window in front ({Pcc.App.Platform.Foreground.FrontClass()})" : "showing again"); }
         // Over PCC itself it's just a handle: everything it shows is in the app anyway,
         // and a full island would sit on PCC's own buttons. (The island itself in front doesn't count.)
@@ -415,6 +428,7 @@ public sealed class IslandHost
             _snoozeTimer.Start();
         }
         else if (Enabled) foreach (var w in _wins) w.Show();
+        ApplyVisibility();
     }
 
     // --- the break nudge: once a minute, count it as "in use" if the keyboard or mouse moved within the last minute ---

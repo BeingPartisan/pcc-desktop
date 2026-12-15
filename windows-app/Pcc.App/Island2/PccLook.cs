@@ -7,7 +7,7 @@ using SkiaSharp;
 
 namespace Pcc.App.Island2;
 
-sealed record PccLookSnap(string Look, string Colors, bool Bars, bool Notch, SKColor[] Album, string Pet = "off");
+sealed record PccLookSnap(string Look, string Colors, bool Bars, bool Notch, SKColor[] Album, string Pet = "off", string Rest = "strip", bool Desktop = false, bool Mini = false);
 
 sealed class PccLook
 {

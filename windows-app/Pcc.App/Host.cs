@@ -3,6 +3,7 @@
 // (sync, mail, campus...) get their own files as they are built; until then Defaults.cs
 // gives every call a safe answer.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -138,7 +139,9 @@ public sealed class Host
         if (_islandConfig is JsonElement earlyViz) _wall.ConfigureVisualizer(earlyViz);
         if (_updates != null) _updates.Status += s => _wall?.SetUpdate(s);
         _taskbar = new Pcc.App.Taskbar.TaskbarHost(_log, _settings, _paths.File("taskbar.json"), () => _volume == null ? null : (_volume.Volume, _volume.Muted));
-        if (_islandConfig is JsonElement early) { _island.Configure(early); _taskbar.Configure(TaskbarPart(early)); }
+        _island.RulesChanged += (hidden, mini, desktop) => { foreach (var s in _skia.Values) s.SetRules(hidden, mini, desktop); };
+        _island.TopWanted += () => { foreach (var s in _skia.Values) s.Overlay.KeepOnTop(); };
+        if (_islandConfig is JsonElement early) { _island.Configure(early); _taskbar.Configure(TaskbarPart(early)); SyncNewIsland(); }
 
         // The dashboard loads straight away (hidden when starting with Windows), like Electron PCC,
         // because it still does the thinking for the island and sync.
@@ -260,7 +263,7 @@ public sealed class Host
             {
                 var cfg = c.Clone();
                 _islandConfig = cfg;
-                _app.Dispatcher.Invoke(() => { _island?.Configure(cfg); _taskbar?.Configure(TaskbarPart(cfg)); });
+                _app.Dispatcher.Invoke(() => { _island?.Configure(cfg); _taskbar?.Configure(TaskbarPart(cfg)); SyncNewIsland(); });
                 _wall?.ConfigureVisualizer(cfg);
             }
             return new { ok = true };
@@ -321,6 +324,38 @@ public sealed class Host
     public DashboardWindow? Dashboard => _dash;
     public IslandWindow? IslandWin => _island?.Window;
     public IslandHost? IslandCtl => _island;
+
+    // ---- The new Skia island (Settings > Island > New island): one per screen, replacing the WPF windows ----
+    readonly Dictionary<string, Pcc.App.Island2.SkiaIsland> _skia = new();
+    internal IEnumerable<Pcc.App.Island2.SkiaIsland> NewIslands => _skia.Values;
+
+    void SyncNewIsland()
+    {
+        if (_island == null || _media == null) return;
+        var screens = Pcc.App.Platform.Monitors.All();
+        var wanted = new Dictionary<string, Pcc.App.Platform.Monitor?>();
+        if (_island.Enabled && _island.NewEngine)
+        {
+            wanted[""] = null;
+            if (_island.AllScreens) foreach (var m in screens.Where(m => !m.Primary)) wanted[m.Key] = m;
+        }
+        foreach (var key in _skia.Keys.Where(k => !wanted.ContainsKey(k)).ToList()) { _skia[key].Dispose(); _skia.Remove(key); }
+        foreach (var (key, screen) in wanted)
+        {
+            if (!_skia.TryGetValue(key, out var isl))
+            {
+                try
+                {
+                    isl = new Pcc.App.Island2.SkiaIsland(this, _media, Pcc.App.Island2.TabSet.Make);
+                    isl.Overlay.Failed += e => _log.Warn("island", "new island: " + e);
+                    _skia[key] = isl;
+                    _log.Info("island", "new island on " + (screen == null ? "the main screen" : key));
+                }
+                catch (Exception ex) { _log.Warn("island", "new island could not start: " + ex.Message); continue; }
+            }
+            isl.PlaceOn(screen, _island.Position);
+        }
+    }
     internal Pcc.App.Taskbar.TaskbarHost? TaskbarCtl => _taskbar;
     public Log Logger => _log;
     public Bridge BridgeApi => _bridge;
@@ -389,6 +424,8 @@ public sealed class Host
         _hotkey?.Dispose();
         _tray?.Dispose();
         _island?.Close();
+        foreach (var s in _skia.Values) s.Dispose();
+        _skia.Clear();
         _taskbar?.Close();
         _dash?.Unload();
         _volume?.Dispose();

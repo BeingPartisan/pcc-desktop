@@ -40,10 +40,29 @@ sealed partial class SkiaIsland : IDisposable
     partial void WireWeb();
 
     public IslandOverlay Overlay => _overlay;
+    public string Describe() => $"hidden={_hidden} mini={_mini} desktop={_desktop} " + _overlay.Describe();
 
     // ---- PCC's own look: music look / bars / notch (kept as PCC has them) ----
     SKColor[] _album = { new(138, 180, 255), new(255, 143, 199), new(134, 198, 255) };
-    bool _listening;
+    bool _listening, _desktop, _mini, _hidden;
+
+    /// <summary>PCC's hide rules (from IslandHost): hidden by a rule or snoozed, over PCC itself, desktop in front.</summary>
+    public void SetRules(bool hidden, bool mini, bool desktop)
+    {
+        if (hidden != _hidden) { _hidden = hidden; if (hidden) WithScene(s => s.Close()); _overlay.SetVisible(!hidden); }
+        if (mini != _mini || desktop != _desktop) { _mini = mini; _desktop = desktop; if (mini) WithScene(s => s.Close()); UpdateLook(); }
+    }
+
+    /// <summary>Puts the island at the top of a screen (null = the main one), left, centre or right.</summary>
+    public void PlaceOn(Pcc.App.Platform.Monitor? screen, string position)
+    {
+        var m = screen ?? Pcc.App.Platform.Monitors.Primary();
+        if (m == null) return;
+        int w = (int)(480 * m.Scale), h = (int)(300 * m.Scale);
+        int left = m.Bounds.Left, right = m.Bounds.Right, margin = (int)(24 * m.Scale);
+        int x = position switch { "left" => left + margin - (int)(76 * m.Scale), "right" => right - margin - w + (int)(76 * m.Scale), _ => (left + right) / 2 - w / 2 };
+        _overlay.Place(Math.Max(left, Math.Min(x, right - w)), m.Bounds.Top, w, h);
+    }
 
     void WirePccLook()
     {
@@ -66,7 +85,7 @@ sealed partial class SkiaIsland : IDisposable
             if (st.TryGetProperty("musicColors", out var b) && b.ValueKind == System.Text.Json.JsonValueKind.String && b.GetString() is { Length: > 0 } co) colors = co;
             bars = st.TryGetProperty("musicBars", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True;
         }
-        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off");
+        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off", ih?.Options.Rest ?? "strip", _desktop, _mini);
         bool want = _media.Current?.Playing == true && (bars || look != "off");
         if (want != _listening)
         {

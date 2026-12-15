@@ -54,6 +54,7 @@ public static class DevCommands
                     {
                         var p2 = rest.Split(' ', 2);
                         if (p2[0] == "stop") { s_test?.Dispose(); s_test = null; break; }
+                        if (p2[0] == "state") { foreach (var ni in host.NewIslands) log.Info("dev", "new island: " + ni.Describe()); break; }
                         if (s_test == null || p2[0] == "start")
                         {
                             s_test?.Dispose();

@@ -83,6 +83,7 @@ const PREF_DEFAULTS = {
   liveWallOn: false,         // a video looping on the wallpaper (native only, opt-in)
   liveWallBrightness: 1,     // 1 | 0.8 | 0.6 | 0.4
   liveWallBattery: false,    // hold the frame while unplugged
+  islandEngine: 'classic',    // 'classic' (WPF) | 'new' (Skia, NotchPixel-style motion; native only)
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
   islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups

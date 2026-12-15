@@ -53,6 +53,7 @@ sealed class IslandScene : IOverlayScene
     }
 
     public SKRect Bounds => ShapeRect;
+    public string Describe() => $"mode={_m.Mode} strip={_m.Strip} shape={ShapeRect} stage={_stageW} pointer={_k.Pointer}";
 
     public bool Catches(float x, float y) => HoverZone().Contains(x, y) && (_m.Mode == Mode.Expanded || ShapeRect.Contains(x, y));
 
@@ -77,7 +78,10 @@ sealed class IslandScene : IOverlayScene
         if (hadMusic != _m.HasMusic) _m.Refresh();
         var lk = _feed.Look;
         bool notch = lk?.Notch == true;
-        _m.Top.SetTarget(notch ? 0 : IslandModel.TopOffset);
+        // PCC's resting looks: the thin strip when nothing's up (pet and desktop get the pill), and over PCC itself.
+        bool strip = media == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
+        if (strip != _m.Strip) { _m.Strip = strip; _m.Refresh(); }
+        _m.Top.SetTarget(notch || (strip && _m.Mode == Mode.Idle) ? 0 : IslandModel.TopOffset);
         bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded;
         if (lookOn || _look.Visible) { _look.Step(_feed.Bands?.Invoke(16), lookOn, dt); _animating = true; }
         if (lk?.Bars == true && media?.Playing == true) _look.StepEq(_feed.Bands?.Invoke(4));

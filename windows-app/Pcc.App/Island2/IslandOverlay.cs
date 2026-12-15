@@ -84,6 +84,8 @@ sealed class IslandOverlay : IDisposable
         _dirty = true;
     });
 
+    public string Describe() => $"win={_x},{_y} {_w}x{_h} scale={_scale} visible={_visible} through={_clickThrough} scene={(_scene as IslandScene)?.Describe()}";
+
     public void SetVisible(bool on) => Post(() =>
     {
         if (_visible == on) return;

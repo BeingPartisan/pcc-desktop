@@ -129,7 +129,7 @@ public sealed class IslandWeb : IIslandTab
     /// <summary>Opens a site by name (test command).</summary>
     public void OpenByName(IslandWindow w, string name) { var s = _sites.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); if (s != null) _ = Show(w, s); }
 
-    internal async Task Show(IslandWindow w, Site s)
+    internal async Task Show(Window? w, Site s)
     {
         try
         {
@@ -303,13 +303,14 @@ sealed class WebDrawer : Window
     public void Remove(WebView2 web) { _host.Children.Remove(web); if (_web == web) { _web = null; Current = null; } }
 
     /// <summary>Hangs it under the island, centred on it.</summary>
-    public void ShowUnder(Window island)
+    public void ShowUnder(Window? island)
     {
         if (!_moved)
         {
-            double cx = island.Left + island.ActualWidth / 2;
+            // Under the old island's window, or (new island) at the top centre of the main screen.
+            double cx = island != null ? island.Left + island.ActualWidth / 2 : SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
             Left = cx - Width / 2;
-            Top = island.Top + 50;
+            Top = (island?.Top ?? 0) + 50;
         }
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;

@@ -112,8 +112,11 @@ sealed class ChatTab : Tab
                 if (m != null && index < m.Items.Count) { string id = m.Items[index].Id; Act(new { type = "message-read", id }); }
                 return true;
             case Hit.MessageItem:
+                // Reply in the island's text box, as PCC's island did.
+                if (m != null && index < m.Items.Count && m.Items[index].ChannelId is { Length: > 0 } ch && Feed.StartReply != null) { Feed.StartReply(ch); return true; }
+                Act(new { type = "open", page = "messages" });
+                return true;
             case Hit.MessagesOpen:
-                // PCC's island replied in its own text box; the new island has no text box yet, so the message opens in PCC.
                 Act(new { type = "open", page = "messages" });
                 return true;
         }

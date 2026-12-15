@@ -9,4 +9,5 @@ enum Hit
     MailItem, MailOpen, TodayItem, PhoneRemote, ControlsSettings, WifiPick, OpenPcc,
     MessageItem, MessageRead, MessagesOpen, AgentConnect,
     PccTile, LaunchUnpin,
+    ComposeMode, ComposeInput, ComposeSend, ComposeNudge,
 }

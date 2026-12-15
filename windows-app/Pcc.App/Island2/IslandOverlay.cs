@@ -27,6 +27,9 @@ interface IOverlayScene
     void MouseDown(float x, float y, bool right);
     void MouseUp(float x, float y, bool right);
     void Wheel(float x, float y, int delta, bool horizontal);
+    void Char(char c) { }
+    void Key(int vk, bool ctrl) { }
+    void FocusLost() { }
 }
 
 /// <summary>Where the pointer is, in the island window's dip space, and whether it's over the window at all.</summary>
@@ -59,6 +62,7 @@ sealed class IslandOverlay : IDisposable
         _makeScene = makeScene;
         (_x, _y, _w, _h) = (x, y, w, h);
         _thread = new Thread(Run) { IsBackground = true, Name = "PCC island" };
+        _thread.SetApartmentState(ApartmentState.STA);   // the text box pastes from the clipboard
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();
         _ready.Wait(10000);
@@ -127,6 +131,7 @@ sealed class IslandOverlay : IDisposable
             _scale = GetDpiForWindow(_hwnd) / 96f;
             _gpu = new GpuSurface(_hwnd, _w, _h);
             _scene = _makeScene();
+            if (_scene is IslandScene isc) isc.KeyboardWanted = SetKeyboardNow;
             _wheel = new Pcc.App.Island.IslandWheel(_hwnd);
             _wheel.Enable(true);
             ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
@@ -218,7 +223,18 @@ sealed class IslandOverlay : IDisposable
         _wheel.SetArea(r.Left, r.Top, r.Right, r.Bottom);
     }
 
-    bool _pressed;
+    bool _pressed, _keyboard;
+
+    /// <summary>The island takes the keyboard only while you type in it (island thread).</summary>
+    void SetKeyboardNow(bool on)
+    {
+        if (_keyboard == on) return;
+        _keyboard = on;
+        long ex = GetWindowLongPtrW(_hwnd, GWL_EXSTYLE).ToInt64();
+        ex = on ? ex & ~WS_EX_NOACTIVATE : ex | WS_EX_NOACTIVATE;
+        SetWindowLongPtrW(_hwnd, GWL_EXSTYLE, new IntPtr(ex));
+        if (on) { SetForegroundWindow(_hwnd); SetFocus(_hwnd); }
+    }
 
     static IntPtr Proc(IntPtr h, uint msg, IntPtr w, IntPtr l)
     {
@@ -226,7 +242,10 @@ sealed class IslandOverlay : IDisposable
         if (o == null || o._scene == null) return DefWindowProcW(h, msg, w, l);
         switch (msg)
         {
-            case WM_MOUSEACTIVATE: return new IntPtr(MA_NOACTIVATE);
+            case WM_MOUSEACTIVATE: return new IntPtr(o._keyboard ? MA_ACTIVATE : MA_NOACTIVATE);
+            case WM_CHAR: o._scene.Char((char)w.ToInt64()); o._dirty = true; return IntPtr.Zero;
+            case WM_KEYDOWN: o._scene.Key((int)w.ToInt64(), GetKeyState(0x11) < 0); o._dirty = true; return IntPtr.Zero;
+            case WM_KILLFOCUS: if (o._keyboard) { o._scene.FocusLost(); o._dirty = true; } return IntPtr.Zero;
             case WM_NCHITTEST:
             {
                 int sx = (short)(l.ToInt64() & 0xFFFF), sy = (short)((l.ToInt64() >> 16) & 0xFFFF);
@@ -294,6 +313,11 @@ sealed class IslandOverlay : IDisposable
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
     [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
     [DllImport("user32.dll")] static extern IntPtr SetWindowLongPtrW(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr h);
+    [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+    const uint WM_CHAR = 0x102, WM_KEYDOWN = 0x100, WM_KILLFOCUS = 0x8;
+    const int MA_ACTIVATE = 1;
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);

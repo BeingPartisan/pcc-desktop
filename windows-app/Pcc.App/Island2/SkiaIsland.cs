@@ -2,6 +2,7 @@
 // feed up to date from PCC's watchers. The old WPF island stays until every tab is ported.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using Pcc.App.Island;
 using SkiaSharp;
@@ -24,7 +25,7 @@ sealed partial class SkiaIsland : IDisposable
         var src = PresentationSource.FromVisual(Application.Current.MainWindow ?? new Window());
         double dpi = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.25;
         double sw = SystemParameters.PrimaryScreenWidth * dpi;
-        int w = (int)(480 * dpi), h = (int)(300 * dpi), x = (int)(sw / 2 - w / 2);
+        int w = (int)(480 * dpi), h = (int)(480 * dpi), x = (int)(sw / 2 - w / 2);
         _overlay = new IslandOverlay(() => _scene = new IslandScene(Feed, tabs), x, 0, w, h);
         Feed.Changed += _overlay.Invalidate;
         Feed.PlayPause = media.Toggle; Feed.Next = media.Next; Feed.Previous = media.Previous;
@@ -75,6 +76,56 @@ sealed partial class SkiaIsland : IDisposable
             };
     }
 
+    string _composeKey = "";
+    bool _simple;
+    long _composeStamp;
+
+    void Result(string note, bool clear, bool stop) { Feed.ComposeResult = new ComposeResult(note, clear, stop, ++_composeStamp); Feed.Touch(); }
+
+    /// <summary>The text box's send, as PCC's island did it (WPF thread).</summary>
+    void SendCompose(string mode, string text, bool nudge)
+    {
+        var ih = _host.IslandCtl;
+        if (ih == null) return;
+        string Sent() => Pcc.Core.Island.IslandModel.SentNote(_simple, DateTime.Now, mode);
+        switch (mode)
+        {
+            case "note": ih.OnAction(new { type = "quick-note", text }); Result(Sent(), true, true); return;
+            case "task": ih.OnAction(new { type = "quick-task", text }); Result(Sent(), true, true); return;
+            case "remind":
+            {
+                var r = ih.Reminders?.Add(text);
+                if (r == null) Result("Add a time, like “in 20 min” or “at 6pm”", false, false);
+                else Result("Reminder set " + Pcc.Core.Island.PlainReminder.When(r.At, DateTime.Now), true, true);
+                return;
+            }
+            case "sum":
+            {
+                string? answer = null;
+                if (Pcc.Core.Island.QuickMath.Eval(text) is double v) answer = Pcc.Core.Island.QuickMath.Format(v);
+                else if (Pcc.Core.Island.QuickMath.Currency(text) is { } cur)
+                {
+                    if (Rates.Cached(cur.From, cur.To) is double rate) answer = Pcc.Core.Island.QuickMath.Format(Math.Round(cur.Amount * rate, 2)) + " " + cur.To;
+                    else
+                    {
+                        Result("Getting today's rate…", false, false);
+                        _ = Rates.Get(cur.From, cur.To).ContinueWith(_ => System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => SendCompose(mode, text, nudge))));
+                        return;
+                    }
+                }
+                if (answer == null) { Result(Pcc.Core.Island.QuickMath.Currency(text) != null ? "Couldn't get today's rate" : "That doesn't add up. Try 18% of 2400", false, false); return; }
+                try { System.Windows.Clipboard.SetText(answer.Split(' ')[0].Replace(",", "")); } catch { }
+                Result($"{answer}, copied", true, true);
+                return;
+            }
+            default:
+                if (nudge) ih.OnAction(new { type = "send-message", channelId = mode, text, kind = "nudge" });
+                else ih.OnAction(new { type = "send-message", channelId = mode, text });
+                Result(Sent(), !nudge, false);
+                return;
+        }
+    }
+
     void UpdateLine()
     {
         var ih = _host.IslandCtl;
@@ -83,8 +134,16 @@ sealed partial class SkiaIsland : IDisposable
         {
             try
             {
-                var v = Pcc.Core.Island.IslandModel.Build(st, Pcc.Core.Island.IslandMedia.None, ih.Update, ih.Nudge, DateTime.Now, "");
+                var v = Pcc.Core.Island.IslandModel.Build(st, Pcc.Core.Island.IslandMedia.None, ih.Update, ih.Nudge, DateTime.Now, Feed.ComposeMode);
                 if (!v.Idle && !v.Pill.ShowsTrack && v.Pill.Text != "") line = new PillLine(v.Pill.Text, v.Pill.Side, v.Pill.Pulse);
+                string key = string.Join("|", v.Modes.Select(m => m.Id + m.Label + m.Placeholder)) + "#" + string.Join("\n", v.Thread) + "#" + string.Join(",", v.NudgeChips) + Feed.ComposeMode + v.Capture;
+                if (key != _composeKey)
+                {
+                    _composeKey = key;
+                    Feed.Compose = new ComposeSnap(v.Modes.ToArray(), v.Thread.ToArray(), v.NudgeChips.ToArray(), Feed.ComposeMode, v.Capture);
+                    Feed.Touch();
+                }
+                _simple = st.TryGetProperty("keepSimple", out var ks) && ks.ValueKind == System.Text.Json.JsonValueKind.True;
             }
             catch { }
         }
@@ -103,7 +162,7 @@ sealed partial class SkiaIsland : IDisposable
     {
         var m = screen ?? Pcc.App.Platform.Monitors.Primary();
         if (m == null) return;
-        int w = (int)(480 * m.Scale), h = (int)(300 * m.Scale);
+        int w = (int)(480 * m.Scale), h = (int)(480 * m.Scale);
         int left = m.Bounds.Left, right = m.Bounds.Right, margin = (int)(24 * m.Scale);
         int x = position switch { "left" => left + margin - (int)(76 * m.Scale), "right" => right - margin - w + (int)(76 * m.Scale), _ => (left + right) / 2 - w / 2 };
         _overlay.Place(Math.Max(left, Math.Min(x, right - w)), m.Bounds.Top, w, h);
@@ -122,6 +181,8 @@ sealed partial class SkiaIsland : IDisposable
         _lineTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _lineTimer.Tick += (_, _) => UpdateLine();
         _lineTimer.Start();
+        Feed.ComposeRefresh = UpdateLine;
+        Feed.ComposeSend = SendCompose;
         UpdateLook();
     }
 

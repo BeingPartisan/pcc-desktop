@@ -34,6 +34,14 @@ sealed partial class IslandFeed
     /// <summary>PCC's closed-pill line when something's up and no music plays; null when all quiet.</summary>
     public volatile PillLine? Line;
     public volatile HudSnap? Hud;
+    // PCC's text box (ComposeBar): modes + thread in, sends out (run on the WPF thread).
+    public volatile ComposeSnap? Compose;
+    public volatile ComposeResult? ComposeResult;
+    public volatile string ComposeMode = "";
+    public Action? ComposeRefresh;
+    public Action<string, string, bool>? ComposeSend;   // mode, text, isNudge
+    /// <summary>Messages tab: reply to a chat in the text box (island thread).</summary>
+    public Action<string>? StartReply;
     /// <summary>System sound levels (n bands, 0..1) while PCC listens; null otherwise. Thread-safe.</summary>
     public Func<int, float[]?>? Bands;
 

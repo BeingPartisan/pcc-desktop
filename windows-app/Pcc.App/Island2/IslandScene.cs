@@ -17,10 +17,14 @@ sealed class IslandScene : IOverlayScene
     readonly MediaTab _media;
     readonly PccLook _look = new();
     readonly PetPainter _pet = new();
+    readonly ComposeBar _compose;
+    float _composeH;
+    public Action<bool>? KeyboardWanted { get => _compose.WantKeyboard; set => _compose.WantKeyboard = value; }
     HudSnap? _hud;
     long _hudSeen;
     double _hudUntil;
-    float _hudA;
+    float _hudA, _pillA;
+    string _pill = "";
     readonly Dictionary<Panel, Tab> _tabs = new();
     float _stageW = 480;
     double _now, _hoverSince = -1, _leftSince = -1;
@@ -35,7 +39,9 @@ sealed class IslandScene : IOverlayScene
         _tabs[Panel.Media] = _media;
         foreach (var t in extraTabs(_k, feed)) _tabs[t.Id] = t;
         _m.Allowed = p => _tabs.TryGetValue(p, out var t) && t.Available;
-        _m.HeightOf = p => _tabs.TryGetValue(p, out var t) ? t.Height : 150;
+        _compose = new ComposeBar(_k, feed);
+        feed.StartReply = ch => _compose.Reply(ch, _now);
+        _m.HeightOf = p => (_tabs.TryGetValue(p, out var t) ? t.Height : 150) + _compose.Height(p);
         _m.Start(_tabs.Keys.FirstOrDefault(p => p != Panel.Media));
     }
 
@@ -106,8 +112,22 @@ sealed class IslandScene : IOverlayScene
             _hud = null; _m.HudW = _m.HudH = 0; _m.Refresh();
         }
         _hudA = _k.Smooth(_hudA, _hud != null ? 1 : 0, 12);
+        // Live pills (NotchPixel's order): a call, then a working agent, then the focus timer.
+        var call = _feed.CallState; var ag = _feed.AgentsState; var tmr = _feed.Today?.Timer;
+        string pill = call is { InCall: true } ? "call"
+            : ag != null && ag.Sessions.Any(s => s.State is AgentState.Working or AgentState.Waiting) ? "agent"
+            : tmr is { Running: true } ? "timer" : "";
+        if (lk?.Mini == true) pill = "";
+        if (pill != _pill)
+        {
+            _pill = pill;
+            _m.PillW = pill switch { "call" => 186, "agent" => 290, "timer" => 150, _ => 0 };
+            _m.Refresh();
+        }
+        _pillA = _k.Smooth(_pillA, _pill != "" ? 1 : 0, 12);
+        if (_pill == "timer") _animating = true;
         if (_hud != null) _animating = true;
-        bool strip = _hud == null && media == null && line == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
+        bool strip = _hud == null && _pill == "" && media == null && line == null && lk != null && (lk.Mini || (lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off"));
         if (strip != _m.Strip) { _m.Strip = strip; _m.Refresh(); }
         _m.Top.SetTarget(notch || (strip && _m.Mode == Mode.Idle) ? 0 : IslandModel.TopOffset);
         bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded;
@@ -129,11 +149,14 @@ sealed class IslandScene : IOverlayScene
         else
         {
             _hoverSince = -1;
-            if (inZone || _pinned || p.LeftDown) _leftSince = -1;
+            if (inZone || _pinned || p.LeftDown || _compose.Focused) _leftSince = -1;
             else { if (_leftSince < 0) _leftSince = _now; if (_now - _leftSince >= 0.2) { _m.Close(); _leftSince = -1; } else timing = true; }
         }
         if (!_m.Allowed(_m.Panel) && _m.Mode == Mode.Expanded && _tabs.Keys.FirstOrDefault(_m.Allowed) is var first) _m.SelectTab(first);
 
+        _compose.Step(_m.Panel, _now, _m.Mode == Mode.Expanded);
+        float chNow = _compose.Height(_m.Panel);
+        if (MathF.Abs(chNow - _composeH) > 0.5f) { _composeH = chNow; _m.Refresh(); }
         _m.Step((float)dt);
         if (_m.Mode == Mode.Expanded && _tabs.TryGetValue(_m.Panel, out var tab)) tab.Step(_k.Dt);
         return _m.Moving || _animating || timing || inZone;
@@ -165,7 +188,7 @@ sealed class IslandScene : IOverlayScene
         if (_m.HasMusic)
         {
             _media.DrawBackground(c, r, onMedia, x, K, art);
-            float artAlpha = (onMedia || !expanded ? 1 : K) * (expanded ? 1 : 1 - _hudA);
+            float artAlpha = (onMedia || !expanded ? 1 : K) * (expanded ? 1 : (1 - _hudA) * (1 - _pillA));
             _media.DrawArt(c, art, _m.ArtRadius.Value, onMedia, x, artAlpha);
             var lk = _feed.Look;
             if (lk != null && lk.Look != "off" && _look.Visible)
@@ -177,9 +200,9 @@ sealed class IslandScene : IOverlayScene
                     "rainbow" => Array.ConvertAll(Pcc.App.Island.MusicLook.Rainbow(Environment.TickCount64 / 1000.0), x => x.Sk()),
                     _ => lk.Album,
                 };
-                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K * (1 - _hudA));
+                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K * (1 - _hudA) * (1 - _pillA));
             }
-            _media.DrawCompact(c, r, K * (1 - _hudA), _m.ShowTitle, lk?.Bars == true ? _look : null);
+            _media.DrawCompact(c, r, K * (1 - _hudA) * (1 - _pillA), _m.ShowTitle, lk?.Bars == true ? _look : null);
         }
         if (_hud != null && _hudA > 0.001f)
         {
@@ -191,12 +214,15 @@ sealed class IslandScene : IOverlayScene
                 case "notice" when _hud.Notice != null: NotificationsTab.DrawBanner(_k, c, r, _hud.Notice, ha); break;
             }
         }
+        else if (_pill != "" && _pillA > 0.001f) DrawPill(c, r, _pillA * K);
         else if (!_m.HasMusic && _m.LineWidth > 0 && _feed.Line is { } ln && K > 0.001f) DrawLine(c, r, ln, K);
         else _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
         if ((expanded || q > 0.3f) && x > 0.001f && _tabs.TryGetValue(_m.Panel, out var tab))
         {
             int hits = _k.HitCount, save = c.Save();
-            try { tab.Draw(c, r, x); }
+            float cbh = _compose.Height(_m.Panel);
+            var tr = r; tr.Bottom -= cbh;
+            try { tab.Draw(c, tr, x); if (cbh > 0) _compose.Draw(c, new SKRect(r.Left, tr.Bottom, r.Right, r.Bottom), _m.Panel, x, _now); }
             catch (Exception e) { _k.Text(c, "This tab hit a problem: " + e.Message, r.Left + 22, r.Top + 60, SKTextAlign.Left, _k.Caption, Kit.T(153, x)); }
             finally { c.RestoreToCount(save); }
             if (!expanded) _k.DropHitsFrom(hits);
@@ -215,6 +241,27 @@ sealed class IslandScene : IOverlayScene
             c.Restore();
         }
         _animating = _k.Animating;
+    }
+
+    void DrawPill(SKCanvas c, SKRect r, float a)
+    {
+        var now = DateTimeOffset.Now;
+        switch (_pill)
+        {
+            case "call" when _feed.CallState is { } cs:
+                NpUi.CallPill(_k, c, r, a, cs.Muted, cs.Since is { } since ? DateTime.Now - since : TimeSpan.Zero, cs.Meeting ?? (cs.Apps.Count > 0 ? cs.Apps[0] : ""));
+                break;
+            case "agent" when _feed.AgentsState is { } ag:
+                var s = ag.Sessions.FirstOrDefault(x => x.State == AgentState.Waiting) ?? ag.Sessions.First(x => x.State == AgentState.Working);
+                NpUi.AgentPill(_k, c, r, a, s, ag.Sessions, now);
+                _animating = true;
+                break;
+            case "timer" when _feed.Today?.Timer is { } t:
+                double left = Math.Max(0, (t.EndsAtMs - now.ToUnixTimeMilliseconds()) / 1000.0);
+                float prog = t.Total > 0 ? (float)Math.Clamp(1 - left / t.Total, 0, 1) : 0;
+                NpUi.TimerPill(_k, c, r, a, prog, left, t.Break, false);
+                break;
+        }
     }
 
     /// <summary>PCC's closed-pill line: a dot (breathing when live), the text, and the side note (countdown, time).</summary>
@@ -310,16 +357,26 @@ sealed class IslandScene : IOverlayScene
         if (pressed is { } pr && pr.Item1 is Hit.Progress or Hit.BrightnessSlider or Hit.VolumeSlider or Hit.MusicVolume) hit = (pr.Item1, pr.Item2, hit.Rect);
         else if (pressed != (hit.Kind, hit.Index)) return;
         var pt = new SKPoint(x, y);
+        if (hit.Kind is Hit.ComposeMode or Hit.ComposeInput or Hit.ComposeSend or Hit.ComposeNudge) { _compose.Click(hit.Kind, hit.Index, _m.Panel, _now); return; }
+        if (_compose.Focused) _compose.Stop();
         switch (hit.Kind)
         {
             case Hit.Tab: _m.SelectTab((Panel)hit.Index); return;
             case Hit.Settings: _feed.Do(_feed.OpenSettings); return;
             case Hit.Body: if (_m.Mode != Mode.Expanded) _m.Open(); return;
             case Hit.Notification when _m.Mode != Mode.Expanded: _m.Open(); _m.SelectTab(Panel.Notifications); return;
+            case Hit.AgentPill when _m.Mode != Mode.Expanded: _m.Open(); _m.SelectTab(Panel.Agents); return;
+            case Hit.MicToggle when _m.Mode != Mode.Expanded:
+                if (_tabs.TryGetValue(Panel.Call, out var callTab)) callTab.Click(hit.Kind, hit.Index, pt, right);
+                return;
         }
         if (_m.Panel == Panel.Media && _media.Click(hit.Kind, hit.Index, pt, right)) return;
         if (_tabs.TryGetValue(_m.Panel, out var tab)) tab.Click(hit.Kind, hit.Index, pt, right);
     }
+
+    public void Char(char ch) => _compose.Char(ch, _now);
+    public void Key(int vk, bool ctrl) => _compose.Key(vk, ctrl, _now);
+    public void FocusLost() => _compose.Stop();
 
     public void Wheel(float x, float y, int delta, bool horizontal)
     {

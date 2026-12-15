@@ -220,9 +220,9 @@ sealed class WebTab : Tab
                 string url = w.Sites[index].Url;
                 Feed.WebDo(h =>
                 {
-                    if (h.Web is not { } web || h.Window is not { } win) return;
+                    if (h.Web is not { } web) return;
                     var s = web._sites.Find(x => x.Url == url);
-                    if (s != null) _ = web.Show(win, s);
+                    if (s != null) _ = web.Show(h.Window, s);
                 });
                 return true;
             case Hit.WebUnpin:
@@ -241,8 +241,8 @@ sealed class WebTab : Tab
                 {
                     if (h.Web is not { } web || web._drawer is not { } d) return;
                     if (d.IsVisible && d.WindowState != System.Windows.WindowState.Minimized) d.Hide();
-                    else if (h.Window is { } win && d.Current is string cur && web._sites.Find(x => x.Url == cur) is { } s) _ = web.Show(win, s);
-                    else if (h.Window is { } win2) d.ShowUnder(win2);
+                    else if (d.Current is string cur && web._sites.Find(x => x.Url == cur) is { } s) _ = web.Show(h.Window, s);
+                    else d.ShowUnder(h.Window);
                 });
                 return true;
             case Hit.WebStop:

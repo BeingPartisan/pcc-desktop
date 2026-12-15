@@ -32,8 +32,8 @@ public sealed class IslandHost
     readonly List<IslandWindow> _wins = new();     // the main screen's first
     readonly HashSet<IslandWindow> _listening = new();
     SystemSignals? _signals;
-    JsonElement _state;
-    bool _hasState;
+    internal JsonElement _state;
+    internal bool _hasState;
     IslandUpdate? _update;
     IslandNudge? _nudge;
     DateTime _nudgeUntil, _snoozedUntil;
@@ -52,7 +52,7 @@ public sealed class IslandHost
     bool _showMedia = true, _breaks = true, _allScreens;
     string _position = "center", _hide = "fullscreen";
     int _breakMinutes = 90;
-    IslandOptions _opt = new();
+    internal IslandOptions _opt = new();
 
     public Func<int, float[]?>? Bands { get; set; }
     public event Action<bool>? ListenWanted;
@@ -180,7 +180,7 @@ public sealed class IslandHost
 
     IIslandTab? TabFor(string tab) => _tabMods.FirstOrDefault(m => m.Tabs.Contains(tab));
 
-    bool TabShown(string tab) => tab switch
+    internal bool TabShown(string tab) => tab switch
     {
         "music" or "messages" or "mail" or "today" or "controls" => true,   // these follow the dashboard's own settings
         _ => _opt.Tabs.Contains(tab) && TabFor(tab) != null,
@@ -464,7 +464,7 @@ public sealed class IslandHost
 
     // --- buttons ---
 
-    void OnAction(object action)
+    internal void OnAction(object action)
     {
         var a = JsonSerializer.SerializeToElement(action);
         string type = S(a, "type", "");

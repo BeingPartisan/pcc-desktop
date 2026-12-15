@@ -28,10 +28,10 @@ public sealed class IslandWeb : IIslandTab
     const int Max = 16;
     readonly string _file, _profile, _icons;
     readonly Log _log;
-    readonly List<Site> _sites = new();
-    readonly Dictionary<string, WebView2> _open = new();   // url → its live page
-    WebDrawer? _drawer;
-    int _version;
+    internal readonly List<Site> _sites = new();
+    internal readonly Dictionary<string, WebView2> _open = new();   // url → its live page
+    internal WebDrawer? _drawer;
+    internal int _version;
 
     public string[] Tabs => ["web"];
     public event Action? Changed;
@@ -55,7 +55,7 @@ public sealed class IslandWeb : IIslandTab
         catch (Exception ex) { _log.Warn("web", "couldn't read web sites: " + ex.Message); }
     }
 
-    void Save()
+    internal void Save()
     {
         try { File.WriteAllText(_file, JsonSerializer.Serialize(_sites)); } catch (Exception ex) { _log.Warn("web", "couldn't save web sites: " + ex.Message); }
         Bump();
@@ -111,7 +111,7 @@ public sealed class IslandWeb : IIslandTab
         return tile;
     }
 
-    void AddFromClipboard()
+    internal void AddFromClipboard()
     {
         string text = "";
         try { if (Clipboard.ContainsText()) text = Clipboard.GetText().Trim(); } catch { }
@@ -129,7 +129,7 @@ public sealed class IslandWeb : IIslandTab
     /// <summary>Opens a site by name (test command).</summary>
     public void OpenByName(IslandWindow w, string name) { var s = _sites.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); if (s != null) _ = Show(w, s); }
 
-    async Task Show(IslandWindow w, Site s)
+    internal async Task Show(IslandWindow w, Site s)
     {
         try
         {
@@ -158,7 +158,7 @@ public sealed class IslandWeb : IIslandTab
         catch (Exception ex) { _log.Warn("web", $"couldn't open {s.Name}: {ex.Message}"); }
     }
 
-    void Close(string url)
+    internal void Close(string url)
     {
         if (!_open.Remove(url, out var web)) return;
         if (_drawer?.Current == url) _drawer.Hide();
@@ -173,7 +173,7 @@ public sealed class IslandWeb : IIslandTab
 
     string IconPath(string url) => Path.Combine(_icons, Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host + ".png" : "x.png");
 
-    ImageSource? IconFor(string url)
+    internal ImageSource? IconFor(string url)
     {
         if (_iconCache.TryGetValue(url, out var c)) return c;
         ImageSource? img = null;

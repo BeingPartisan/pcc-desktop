@@ -126,11 +126,13 @@ sealed class IslandOverlay : IDisposable
             };
             RegisterClassExW(ref wc);   // fails harmlessly if a second island registers it again
             s_creating = this;
-            _hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT,
+            // WS_EX_TRANSPARENT only lets clicks through to other apps' windows on a layered window.
+            _hwnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED,
                 "PCC.Island", "PCC island", WS_POPUP, _x, _y, _w, _h, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
             s_creating = null;
             if (_hwnd == IntPtr.Zero) throw new InvalidOperationException("CreateWindowEx failed: " + Marshal.GetLastWin32Error());
             s_all[_hwnd] = this;
+            SetLayeredWindowAttributes(_hwnd, 0, 255, 2 /* LWA_ALPHA: fully opaque, drawn by DirectComposition */);
             int no = 1; DwmSetWindowAttribute(_hwnd, 33, ref no, 4);       // square corners (no Windows 11 rounding)
             int none = unchecked((int)0xFFFFFFFE); DwmSetWindowAttribute(_hwnd, 34, ref none, 4);   // no border colour
             _scale = GetDpiForWindow(_hwnd) / 96f;
@@ -308,6 +310,8 @@ sealed class IslandOverlay : IDisposable
 
     // ---------- Win32 ----------
     const int GWL_EXSTYLE = -20;
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    const long WS_EX_LAYERED = 0x80000;
     const long WS_EX_TRANSPARENT = 0x20, WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
     const uint WS_POPUP = 0x80000000;
     const uint WM_APP = 0x8000, WM_QUIT = 0x12, WM_NCHITTEST = 0x84, WM_MOUSEACTIVATE = 0x21, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202,

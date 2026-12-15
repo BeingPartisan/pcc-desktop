@@ -42,6 +42,9 @@ const PREF_DEFAULTS = {
   density: 'comfortable',     // 'comfortable' | 'compact'
   textSize: 100,              // percent
   reduceMotion: false,
+  a11yContrast: false,        // Settings > Accessibility: stronger dim text and lines
+  a11yRings: false,           // focus rings even on click
+  a11yBig: false,             // more room around buttons and rows
   logoText: '',               // '' shows the PCC icon; otherwise one or two characters on the accent colour
   appName: 'Personal Command Center',
   clock24: false,
@@ -207,6 +210,9 @@ function applyAppearance(){
 
   root.dataset.density = p.density;
   root.dataset.motion = p.reduceMotion ? 'reduced' : 'full';
+  root.classList.toggle('a11y-contrast', !!p.a11yContrast);
+  root.classList.toggle('a11y-rings', !!p.a11yRings);
+  root.classList.toggle('a11y-big', !!p.a11yBig);
   root.style.setProperty('--zoom', String(p.textSize / 100));
 
   // Logo: your own image, else your characters, else the PCC icon.

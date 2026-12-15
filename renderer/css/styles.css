@@ -1237,3 +1237,20 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(.7);}
 #thala .thala-photo{display:none; position:absolute; left:0; top:0; width:200px; height:180px; object-fit:contain; transform-origin:50% 100%; filter:drop-shadow(0 12px 18px rgba(0,0,0,.55));}
 #thala .thala-rider.photo .thala-photo{display:block;}
 #thala .thala-rider.photo .thala-flip{display:none;}
+
+/* ---------- Settings > Accessibility (both looks) ---------- */
+html.a11y-contrast{
+  --ink-dim:color-mix(in srgb, var(--ink) 82%, transparent) !important;
+  --line:rgba(var(--tint),.16) !important; --line-strong:rgba(var(--tint),.3) !important;
+}
+html.a11y-contrast[data-ui="moon"]{
+  --muted:color-mix(in srgb, var(--ink) 86%, var(--bg)) !important; --faint:color-mix(in srgb, var(--ink) 70%, var(--bg)) !important;
+  --line:color-mix(in srgb, var(--ink) 18%, transparent) !important; --line-2:color-mix(in srgb, var(--ink) 32%, transparent) !important;
+}
+html.a11y-rings :focus{outline:2px solid var(--accent) !important; outline-offset:2px;}
+html.a11y-big .btn{min-height:40px; padding-left:16px; padding-right:16px;}
+html.a11y-big .segmented button{padding:10px 16px;}
+html.a11y-big .settings-tab{padding-top:10px; padding-bottom:10px;}
+html.a11y-big .setting-row{padding-top:24px; padding-bottom:24px;}
+html.a11y-big .cmd-item{padding-top:13px; padding-bottom:13px;}
+html.a11y-big[data-ui="moon"] .dock .db{min-height:48px; min-width:48px;}

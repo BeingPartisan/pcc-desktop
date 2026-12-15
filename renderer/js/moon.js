@@ -478,7 +478,7 @@ setInterval(() => { if(moonOn() && currentSection === 'today' && !moonHot && !do
 /* ----- Settings and the theme picker ----- */
 
 // Each Settings page has its own tint, for its icon tile (harmless in the old look: nothing reads --h there).
-const MOON_HUES = { general: '#9DB9D8', appearance: '#FF9EC7', layout: '#FFD45E', island: '#74D3F4', desktop: '#8FB0FF', sounds: '#FFB86B',
+const MOON_HUES = { home: '#74D3F4', general: '#9DB9D8', appearance: '#FF9EC7', access: '#7FE0AE', layout: '#FFD45E', island: '#74D3F4', desktop: '#8FB0FF', sounds: '#FFB86B',
   timetable: '#FFD45E', mail: '#FF9B82', messages: '#5EE0D6', sync: '#74D3F4', performance: '#A3E27C', data: '#B9C6D3', feedback: '#FFB86B', about: '#E1E6EC', dev: '#9FB3C8' };
 document.querySelectorAll('.settings-tab[data-tab], .settings-pane[data-tab]').forEach(el => { const h = MOON_HUES[el.dataset.tab]; if(h) el.style.setProperty('--h', h); });
 
@@ -505,4 +505,393 @@ renderThemePicker = function(){
     const sw = card.querySelector('.theme-swatch');
     if(sw) sw.outerHTML = moonThemeDial(t);
   });
+};
+
+/* ----- Settings, the rest of v5 ----- */
+// A lamp dot and a Reset button on every setting that isn't on its default, a count of them
+// beside each page, an Undo pop-up after every change, a rail on the right (On this page,
+// a preview, Reset this page, a tip), an Overview home, and pills whose knob slides.
+// All new-look only, and none of it touches a setting's own id or handler.
+
+const moonSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const moonClone = (v) => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+const moonSettingsOpen = () => !!document.getElementById('settings-overlay')?.classList.contains('open');
+const moonOwn = (row, sel) => [...row.querySelectorAll(sel)].filter(el => el.closest('.setting-row, .setting-block') === row);
+let moonSnap = null, moonBatch = null, moonMute = false, moonNext = null, moonTry = null, moonCounts = {};
+const moonHistory = [];
+
+// The preferences a row controls, read from its controls' handlers.
+function moonRowKeys(row){
+  const keys = new Set();
+  moonOwn(row, '[data-pref], [data-multi], [onclick], [onchange], [oninput]').forEach(el => {
+    if(el.dataset.pref) keys.add(el.dataset.pref);
+    if(el.dataset.multi) keys.add(el.dataset.multi);
+    const code = ['onclick', 'onchange', 'oninput'].map(a => el.getAttribute(a) || '').join(' ');
+    for(const m of code.matchAll(/(?:setPref|setTimerPref|togglePrefItem|movePrefItem)\('(\w+)'/g)) keys.add(m[1]);
+    if(code.includes('setPalette(')) keys.add('palette');
+    if(code.includes('setAccent(')){ keys.add('accent'); keys.add('accentFromWindows'); }
+    if(code.includes('setLogoText(')) keys.add('logoText');
+    if(code.includes('setBreakMinutes(')) keys.add('islandBreakMinutes');
+    if(code.includes('toggleIslandTab(')) keys.add('islandTabs');
+  });
+  keys.delete('newLook');
+  return [...keys].filter(k => k in PREF_DEFAULTS);
+}
+const moonRowShown = (row) => !row.hidden && getComputedStyle(row).display !== 'none';
+const moonIsMod = (keys) => keys.some(k => !moonSame(prefs()[k], PREF_DEFAULTS[k]));
+const moonRowLabel = (row) => (moonOwn(row, '.setting-name')[0]?.textContent || 'Setting').trim();
+function moonRows(){
+  return [...document.querySelectorAll('#settings-modal .settings-pane .setting-row, #settings-modal .settings-pane .setting-block')]
+    .map(row => ({ row, keys: moonRowKeys(row), pane: row.closest('.settings-pane') }))
+    .filter(r => r.keys.length);
+}
+function moonLabelFor(key){
+  const r = moonRows().find(r => r.keys.includes(key));
+  return r ? moonRowLabel(r.row) : 'Setting';
+}
+
+function moonDressRow(row){
+  if(row.dataset.mDressed) return;
+  row.dataset.mDressed = '1';
+  const name = moonOwn(row, '.setting-name')[0];
+  if(name) name.insertAdjacentHTML('beforeend', '<i class="m-moddot" aria-hidden="true"></i>');
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'm-rst'; b.title = 'Back to the default'; b.setAttribute('aria-label', 'Reset to default');
+  b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); moonResetRows([row]); });
+  const ctl = moonOwn(row, '.setting-control')[0];
+  if(ctl) ctl.prepend(b); else row.appendChild(b);
+}
+
+/* Changes and Undo */
+
+const moonOldSetPref = setPref;
+setPref = function(key, value){
+  if(moonTry && key !== 'palette'){ prefs().palette = moonTry.palette; }   // never save a theme you were only pointing at
+  moonTry = null;
+  const before = moonSnap || moonClone(prefs());
+  moonOldSetPref(key, value);
+  const now = prefs();
+  if(!moonMute && moonOn() && moonSettingsOpen()){
+    for(const k of Object.keys(now)){
+      if(k === 'newLook' || moonSame(before[k], now[k])) continue;
+      if(!moonBatch){ moonBatch = { before: {}, lead: key, ...(moonNext || {}) }; setTimeout(moonFlush, 0); }
+      if(!(k in moonBatch.before)) moonBatch.before[k] = moonClone(before[k]);
+    }
+  }
+  moonSnap = moonClone(now);
+  moonRefreshSettings();
+};
+
+function moonFlush(){
+  const b = moonBatch; moonBatch = null;
+  if(!b || !Object.keys(b.before).some(k => !moonSame(b.before[k], prefs()[k]))) return;
+  const label = b.label || moonLabelFor(b.lead);
+  moonHistory.unshift({ label, at: Date.now() });
+  moonHistory.length = Math.min(moonHistory.length, 6);
+  moonToast(b.msg || sayAny(`${label} changed`, `${label}: changed. Regrets?`, `${label}, sorted.`),
+    () => moonPut(b.before, sayAny('Put back', 'Put back. As you were.', 'Undone. Like it never happened.')));
+  moonRenderHome();
+}
+function moonPut(values, msg){
+  moonMute = true;
+  try { for(const [k, v] of Object.entries(values)) setPref(k, moonClone(v)); }
+  finally { moonMute = false; }
+  moonToast(msg);
+}
+function moonResetRows(rows, pageName){
+  const keys = [...new Set(rows.flatMap(moonRowKeys))];
+  if(!keys.length) return;
+  const label = pageName ? `${pageName}: reset` : `${moonRowLabel(rows[0])}: reset`;
+  moonNext = { label, msg: pageName
+    ? sayAny(`${pageName}: back to the defaults`, `${pageName}: factory fresh again`, `${pageName}: wiped clean. Fresh start.`)
+    : sayAny(`${moonRowLabel(rows[0])} is back to the default`, `${moonRowLabel(rows[0])}: back to how it shipped`) };
+  try { keys.forEach(k => setPref(k, moonClone(PREF_DEFAULTS[k]))); }
+  finally { moonNext = null; }
+}
+function moonToast(msg, undo){
+  let t = document.getElementById('m-utoast');
+  if(!t){
+    document.body.insertAdjacentHTML('beforeend', '<div id="m-utoast" role="status" aria-live="polite"><span></span><button type="button">Undo</button></div>');
+    t = document.getElementById('m-utoast');
+  }
+  t.querySelector('span').textContent = msg;
+  const btn = t.querySelector('button');
+  btn.hidden = !undo;
+  btn.onclick = undo ? () => { t.classList.remove('on'); undo(); } : null;
+  t.classList.add('on');
+  clearTimeout(moonToast.timer);
+  moonToast.timer = setTimeout(() => t.classList.remove('on'), undo ? 6000 : 2500);
+}
+
+/* The right rail */
+
+const MOON_TIPS = {
+  general: ['Your global shortcut brings PCC up from anywhere.', 'Set a global shortcut and PCC shows up from anywhere. Like a cab, but free.'],
+  appearance: ['Point at a theme to try it on. Click to keep it.', 'Point at a theme to try it on. Commitment issues? Undo is right there.'],
+  access: ['These apply everywhere in PCC, not just in Settings.', 'These work everywhere in PCC. Your eyes deserve nice things.'],
+  layout: ['Hidden pages and tabs disappear from the dock, Ctrl+K and the island too.', 'Hide what you never use. Out of sight, out of mind, out of the dock.'],
+  island: ['Point at the island to see its controls.', 'Point at the island and it shows its controls. Shy little guy.'],
+  desktop: ['Desktop mode draws PCC on your wallpaper, behind your windows.', 'Desktop mode puts PCC on your wallpaper. Your desktop finally has a personality.'],
+  sounds: ['Quiet hours keep sounds off from 11 PM to 7 AM.', 'Quiet hours: no sounds 11 PM to 7 AM. Your roommates say thanks.'],
+  timetable: ['Your classes show on the Today dial.', 'Your classes land on the Today dial. Bunking still needs a plan.'],
+  mail: ['New important mail shows on the island too.', 'Important mail pops up on the island too, so you can ignore it in style.'],
+  messages: ['Unread chats show as a dot on Inbox in the dock.', 'Unread chats light a dot on Inbox in the dock. Leaving people on read is a choice.'],
+  sync: ['Link your phone by scanning the code with PCC on your phone.', 'Scan the code with PCC on your phone and they are linked. Like magic, but with QR codes.'],
+  performance: ['Lighter on battery switches to Battery saver by itself when you unplug.', 'Unplug and Lighter on battery takes it easy by itself. Your battery says thanks.'],
+  data: ['Export a backup before big changes.', 'Export a backup before big changes. Future you says thanks.'],
+  about: ['Made in Partisan\'s workshop.', 'From Partisan\'s workshop, with Champ.'],
+};
+
+function moonBuildRails(){
+  document.querySelectorAll('#settings-modal .settings-pane[data-tab]').forEach(pane => {
+    if(pane.dataset.tab === 'home' || pane.querySelector(':scope > .m-rail')) return;
+    const head = pane.querySelector(':scope > .pane-head');
+    const main = document.createElement('div');
+    main.className = 'm-pane-main';
+    [...pane.children].forEach(el => { if(el !== head) main.appendChild(el); });
+    const rail = document.createElement('aside');
+    rail.className = 'm-rail';
+    rail.innerHTML = '<nav class="m-otp" aria-label="On this page"></nav><div class="m-pv"></div><div class="m-rcard"><p class="m-rtext"></p><button class="btn m-rpage" type="button">Reset this page</button></div><p class="m-tip"></p>';
+    rail.querySelector('.m-rpage').addEventListener('click', () => {
+      const rows = moonRows().filter(r => r.pane === pane && moonRowShown(r.row) && moonIsMod(r.keys)).map(r => r.row);
+      moonResetRows(rows, (pane.querySelector('.pane-title')?.textContent || 'This page').trim());
+    });
+    pane.append(main, rail);
+    pane.addEventListener('scroll', () => moonSpy(pane), { passive: true });
+  });
+}
+
+function moonPreview(tab){
+  const p = prefs();
+  if(tab === 'appearance'){
+    const id = p.palette;
+    const name = id === 'moonlamp' ? 'Moon and lamp' : id === 'custom' ? 'Your own colour' : id === 'wallpaper' ? 'Match my wallpaper' : (THEMES[id] ? THEMES[id].name : 'Partisan');
+    const mode = (document.documentElement.dataset.theme === 'light' ? 'Day' : 'Night') + (p.theme === 'system' ? ', following Windows' : '');
+    return `<p>Preview</p><div class="m-pv-box">${moonThemeDial(moonPair())}<div><b>${esc(name)}</b><small>${mode}</small><span>${esc(say('Your day, as a dial.', 'Looking good. Obviously.', 'Certified easy on the eyes.'))}</span></div></div>`;
+  }
+  if(tab === 'island'){
+    const on = p.islandEnabled !== false, edge = p.islandEdge || 'top';
+    const x = { left: 14, center: 58, right: 102 }[p.islandPosition] ?? 58;
+    const r = edge === 'left' ? 'x="5" y="36" width="8" height="26"' : edge === 'right' ? 'x="147" y="36" width="8" height="26"' : `x="${x}" y="6" width="44" height="10"`;
+    const where = edge === 'top' ? `top edge, ${{ left: 'on the left', center: 'in the middle', right: 'on the right' }[p.islandPosition] || 'in the middle'}` : `${edge} edge`;
+    return `<p>Preview</p><svg class="m-pv-screen" viewBox="0 0 160 100" aria-hidden="true"><rect x="1" y="1" width="158" height="98" rx="10" fill="none" stroke="var(--line-2)"/><rect x="40" y="88" width="80" height="5" rx="2.5" fill="var(--line-2)"/>`
+      + `<rect ${r} rx="5" fill="${on ? 'var(--moon)' : 'none'}" stroke="var(--moon)" ${on ? '' : 'stroke-dasharray="3 3" opacity=".6"'}/></svg>`
+      + `<small>${esc(on ? say(`On the ${where}.`, `Chilling on the ${where}.`) : say('The island is off.', 'The island is off. It misses you.'))}</small>`;
+  }
+  return '';
+}
+
+function moonSpy(pane){
+  const otp = pane.querySelector(':scope > .m-rail .m-otp');
+  if(!otp || otp.hidden) return;
+  const cards = [...pane.querySelectorAll('.settings-card')].filter(c => c.querySelector('.settings-card-title') && c.offsetParent);
+  const line = pane.getBoundingClientRect().top + 120;
+  let on = 0;
+  cards.forEach((c, i) => { if(c.getBoundingClientRect().top <= line) on = i; });
+  if(pane.scrollTop > 0 && pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 4) on = cards.length - 1;
+  otp.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === on));
+}
+
+function moonRefreshRail(pane, hasRows){
+  const rail = pane && pane.querySelector(':scope > .m-rail');
+  if(!rail) return;
+  const tab = pane.dataset.tab;
+  const cards = [...pane.querySelectorAll('.settings-card')].filter(c => c.querySelector('.settings-card-title') && c.offsetParent);
+  const otp = rail.querySelector('.m-otp');
+  otp.hidden = cards.length < 2;
+  const sig = cards.map(c => c.querySelector('.settings-card-title').textContent).join('|');
+  if(otp.dataset.sig !== sig){
+    otp.dataset.sig = sig;
+    otp.innerHTML = '<p>On this page</p>' + cards.map((c, i) => `<button type="button" data-i="${i}">${esc(c.querySelector('.settings-card-title').textContent)}</button>`).join('');
+    otp.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      const c = cards[+b.dataset.i];
+      c.scrollIntoView({ behavior: prefs().reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      c.classList.remove('m-flash'); void c.offsetWidth; c.classList.add('m-flash');
+    }));
+  }
+  const pv = rail.querySelector('.m-pv'), html = moonPreview(tab);
+  pv.hidden = !html;
+  if(html) pv.innerHTML = html;
+  const n = moonCounts[tab] || 0;
+  rail.querySelector('.m-rcard').hidden = !hasRows;
+  rail.querySelector('.m-rtext').textContent = n
+    ? say(`${n} ${n === 1 ? 'setting here is' : 'settings here are'} changed from the default. Look for the lamp dots.`, `${n} ${n === 1 ? 'setting' : 'settings'} tweaked here. The lamp dots tell on you.`)
+    : say('Everything here is on its default.', 'Everything here is factory fresh. Untouched. Pristine.');
+  rail.querySelector('.m-rpage').disabled = !n;
+  const tip = MOON_TIPS[tab], tp = rail.querySelector('.m-tip');
+  tp.hidden = !tip;
+  if(tip) tp.textContent = say(...tip);
+  pane.classList.toggle('m-norail', otp.hidden && pv.hidden && !hasRows && tp.hidden);
+  moonSpy(pane);
+}
+
+/* Overview */
+
+const MOON_QUICK = [
+  { key: 'islandEnabled', tab: 'island', name: 'Island' },
+  { key: 'soundsOn', tab: 'sounds', name: 'Sounds' },
+  { key: 'theme', tab: 'appearance', name: 'Day look', on: () => document.documentElement.dataset.theme === 'light', flip: () => document.documentElement.dataset.theme === 'light' ? 'dark' : 'light' },
+  { key: 'keepSimple', tab: 'appearance', icon: 'feedback', name: 'Keep it simple' },
+  { key: 'reduceMotion', tab: 'access', name: 'Reduce motion' },
+  { key: 'clock24', tab: 'general', icon: 'about', name: '24-hour clock' },
+];
+
+function moonBuildHome(){
+  if(document.querySelector('.settings-pane[data-tab="home"]')) return;
+  const group = document.querySelector('#settings-modal .settings-nav .settings-group');
+  const close = document.querySelector('#settings-modal .settings-close');
+  if(!group || !close) return;
+  group.insertAdjacentHTML('beforebegin', `<button class="settings-tab m-only" data-tab="home" style="--h:${MOON_HUES.home}" onclick="showSettingsTab('home')"><span class="settings-tab-icon">${settingsIcon('home')}</span><span class="settings-tab-label">Overview</span></button>`);
+  close.insertAdjacentHTML('afterend', `<section class="settings-pane m-only m-home" data-tab="home" style="--h:${MOON_HUES.home}">
+    <header class="pane-head"><span class="m-home-av" id="m-home-av"></span><div class="pane-head-text"><h2 class="pane-title" id="m-home-hi"></h2><p class="pane-intro" id="m-home-sub"></p></div></header>
+    <h3 class="m-sec">Quick switches</h3><div class="m-qtiles" id="m-qtiles"></div>
+    <h3 class="m-sec">Changed this time</h3><div class="m-hist" id="m-hist"></div>
+    <h3 class="m-sec">Everything</h3><div class="m-browse" id="m-browse"></div>
+  </section>`);
+  const home = document.querySelector('.settings-pane[data-tab="home"]');
+  home.addEventListener('click', (e) => {
+    const go = e.target.closest('[data-go]');
+    if(go) return showSettingsTab(go.dataset.go);
+    const q = e.target.closest('[data-q]');
+    if(q){ const d = MOON_QUICK[+q.dataset.q]; setPref(d.key, d.flip ? d.flip() : !prefs()[d.key]); }
+  });
+}
+
+function moonAgo(at){
+  const s = (Date.now() - at) / 1000;
+  return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !use24Hour() });
+}
+
+function moonRenderHome(){
+  const pane = document.querySelector('.settings-pane[data-tab="home"]');
+  if(!pane || !pane.classList.contains('active') || !moonOn()) return;
+  const p = prefs(), name = ((state.settings && state.settings.name) || '').trim();
+  const total = Object.values(moonCounts).reduce((a, b) => a + b, 0);
+  const av = document.getElementById('m-home-av');
+  if(name) av.textContent = name.charAt(0).toUpperCase(); else av.innerHTML = settingsIcon('home');
+  document.getElementById('m-home-hi').textContent = name ? say(`Hi, ${name}`, `Hey ${name}`, `Yo ${name}`) : say('Hi there', 'Hey you');
+  document.getElementById('m-home-sub').textContent = total
+    ? say(`Everything PCC does, in one place. ${total} ${total === 1 ? 'setting is' : 'settings are'} changed from the defaults.`, `Everything PCC does, in one place. You've tweaked ${total} ${total === 1 ? 'thing' : 'things'} so far.`)
+    : say('Everything PCC does, in one place.', 'Everything PCC does, in one place. Go nuts.');
+  const shown = (tab) => { const t = document.querySelector(`#settings-modal .settings-tab[data-tab="${tab}"]`); return t && t.style.display !== 'none'; };
+  const tiles = MOON_QUICK.map((q, i) => ({ q, i })).filter(({ q }) => shown(q.tab) && (q.key in p));
+  const qt = document.getElementById('m-qtiles');
+  if(qt.children.length !== tiles.length) qt.innerHTML = tiles.map(({ q, i }) => `<button type="button" class="m-qt" data-q="${i}" style="--h:${MOON_HUES[q.tab]}"><span class="ic">${settingsIcon(q.icon || q.tab)}</span><b>${q.name}</b><small></small></button>`).join('');
+  tiles.forEach(({ q, i }) => {
+    const b = qt.querySelector(`[data-q="${i}"]`), on = q.on ? q.on() : !!p[q.key];
+    b.setAttribute('aria-pressed', String(on));
+    b.querySelector('small').textContent = on ? 'On' : 'Off';
+  });
+  document.getElementById('m-hist').innerHTML = moonHistory.length
+    ? moonHistory.map(h => `<div class="m-hrow"><b>${esc(h.label)}</b><small>${moonAgo(h.at)}</small></div>`).join('')
+    : `<p class="m-empty">${esc(say('Nothing changed yet this time.', 'Nothing touched yet. Suspiciously well-behaved.'))}</p>`;
+  const tabs = [...document.querySelectorAll('#settings-modal .settings-nav .settings-tab[data-tab]')].filter(t => t.dataset.tab !== 'home' && t.style.display !== 'none');
+  document.getElementById('m-browse').innerHTML = tabs.map(t => {
+    const tab = t.dataset.tab, n = moonCounts[tab] || 0;
+    const intro = (document.querySelector(`.settings-pane[data-tab="${tab}"] .pane-intro`)?.textContent || '').trim();
+    return `<button type="button" class="m-bc" data-go="${tab}" style="--h:${MOON_HUES[tab] || 'var(--moon)'}"><span class="ic">${settingsIcon(tab)}</span><b>${esc(t.querySelector('.settings-tab-label')?.textContent || tab)}</b><p>${esc(intro)}</p>${n ? `<small>${n} changed</small>` : ''}</button>`;
+  }).join('');
+}
+
+/* Pills with a sliding knob */
+
+function moonKnobs(){
+  document.querySelectorAll('#settings-modal .settings-pane.active .segmented[data-pref]').forEach(g => {
+    let k = g.querySelector(':scope > .m-knob');
+    if(!k){ k = document.createElement('i'); k.className = 'm-knob'; g.prepend(k); }
+    const a = g.querySelector('button.active');
+    if(!a || !g.offsetParent){ g.classList.remove('m-knobbed'); return; }
+    k.style.cssText = `left:${a.offsetLeft}px; top:${a.offsetTop}px; width:${a.offsetWidth}px; height:${a.offsetHeight}px`;
+    if(!g.classList.contains('m-knobbed')){ g.classList.add('m-knobbed'); requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('m-ready'))); }
+  });
+}
+window.addEventListener('resize', () => { if(moonOn() && moonSettingsOpen()) moonKnobs(); });
+
+/* Keeping it all current */
+
+function moonRefreshSettings(){
+  if(!moonOn() || !moonSettingsOpen()) return;
+  const rows = moonRows(), withRows = new Set();
+  moonCounts = {};
+  rows.forEach(({ row, keys, pane }) => {
+    moonDressRow(row);
+    const mod = moonIsMod(keys);
+    row.classList.toggle('m-mod', mod);
+    if(!moonRowShown(row)) return;
+    withRows.add(pane);
+    if(mod) moonCounts[pane.dataset.tab] = (moonCounts[pane.dataset.tab] || 0) + 1;
+  });
+  document.querySelectorAll('#settings-modal .settings-nav .settings-tab[data-tab]').forEach(tab => {
+    let c = tab.querySelector('.m-cnt');
+    if(!c){ c = document.createElement('em'); c.className = 'm-cnt'; tab.appendChild(c); }
+    const n = moonCounts[tab.dataset.tab] || 0;
+    c.textContent = n; c.hidden = !n; c.title = n ? `${n} changed from the default` : '';
+  });
+  const pane = document.querySelector('#settings-modal .settings-pane.active');
+  if(pane) moonRefreshRail(pane, withRows.has(pane));
+  moonRenderHome();
+  moonKnobs();
+}
+
+const moonOldOpenSettings = openSettings;
+openSettings = function(){
+  moonOldOpenSettings();
+  moonSnap = moonClone(prefs());
+  if(moonOn()) showSettingsTab('home');
+  else if(document.querySelector('#settings-modal .settings-pane.active')?.dataset.tab === 'home') showSettingsTab('general');
+};
+const moonOldCloseSettings = closeSettings;
+closeSettings = function(){
+  moonEndTry();
+  moonOldCloseSettings();
+};
+const moonOldShowTab = showSettingsTab;
+showSettingsTab = function(tab){
+  if(tab === 'home' && !moonOn()) tab = 'general';
+  moonOldShowTab(tab);
+  const pane = document.querySelector(`#settings-modal .settings-pane[data-tab="${tab}"]`);
+  if(pane && moonOn()) pane.scrollTop = 0;
+  moonRefreshSettings();
+};
+
+/* Pointing at a theme tries it on */
+
+function moonCardTheme(card){
+  return card.hasAttribute('data-moonlamp') ? 'moonlamp' : ((card.getAttribute('onclick') || '').match(/setPalette\('(\w+)'\)/) || [])[1];
+}
+function moonEndTry(){
+  clearTimeout(moonEndTry.timer);
+  if(!moonTry) return;
+  prefs().palette = moonTry.palette;
+  moonTry = null;
+  applyAppearance();
+  moonRefreshSettings();
+}
+(function moonThemeHover(){
+  const picker = document.getElementById('theme-picker');
+  if(!picker) return;
+  picker.addEventListener('mouseover', (e) => {
+    const card = e.target.closest('.theme-card');
+    if(!card || !moonOn()) return;
+    const id = moonCardTheme(card);
+    clearTimeout(moonEndTry.timer);
+    moonEndTry.timer = setTimeout(() => {
+      if(!id || (moonTry ? id === prefs().palette : id === prefs().palette)) return;
+      if(!moonTry) moonTry = { palette: prefs().palette };
+      prefs().palette = id;
+      applyAppearance();
+      moonRefreshSettings();
+    }, 180);
+  });
+  picker.addEventListener('mouseleave', () => { clearTimeout(moonEndTry.timer); moonEndTry.timer = setTimeout(moonEndTry, 60); });
+})();
+
+moonBuildHome();
+moonBuildRails();
+
+// A search starts every page from its top, so a scrolled page doesn't hide its results.
+const moonOldSearch = runSettingsSearch;
+runSettingsSearch = function(query){
+  if(query.trim()) document.querySelectorAll('#settings-modal .settings-pane').forEach(p => { p.scrollTop = 0; });
+  moonOldSearch(query);
 };

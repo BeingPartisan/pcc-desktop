@@ -22,6 +22,8 @@ const SETTINGS_ICONS = {
   data: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6"/>',
+  access: '<circle cx="12" cy="4.6" r="1.8"/><path d="M5 8.5l7 1.5 7-1.5"/><path d="M12 10v4.5l-3 6M12 14.5l3 6"/>',
+  home: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   dev: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>',
 };
 const settingsIcon = (tab) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SETTINGS_ICONS[tab] || SETTINGS_ICONS.general}</svg>`;
@@ -54,7 +56,8 @@ const settingsIcon = (tab) => `<svg viewBox="0 0 24 24" fill="none" stroke="curr
   // Long pages are split into named cards: [card title, the first setting in it].
   const SECTIONS = {
     general: [['About you', 'Your name'], ['Handy stuff', 'Global shortcut'], ['Starting up', 'Start when I sign in']],
-    appearance: [['Colours', 'Colour theme'], ['Size and motion', 'Density'], ['Make it yours', 'Logo']],
+    appearance: [['Colours', 'Colour theme'], ['Spacing', 'Density'], ['Make it yours', 'Logo']],
+    access: [['Seeing', 'Text size'], ['Moving around', 'Reduce motion']],
     layout: [['Today', 'Start page'], ['Pages', 'Pages']],
     island: [['Basics', 'Show the island'], ['Extras', 'Quick capture'], ['Desktop visualiser', 'Desktop visualiser']],
     performance: [['Right now', 'What PCC is using']],

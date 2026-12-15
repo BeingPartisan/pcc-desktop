@@ -574,6 +574,7 @@
       <div class="settings-group">You</div>
       <button class="settings-tab active" data-tab="general" onclick="showSettingsTab('general')">General</button>
       <button class="settings-tab" data-tab="appearance" onclick="showSettingsTab('appearance')">Appearance</button>
+      <button class="settings-tab" data-tab="access" onclick="showSettingsTab('access')">Accessibility</button>
       <button class="settings-tab" data-tab="layout" onclick="showSettingsTab('layout')">Pages and cards</button>
       <div class="settings-group">On your screen</div>
       <button class="settings-tab" data-tab="island" onclick="showSettingsTab('island')">Island</button>
@@ -714,22 +715,6 @@
 
         <div class="setting-row">
           <div class="setting-text">
-            <div class="setting-name">Text size</div>
-            <div class="setting-desc" data-fun="Scales the whole interface. No squinting allowed.">Scales the whole interface.</div>
-          </div>
-          <div class="setting-control"><div class="segmented" data-pref="textSize"><button data-value="90" onclick="setPref('textSize', 90)">Small</button><button data-value="100" onclick="setPref('textSize', 100)">Medium</button><button data-value="110" onclick="setPref('textSize', 110)">Large</button><button data-value="120" onclick="setPref('textSize', 120)">Larger</button></div></div>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-text">
-            <label class="setting-name" for="pref-reduce-motion">Reduce motion</label>
-            <div class="setting-desc" data-fun="Turns off animations and transitions. For when the wiggles get to be too much.">Turns off animations and transitions.</div>
-          </div>
-          <div class="setting-control"><input id="pref-reduce-motion" type="checkbox" class="switch" data-pref="reduceMotion" onchange="setPref('reduceMotion', this.checked)" /></div>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-text">
             <label class="setting-name" for="pref-logo-text">Logo</label>
             <div class="setting-desc" data-fun="The mark in the top-left corner. It's the PCC icon unless you type one or two characters (or an emoji, go crazy) here, or choose your own image. Clear the box to go back to the icon.">The mark in the top-left corner. It's the PCC icon unless you type one or two characters (or an emoji) here, or choose your own image. Clear the box to go back to the icon.</div>
           </div>
@@ -755,6 +740,49 @@
             <div class="setting-desc">Swaps PCC's jokes and roasts for plain, boring words. For parents, teachers and anyone with no sense of humour.</div>
           </div>
           <div class="setting-control"><input id="pref-keep-simple" type="checkbox" class="switch" data-pref="keepSimple" onchange="setPref('keepSimple', this.checked)" /></div>
+        </div>
+      </section>
+
+      <!-- Accessibility -->
+      <section class="settings-pane" data-tab="access">
+        <h2 class="pane-title">Accessibility</h2>
+        <p class="pane-intro" data-fun="Make PCC easier on your eyes and hands. Everywhere, not just in here.">Make PCC easier to see and use. These apply everywhere in PCC.</p>
+
+        <div class="setting-row">
+          <div class="setting-text">
+            <div class="setting-name">Text size</div>
+            <div class="setting-desc" data-fun="Scales the whole interface. No squinting allowed.">Scales the whole interface.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="textSize"><button data-value="90" onclick="setPref('textSize', 90)">Small</button><button data-value="100" onclick="setPref('textSize', 100)">Medium</button><button data-value="110" onclick="setPref('textSize', 110)">Large</button><button data-value="120" onclick="setPref('textSize', 120)">Larger</button></div></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-a11y-contrast">Higher contrast</label>
+            <div class="setting-desc" data-fun="Dim text and faint lines get bolder. Easier to read, still looks good.">Dimmer text and lines get stronger, so everything is easier to read.</div>
+          </div>
+          <div class="setting-control"><input id="pref-a11y-contrast" type="checkbox" class="switch" data-pref="a11yContrast" onchange="setPref('a11yContrast', this.checked)" /></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-reduce-motion">Reduce motion</label>
+            <div class="setting-desc" data-fun="Turns off animations and transitions. For when the wiggles get to be too much.">Turns off animations and transitions.</div>
+          </div>
+          <div class="setting-control"><input id="pref-reduce-motion" type="checkbox" class="switch" data-pref="reduceMotion" onchange="setPref('reduceMotion', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-a11y-rings">Always show focus rings</label>
+            <div class="setting-desc" data-fun="A clear ring around whatever you are on, so you never lose your place.">A clear ring around whatever has focus, even when you click.</div>
+          </div>
+          <div class="setting-control"><input id="pref-a11y-rings" type="checkbox" class="switch" data-pref="a11yRings" onchange="setPref('a11yRings', this.checked)" /></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-a11y-big">Bigger buttons</label>
+            <div class="setting-desc" data-fun="More room around buttons and rows. Fat-finger friendly.">Buttons and rows get more room, so they are easier to hit.</div>
+          </div>
+          <div class="setting-control"><input id="pref-a11y-big" type="checkbox" class="switch" data-pref="a11yBig" onchange="setPref('a11yBig', this.checked)" /></div>
         </div>
       </section>
 

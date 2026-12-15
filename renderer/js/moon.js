@@ -895,3 +895,330 @@ runSettingsSearch = function(query){
   if(query.trim()) document.querySelectorAll('#settings-modal .settings-pane').forEach(p => { p.scrollTop = 0; });
   moonOldSearch(query);
 };
+
+/* ===== The other pages (mock-up 5, HANDOFF section 9) =====
+   Every page but Today gets a head (tinted tile, title, one line, stats that jump to a tab).
+   Rebuilt in the new look: Uni > Timetable as week rails with a class card, Uni > Attendance
+   with a what-if bar, and a week strip plus a Next deadline card on Planner > Tasks.
+   The rest of the pages keep their own parts in the new look's cards (moon.css). */
+
+const MOON_PAGE_HUES = { inbox: '#FF9B82', planner: '#FFD45E', uni: '#6CC7FF', life: '#A3E27C', launch: '#8FB0FF' };
+const MOON_PAGE_LINES = {
+  inbox: ['Mail and chats in one place. PCC only reads your mail.', 'Mail and chats, one place. PCC only reads your mail, it never sends any.'],
+  planner: ['Tasks, deadlines, notes and flashcards.', 'Tasks, deadlines, notes and flashcards. The grind lives here.'],
+  uni: ['Classes, attendance and results.', 'Classes, attendance and results. Academic weapon HQ.'],
+  life: ['Money, habits, countdowns and weather.', 'Money, habits, countdowns and weather. Adulting, but make it pretty.'],
+  launch: ['Your apps, games and this PC.', 'Your apps, games and this PC. Everything, one click away.'],
+};
+const moonNowH = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+const moonWeekday = (ds) => parseLocalDate(ds).toLocaleDateString(undefined, { weekday: 'short' });
+const moonQueued = new Set();
+function moonSoon(fn){
+  if(moonQueued.has(fn)) return;
+  moonQueued.add(fn);
+  setTimeout(() => { moonQueued.delete(fn); try { fn(); } catch(e){ console.error('new look', e); } }, 0);
+}
+
+/* ----- The page head ----- */
+
+function moonPageStats(page){
+  const out = [], add = (tab, n, l, warn) => out.push({ tab, n, l, warn: !!warn });
+  if(page === 'inbox'){ add('mail', moonMailUnread(), 'unread mail'); add('chats', moonChatsUnread(), 'unread chats'); }
+  if(page === 'planner'){
+    const open = state.tasks.filter(t => !t.done).length, dues = openDeadlines().filter(d => daysFromToday(d.date) <= 7).length;
+    add('tasks', open, open === 1 ? 'task open' : 'tasks open');
+    add('tasks', dues, 'due this week', dues > 0);
+    add('notes', state.notes.length, state.notes.length === 1 ? 'note' : 'notes');
+    add('flashcards', state.flashcards.length, state.flashcards.length === 1 ? 'flashcard' : 'flashcards');
+  }
+  if(page === 'uni'){
+    const left = moonClasses().filter(c => !c.cancelled && c.b > moonNowH()).length;
+    add('timetable', left, left === 1 ? 'class left today' : 'classes left today');
+    const att = campus.data && campus.data.attendance;
+    if(att && att.total) add('attendance', Math.round(att.percentage) + '%', 'attendance', att.percentage < attendanceTarget());
+    const res = campus.data && campus.data.results;
+    if(res && typeof res.cgpa === 'number') add('results', res.cgpa.toFixed(2), 'CGPA');
+  }
+  if(page === 'life'){
+    const spent = state.finances.reduce((s, f) => s + (Number(f.amount) || 0), 0), budget = Number(state.settings.budget) || 0, left = budget - spent;
+    add('money', '₹' + Math.abs(left).toLocaleString('en-IN'), left < 0 ? 'over budget' : 'left to spend', left < budget * .15);
+    const ds = todayStr(), list = state.habits.list || [];
+    if(list.length) add('habits', `${list.filter(h => state.habits.log[ds] && state.habits.log[ds][h.id]).length}/${list.length}`, 'habits today');
+    const cds = (typeof moments !== 'undefined' ? moments.countdowns : []).filter(c => !c.del && c.date && daysFromToday(c.date) >= 0).sort((a, b) => a.date < b.date ? -1 : 1);
+    if(cds[0]){ const n = daysFromToday(cds[0].date); add('countdowns', n, `${n === 1 ? 'day' : 'days'} to ${cds[0].title.length > 18 ? cds[0].title.slice(0, 17) + '…' : cds[0].title}`); }
+  }
+  if(page === 'launch'){
+    add('apps', state.links.length, state.links.length === 1 ? 'app or link' : 'apps and links');
+    if(typeof workspaces !== 'undefined') add('apps', workspaces.list.length, workspaces.list.length === 1 ? 'workspace' : 'workspaces');
+  }
+  const tabs = visibleTabs(page).map(t => t.id);
+  return out.filter(s => tabs.includes(s.tab));
+}
+
+function renderMoonPageHead(){
+  let el = document.getElementById('m-phead');
+  if(!el){
+    const scroll = document.querySelector('.scroll-area');
+    if(!scroll) return;
+    scroll.insertAdjacentHTML('afterbegin', '<header class="m-phead" id="m-phead" hidden></header>');
+    el = document.getElementById('m-phead');
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if(b) navigate(currentSection, b.dataset.go); });
+  }
+  const page = currentSection;
+  if(!moonOn() || !MOON_PAGE_HUES[page]){ el.hidden = true; return; }
+  el.hidden = false;
+  el.style.setProperty('--h', MOON_PAGE_HUES[page]);
+  const icon = document.querySelector(`.dock .db[data-page="${page}"] svg`)?.outerHTML || '';
+  el.innerHTML = `<span class="m-ph-tile">${icon}</span><div class="m-ph-text"><h1>${esc(PAGES[page])}</h1><p>${esc(say(...MOON_PAGE_LINES[page]))}</p></div>
+    <div class="m-ph-stats">${moonPageStats(page).map(s => `<button type="button" class="m-pstat${s.warn ? ' warn' : ''}${s.tab === currentTab ? ' on' : ''}" data-go="${s.tab}"><b>${esc(String(s.n))}</b><small>${esc(s.l)}</small></button>`).join('')}</div>`;
+}
+
+/* ----- Uni > Timetable: week rails ----- */
+
+let moonWkSel = null, moonWkPin = null, moonWkAll = [];
+function moonWeekData(){
+  const days = [], campusOn = campusActive(), monday = campusWeekStart(campusOn ? campusWeekOffset : 0);
+  for(let i = 0; i < 7; i++){
+    const d = new Date(monday); d.setDate(d.getDate() + i);
+    const ds = todayStr(d);
+    let cls, notes;
+    if(campusOn){
+      cls = campusSessionsOn(ds).map(s => ({ n: s.subject, room: s.room || '', a: hoursOf(s.start), b: hoursOf(s.end), cancelled: !!s.cancelled, extra: !!(s.extra || s.isExtra) }));
+      notes = campusEventsOn(ds).map(e => e.name);
+    } else {
+      const name = d.toLocaleDateString(undefined, { weekday: 'long' });
+      const slots = (state.timetable.days || {})[name] || [];
+      cls = slots.map((slot, j) => { const t = slot && parseSlotTimes(state.timetable.slots[j]); return t ? { n: slot.subject, room: slot.room || '', a: t.start / 60, b: t.end / 60 } : null; }).filter(Boolean);
+      notes = (state.timetableOverrides || []).filter(o => o.day === name).map(o => o.text);
+    }
+    days.push({ d, ds, cls: cls.sort((x, y) => x.a - y.a), notes });
+  }
+  return days.filter((x, i) => i < 5 || x.cls.length || x.notes.length);
+}
+
+function moonWkLight(k){
+  document.querySelectorAll('#m-week .m-blk').forEach(b => b.classList.toggle('dim', !!k && b.dataset.s !== k));
+  document.querySelectorAll('#m-week .m-wk-chip').forEach(b => b.classList.toggle('lit', !!k && b.dataset.s === k));
+}
+
+function moonWkSide(c){
+  const today = todayStr(), firstUp = moonWkAll.find(x => !x.cancelled && !x.past), isNext = c === firstUp;
+  const dayLabel = c.ds === today ? 'Today' : parseLocalDate(c.ds).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+  const a = moonAttendance(c.n), T = attendanceTarget();
+  let att;
+  if(a){
+    const pct = a.present / a.total * 100;
+    att = `<div class="m-wk-att"><div class="m-wk-big ${pct < T ? 'bad' : ''}">${Math.round(pct)}<small>%</small></div><div class="m-wk-bar"><i style="width:${Math.min(100, pct)}%"></i><b style="left:${T}%" title="Target ${T}%"></b></div><p>${esc(moonSkipsText(a))}</p></div>`;
+  } else {
+    att = `<p class="m-wk-dim">${esc(campus.data && campus.data.attendance ? say('Not counted for attendance.', 'Not counted for attendance. Free real estate.') : say('Connect Digiicampus to see attendance here.', 'Connect Digiicampus and your attendance shows up here.'))}</p>`;
+  }
+  const slots = moonWkAll.filter(x => x.n === c.n).map(x => `<button type="button" class="m-wk-slot${x === c ? ' on' : ''}${x.cancelled ? ' cancelled' : ''}" data-i="${x.i}">${moonWeekday(x.ds)} ${moonClock(x.a)}</button>`).join('');
+  return `<div class="m-wk-strip" style="background:${colorForSubject(c.n)}"></div>
+    <p class="m-wk-k">${c.cancelled ? 'Cancelled' : isNext ? 'Next up' : esc(dayLabel)}</p>
+    <h3>${esc(c.n)}</h3>
+    <p class="m-wk-when">${isNext || c.cancelled ? esc(dayLabel) + ', ' : ''}${moonClock(c.a)} to ${moonClock(c.b)}${c.room ? ' · ' + esc(c.room) : ''}</p>
+    ${att}
+    <p class="m-wk-k">This week</p><div class="m-wk-slots">${slots}</div>`;
+}
+
+function renderMoonWeek(){
+  const card = document.getElementById('card-timetable');
+  if(!card) return;
+  const on = moonOn() && !ttEditing;
+  card.classList.toggle('m-rails-on', on);
+  if(!on) return;
+  let root = document.getElementById('m-week');
+  if(!root){
+    card.querySelector('.card-head').insertAdjacentHTML('afterend', '<div id="m-week" class="m-week"></div>');
+    root = document.getElementById('m-week');
+    root.addEventListener('mouseover', (e) => { const ch = e.target.closest('.m-wk-chip'); if(ch) moonWkLight(ch.dataset.s); });
+    root.addEventListener('mouseout', (e) => { if(e.target.closest('.m-wk-chip')) moonWkLight(moonWkPin); });
+    root.addEventListener('click', (e) => {
+      const ch = e.target.closest('.m-wk-chip');
+      if(ch){ moonWkPin = moonWkPin === ch.dataset.s ? null : ch.dataset.s; renderMoonWeek(); return; }
+      const b = e.target.closest('[data-i]');
+      const c = b && moonWkAll[+b.dataset.i];
+      if(c){ moonWkSel = `${c.ds}|${c.a}|${c.n}`; renderMoonWeek(); }
+    });
+  }
+  const days = moonWeekData(), today = todayStr(), nowH = moonNowH(), key = (n) => String(n).toLowerCase().trim();
+  moonWkAll = [];
+  days.forEach((day, di) => day.cls.forEach(c => Object.assign(c, { di, ds: day.ds, i: moonWkAll.push(c) - 1, past: day.ds < today || (day.ds === today && c.b <= nowH) })));
+  if(!moonWkAll.length){
+    root.innerHTML = `<div class="empty">${esc(say('No classes this week.', 'No classes this week. Holiday mode: on.'))}</div>`;
+    return;
+  }
+  let from = 8, to = 18;
+  moonWkAll.forEach(c => { from = Math.min(from, Math.floor(c.a)); to = Math.max(to, Math.ceil(c.b)); });
+  const pos = (h) => ((h - from) / (to - from) * 100).toFixed(3) + '%';
+  const span = (a, b) => `left:${pos(a)}; width:calc(${pos(b)} - ${pos(a)})`;
+  const hrs = (g) => `${+g.toFixed(1)} h`;
+  const hourLabel = (h) => use24Hour() ? `${h}:00` : `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+  let sel = moonWkAll.findIndex(c => `${c.ds}|${c.a}|${c.n}` === moonWkSel);
+  if(sel < 0){ sel = moonWkAll.findIndex(c => !c.cancelled && !c.past); if(sel < 0) sel = 0; }
+  const T = attendanceTarget();
+
+  const chips = [...new Set(moonWkAll.map(c => c.n))].map(n => {
+    const a = moonAttendance(n), pct = a ? Math.round(a.present / a.total * 100) : null;
+    return `<button type="button" class="m-wk-chip${moonWkPin === key(n) ? ' on' : ''}" data-s="${esc(key(n))}" style="--c:${colorForSubject(n)}"><i></i>${esc(n)}${pct != null ? `<small class="${pct < T ? 'bad' : ''}">${pct}%</small>` : ''}</button>`;
+  }).join('');
+  let scale = '';
+  for(let h = from + (from % 2); h <= to; h += 2) scale += `<span style="left:${pos(h)}">${hourLabel(h)}</span>`;
+  const rows = days.map((day, di) => {
+    const isToday = day.ds === today, cls = moonWkAll.filter(c => c.di === di), live = cls.filter(c => !c.cancelled);
+    let gaps = '';
+    for(let k = 1; k < live.length; k++){
+      const g = live[k].a - live[k - 1].b;
+      if(g >= 1) gaps += `<span class="m-gap" style="${span(live[k - 1].b, live[k].a)}">${esc(say(`Free for ${hrs(g)}`, `Free for ${hrs(g)}`, `${hrs(g)} off`))}</span>`;
+    }
+    const blocks = cls.map(c => `<button type="button" class="m-blk${c.cancelled ? ' cancelled' : ''}${c.extra ? ' extra' : ''}${c.past ? ' past' : ''}${c.i === sel ? ' sel' : ''}" data-i="${c.i}" data-s="${esc(key(c.n))}" style="${span(c.a, c.b)}; --c:${colorForSubject(c.n)}" title="${esc(`${c.n}, ${moonClock(c.a)} to ${moonClock(c.b)}${c.room ? ', ' + c.room : ''}${c.cancelled ? ' (cancelled)' : ''}`)}"><b>${esc(c.n)}</b><small>${moonClock(c.a)}</small></button>`).join('');
+    const now = isToday && nowH >= from && nowH <= to ? `<i class="m-now" style="left:${pos(nowH)}"><em>Now</em></i>` : '';
+    const free = cls.length ? '' : `<span class="m-wk-free">${esc(day.notes[0] || say('No classes', 'No classes. Nap time.'))}</span>`;
+    const note = cls.length && day.notes.length ? `<small class="m-wk-note" title="${esc(day.notes.join(', '))}">${esc(day.notes[0])}</small>` : '';
+    return `<div class="m-wk-row${isToday ? ' today' : ''}"><div class="m-wk-day"><b>${day.d.toLocaleDateString(undefined, { weekday: 'short' })} <span>${day.d.getDate()}</span></b>${isToday ? '<em>Today</em>' : ''}${note}</div><div class="m-wk-track">${gaps}${blocks}${now}${free}</div></div>`;
+  }).join('');
+  const changes = moonWkAll.filter(c => c.cancelled || c.extra);
+  const chg = changes.length ? `<div class="m-wk-changes"><p>${esc(say("This week's changes", "This week's plot twists"))}</p>${changes.map(c => `<button type="button" class="m-wk-chg" data-i="${c.i}">${c.cancelled ? 'Cancelled' : 'Extra'}: ${esc(c.n)}, ${moonWeekday(c.ds)} ${moonClock(c.a)}</button>`).join('')}</div>` : '';
+  root.innerHTML = `<div class="m-wk-chips">${chips}</div><div class="m-wk-body"><div class="m-wk-main"><div class="m-wk-scale">${scale}</div>${rows}${chg}</div><aside class="m-wk-side">${moonWkSide(moonWkAll[sel])}</aside></div>`;
+  moonWkLight(moonWkPin);
+}
+
+/* ----- Uni > Attendance: a what-if bar and one row per subject ----- */
+
+let moonWhatIf = { mode: 'skip', n: 0 };
+function moonAttSquares(c){
+  if(!campusActive()) return '';
+  const today = todayStr(), nowH = moonNowH(), k = String(c.name).toLowerCase().trim();
+  const match = (s) => { const m = String(s.subject).toLowerCase().trim(); return m === k || m.includes(k) || k.includes(m); };
+  const held = campus.data.sessions.filter(s => !s.cancelled && match(s) && (s.date < today || (s.date === today && hoursOf(s.end) <= nowH)))
+    .sort((a, b) => (a.date + a.start) < (b.date + b.start) ? -1 : 1).slice(-12);
+  const missed = new Set(c.missed || []);
+  return `<div class="m-att-sq" aria-hidden="true">${held.map(s => `<i class="${missed.has(s.date) ? 'miss' : ''}" title="${esc(shortDate(s.date) + (missed.has(s.date) ? ', missed' : ''))}"></i>`).join('')}</div>`;
+}
+function renderMoonAttendance(){
+  const att = campus.data && campus.data.attendance, el = document.getElementById('attendance-body');
+  if(!moonOn() || !att || !el) return;
+  if(!el.dataset.mBound){
+    el.dataset.mBound = '1';
+    el.addEventListener('click', (e) => {
+      if(!moonOn()) return;
+      const m = e.target.closest('[data-wi]'), n = e.target.closest('[data-wn]');
+      if(m) moonWhatIf.mode = m.dataset.wi;
+      else if(n) moonWhatIf.n = n.dataset.wn === '0' ? 0 : Math.max(0, Math.min(30, moonWhatIf.n + Number(n.dataset.wn)));
+      else return;
+      renderMoonAttendance();
+    });
+  }
+  const T = attendanceTarget(), { mode, n } = moonWhatIf;
+  const pos = (p) => ((Math.max(50, Math.min(100, p)) - 50) * 2).toFixed(2);
+  const rows = att.courses.map(c => {
+    if(!c.total) return `<div class="m-att-row" style="--c:${colorForSubject(c.name)}"><div class="m-att-name"><b>${esc(c.name)}</b><small>No classes yet</small></div></div>`;
+    const cur = c.present / c.total * 100;
+    const a = { present: c.present + (mode === 'attend' ? n : 0), total: c.total + n };
+    const nxt = a.present / a.total * 100, lo = Math.min(cur, nxt), hi = Math.max(cur, nxt);
+    const left = Math.max(0, (c.scheduled || 0) - (c.present + c.absent));
+    return `<div class="m-att-row" style="--c:${colorForSubject(c.name)}">
+      <div class="m-att-name"><b>${esc(c.name)}</b><small>${c.present} of ${c.total} attended${left ? ` · ${left} left` : ''}</small></div>
+      ${moonAttSquares(c)}
+      <div class="m-att-bar" title="50% to 100%"><i class="fill${nxt < T ? ' bad' : ''}" style="width:${pos(lo)}%"></i>${n && hi > lo ? `<i class="delta ${nxt < cur ? 'loss' : 'gain'}" style="left:${pos(lo)}%; width:${(pos(hi) - pos(lo)).toFixed(2)}%"></i>` : ''}<b class="target" style="left:${pos(T)}%" title="Target ${T}%"></b></div>
+      <div class="m-att-pct${nxt < T ? ' bad' : ''}"><b>${Math.round(nxt)}%</b><small>${esc(moonSkipsText(a))}</small></div>
+    </div>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="m-att-top"><div class="m-att-big${att.percentage < T ? ' bad' : ''}">${att.percentage.toFixed(1)}<small>%</small></div>
+      <p>${att.present} of ${att.total} classes this term · ${att.absent} missed · target ${T}%</p></div>
+    <div class="m-whatif"><span>What if I</span>
+      <div class="segmented"><button type="button" data-wi="skip" class="${mode === 'skip' ? 'active' : ''}">skip</button><button type="button" data-wi="attend" class="${mode === 'attend' ? 'active' : ''}">attend</button></div>
+      <span>the next</span>
+      <div class="m-wi-n"><button type="button" data-wn="-1" aria-label="Fewer">−</button><b>${n}</b><button type="button" data-wn="1" aria-label="More">+</button></div>
+      <span>${n === 1 ? 'class' : 'classes'} of each?</span>
+      ${n ? `<button type="button" class="m-wi-reset" data-wn="0">${esc(say('Back to now', 'Back to reality'))}</button>` : ''}
+    </div>
+    <div class="m-att-rows">${rows}</div>`;
+}
+
+/* ----- Planner > Tasks: the week strip and a Next deadline card ----- */
+
+let moonPlDay = null;
+function moonPlRow(x){
+  const icon = x.k === 'due' ? '<i class="m-pl-dia" aria-hidden="true"></i>' : '<i class="m-pl-cir" aria-hidden="true"></i>';
+  return `<div class="m-pl-row">${icon}<b>${esc(x.t)}</b><small>${x.day < 0 ? 'Overdue' : x.at != null ? moonClock(x.at) : 'Any time'}</small><button type="button" class="m-pl-tick" data-tick="${x.k}|${esc(x.k === 'due' ? x.key : x.id)}" title="Mark done" aria-label="Mark ${esc(x.t)} done"></button></div>`;
+}
+function renderMoonPlanner(){
+  const wk = document.getElementById('m-plweek'), rail = document.getElementById('m-plrail');
+  if(!wk || !rail || !moonOn()) return;
+  const items = moonPlate(), today = todayStr(), monday = campusWeekStart(0);
+  const overdue = items.filter(x => x.day < 0);
+  const strip = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(monday); d.setDate(d.getDate() + i);
+    const ds = todayStr(d), off = daysFromToday(ds), its = items.filter(x => x.day === off);
+    const marks = its.slice(0, 6).map(x => x.k === 'due' ? '<i class="m-pl-dia"></i>' : '<i class="m-pl-cir"></i>').join('');
+    return `<button type="button" class="m-pl-day${ds === today ? ' today' : ''}${ds === moonPlDay ? ' on' : ''}${ds < today ? ' past' : ''}" data-day="${ds}"><small>${d.toLocaleDateString(undefined, { weekday: 'short' })}</small><b>${d.getDate()}</b><span class="m-pl-marks">${marks || '<i class="m-pl-none"></i>'}</span></button>`;
+  }).join('');
+  let list = '';
+  if(moonPlDay){
+    const off = moonPlDay === 'overdue' ? null : daysFromToday(moonPlDay);
+    const its = (off === null ? overdue : items.filter(x => x.day === off)).sort((a, b) => (a.at ?? 99) - (b.at ?? 99));
+    const title = off === null ? 'Overdue' : off === 0 ? 'Today' : parseLocalDate(moonPlDay).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+    list = `<div class="m-pl-list"><p class="m-k">${esc(title)}</p>${its.length ? its.map(moonPlRow).join('') : `<p class="m-dim">${esc(say('Nothing on this day.', 'Nothing on this day. Suspiciously free.'))}</p>`}</div>`;
+  }
+  wk.innerHTML = `<div class="m-pl-head"><div><h3>This week</h3><p>${esc(say('Circles are tasks, diamonds are deadlines. Pick a day to see it.', 'Circles are tasks, diamonds are deadlines. Pick a day, face your fate.'))}</p></div>${overdue.length ? `<button type="button" class="m-pl-over${moonPlDay === 'overdue' ? ' on' : ''}" data-day="overdue">${overdue.length} overdue</button>` : ''}</div><div class="m-pl-strip">${strip}</div>${list}`;
+
+  const dues = items.filter(x => x.k === 'due').sort((a, b) => (a.day - b.day) || ((a.at ?? 23.99) - (b.at ?? 23.99)));
+  const next = dues[0];
+  let cd = '', hot = false;
+  if(next){
+    const at = parseLocalDate(today); at.setDate(at.getDate() + next.day);
+    const h = next.at ?? 23.99; at.setHours(Math.floor(h), Math.round((h % 1) * 60), 0, 0);
+    const mins = Math.round((at - Date.now()) / 60000);
+    hot = mins < 8 * 60;
+    cd = mins < 0 ? say('Overdue', 'Overdue. Uh oh.') : mins < 60 ? `in ${mins} min` : mins < 48 * 60 ? `in ${Math.floor(mins / 60)} h ${mins % 60} min` : `in ${Math.floor(mins / 1440)} days`;
+  }
+  const mine = state.tasks.filter(t => !t.date || t.date === today), done = mine.filter(t => t.done).length, total = mine.length;
+  const segs = total ? Array.from({ length: Math.min(total, 14) }, (_, i) => `<i class="${i < Math.round(done / total * Math.min(total, 14)) ? 'on' : ''}"></i>`).join('') : '';
+  rail.innerHTML = `<p class="m-k">Next deadline</p>
+    ${next ? `<h3>${esc(next.t)}</h3><p class="m-cd${hot ? ' hot' : ''}">${esc(cd)}</p><button type="button" class="btn" data-focus>${esc(say('Focus on it', 'Lock in on it'))}</button>` : `<p class="m-dim">${esc(say('No deadlines coming up.', 'No deadlines coming up. Enjoy the peace.'))}</p>`}
+    <p class="m-k">Today's tasks</p>
+    ${total ? `<div class="m-segs">${segs}</div><p class="m-dim">${done} of ${total} done</p>` : `<p class="m-dim">${esc(say('No tasks for today.', 'No tasks for today. Living the dream.'))}</p>`}`;
+  rail.dataset.next = next ? next.t : '';
+}
+(function moonPlannerBuild(){
+  const page = document.querySelector('.page[data-page="focus"]');
+  if(!page) return;
+  page.insertAdjacentHTML('afterbegin', '<section class="card m-only" id="m-plweek"></section>');
+  page.querySelector('.stack')?.insertAdjacentHTML('afterbegin', '<section class="card m-only" id="m-plrail"></section>');
+  page.addEventListener('click', (e) => {
+    if(!moonOn()) return;
+    const day = e.target.closest('[data-day]');
+    if(day){ moonPlDay = moonPlDay === day.dataset.day ? null : day.dataset.day; renderMoonPlanner(); return; }
+    const tick = e.target.closest('[data-tick]');
+    if(tick){
+      const [k, id] = tick.dataset.tick.split(/\|(.*)/s);
+      if(k === 'due') completeDeadline(id); else toggleTask(id);
+      showToast(sayAny('Done', 'Done. Look at you go.', 'Ticked off. Legend behaviour.'));
+      return;
+    }
+    if(e.target.closest('[data-focus]')){
+      if(!pomo.running) pomoToggle();
+      const what = document.getElementById('m-plrail').dataset.next;
+      showToast(sayAny(`Focusing on ${what}`, `Locked in on ${what}. Phone down.`));
+    }
+  });
+})();
+
+/* ----- Keeping the pages current ----- */
+
+function renderMoonPages(){
+  renderMoonPageHead();
+  if(moonOn() && currentSection === 'planner') renderMoonPlanner();
+}
+['navigate', 'renderTasks', 'renderAgenda', 'renderAcademics', 'renderInbox', 'renderFinances', 'renderHabits', 'renderPageTabs']
+  .forEach(name => { if(typeof window[name] === 'function') hookRender(name, () => moonSoon(renderMoonPages)); });
+hookRender('renderTimetable', renderMoonWeek);
+hookRender('renderAttendance', renderMoonAttendance);
+setInterval(() => {
+  if(!moonOn() || document.hidden) return;
+  if(currentSection === 'uni' && currentTab === 'timetable' && !document.querySelector('#m-week:hover')) renderMoonWeek();
+  if(currentSection === 'planner' && !document.querySelector('.page[data-page="focus"]:hover')) renderMoonPlanner();
+  renderMoonPageHead();
+}, 60000);

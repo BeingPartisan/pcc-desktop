@@ -54,6 +54,14 @@ public static class DevCommands
                     {
                         var p2 = rest.Split(' ', 2);
                         if (p2[0] == "stop") { s_test?.Dispose(); s_test = null; break; }
+                        if (s_test == null && host.NewIslands.Any() && p2[0] is "open" or "close" or "tab")
+                        {
+                            foreach (var ni in host.NewIslands)
+                                if (p2[0] == "open") ni.WithScene(sc => sc.Open(true));
+                                else if (p2[0] == "close") ni.WithScene(sc => sc.Close());
+                                else if (Enum.TryParse<Pcc.App.Island2.Panel>(p2.Length > 1 ? p2[1] : "", true, out var np)) ni.WithScene(sc => { sc.Open(true); sc.SelectTab(np); });
+                            break;
+                        }
                         if (p2[0] == "state") { foreach (var ni in host.NewIslands) log.Info("dev", "new island: " + ni.Describe()); break; }
                         if (s_test == null || p2[0] == "start")
                         {

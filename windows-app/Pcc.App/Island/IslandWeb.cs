@@ -63,54 +63,6 @@ public sealed class IslandWeb : IIslandTab
 
     void Bump() { _version++; Changed?.Invoke(); }
 
-    public string Key(string tab) => $"web{_version}|{string.Join(",", _open.Keys)}";
-
-    public void Build(string tab, IslandWindow w, UIElementCollection body)
-    {
-        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6, Margin = new Thickness(0, 4, 0, 0) };
-        foreach (var s in _sites) grid.Children.Add(SiteTile(w, s));
-        if (_sites.Count < Max) grid.Children.Add(AddTile(w));
-        body.Add(grid);
-    }
-
-    UIElement SiteTile(IslandWindow w, Site s)
-    {
-        bool live = _open.ContainsKey(s.Url);
-        var tile = new Border { Width = 58, Height = 70, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, ToolTip = s.Url };
-        var g = new Grid();
-        var st = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
-        var face = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Tones.Tile), HorizontalAlignment = HorizontalAlignment.Center };
-        var img = IconFor(s.Url);
-        face.Child = img != null ? new Image { Source = img, Width = 22, Height = 22 }
-            : new TextBlock { Text = s.Name.Length > 0 ? s.Name[..1].ToUpperInvariant() : "?", FontSize = 17, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        st.Children.Add(face);
-        st.Children.Add(new TextBlock { Text = s.Name, FontSize = 10.5, FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 56, Margin = new Thickness(0, 5, 0, 0) });
-        g.Children.Add(st);
-        if (live) g.Children.Add(new System.Windows.Shapes.Ellipse { Width = 6, Height = 6, Fill = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(36, 0, 0, 0) });
-        var x = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Tones.Chip), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -2, 2, 0),
-            Child = new Icon { Kind = "X", Size = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, Visibility = Visibility.Collapsed, ToolTip = "Remove" };
-        x.MouseLeftButtonUp += (_, e) => { e.Handled = true; Close(s.Url); _sites.Remove(s); Save(); };
-        g.Children.Add(x);
-        tile.Child = g;
-        tile.MouseEnter += (_, _) => { face.Background = new SolidColorBrush(Tones.TileHover); x.Visibility = Visibility.Visible; };
-        tile.MouseLeave += (_, _) => { face.Background = new SolidColorBrush(Tones.Tile); x.Visibility = Visibility.Collapsed; };
-        tile.MouseLeftButtonUp += (_, e) => { e.Handled = true; _ = Show(w, s); };
-        return tile;
-    }
-
-    UIElement AddTile(IslandWindow w)
-    {
-        var tile = new Border { Width = 58, Height = 70, Background = Brushes.Transparent, Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, ToolTip = "Copy a web address, then press Add" };
-        var st = new StackPanel();
-        var face = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1.2), BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new Icon { Kind = "Plus", Size = 18, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-        st.Children.Add(face);
-        st.Children.Add(new TextBlock { Text = "Add", FontSize = 10.5, FontWeight = FontWeights.Medium, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0), Foreground = (Brush)w.FindResource("Dim") });
-        tile.Child = st;
-        tile.MouseLeftButtonUp += (_, e) => { e.Handled = true; AddFromClipboard(); };
-        return tile;
-    }
-
     internal void AddFromClipboard()
     {
         string text = "";
@@ -126,10 +78,10 @@ public sealed class IslandWeb : IIslandTab
 
     // ===== The drawer =====
 
-    /// <summary>Opens a site by name (test command).</summary>
-    public void OpenByName(IslandWindow w, string name) { var s = _sites.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); if (s != null) _ = Show(w, s); }
+    /// <summary>Opens a pinned site by name (dev command).</summary>
+    public void OpenByName(string name) { var s = _sites.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); if (s != null) _ = Show(s); }
 
-    internal async Task Show(Window? w, Site s)
+    internal async Task Show(Site s)
     {
         try
         {
@@ -139,7 +91,7 @@ public sealed class IslandWeb : IIslandTab
                 web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 18, 18, 20) };
                 _open[s.Url] = web;
                 _drawer.Put(web, s.Name, s.Url);
-                _drawer.ShowUnder(w);
+                _drawer.ShowUnder();
                 var env = await CoreWebView2Environment.CreateAsync(null, _profile);
                 await web.EnsureCoreWebView2Async(env);
                 web.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -152,7 +104,7 @@ public sealed class IslandWeb : IIslandTab
             else
             {
                 _drawer.Put(web, s.Name, s.Url);
-                _drawer.ShowUnder(w);
+                _drawer.ShowUnder();
             }
         }
         catch (Exception ex) { _log.Warn("web", $"couldn't open {s.Name}: {ex.Message}"); }
@@ -303,14 +255,13 @@ sealed class WebDrawer : Window
     public void Remove(WebView2 web) { _host.Children.Remove(web); if (_web == web) { _web = null; Current = null; } }
 
     /// <summary>Hangs it under the island, centred on it.</summary>
-    public void ShowUnder(Window? island)
+    public void ShowUnder()
     {
         if (!_moved)
         {
-            // Under the old island's window, or (new island) at the top centre of the main screen.
-            double cx = island != null ? island.Left + island.ActualWidth / 2 : SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2;
-            Left = cx - Width / 2;
-            Top = (island?.Top ?? 0) + 50;
+            // At the top centre of the main screen, just under the island.
+            Left = SystemParameters.WorkArea.Left + SystemParameters.WorkArea.Width / 2 - Width / 2;
+            Top = 50;
         }
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;

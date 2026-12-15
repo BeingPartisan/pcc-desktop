@@ -27,7 +27,8 @@ sealed class ClipboardTab : Tab
     sealed record Info(Kind Kind, string Detail, SKColor Rgb);
 
     Filter _filter = Filter.All;
-    bool _grid;                         // NotchPixel keeps this as a setting; here it lasts while PCC runs
+    bool? _gridSaved;
+    bool _grid { get => _gridSaved ??= Feed.Flag("clipboardGrid"); set { _gridSaved = value; Feed.SetFlag("clipboardGrid", value); } }   // remembered, like NotchPixel's setting
     float _scroll, _offset = float.NaN;
     int _visible = 3;
     int _count;

@@ -222,7 +222,7 @@ sealed class WebTab : Tab
                 {
                     if (h.Web is not { } web) return;
                     var s = web._sites.Find(x => x.Url == url);
-                    if (s != null) _ = web.Show(h.Window, s);
+                    if (s != null) _ = web.Show(s);
                 });
                 return true;
             case Hit.WebUnpin:
@@ -241,8 +241,8 @@ sealed class WebTab : Tab
                 {
                     if (h.Web is not { } web || web._drawer is not { } d) return;
                     if (d.IsVisible && d.WindowState != System.Windows.WindowState.Minimized) d.Hide();
-                    else if (d.Current is string cur && web._sites.Find(x => x.Url == cur) is { } s) _ = web.Show(h.Window, s);
-                    else d.ShowUnder(h.Window);
+                    else if (d.Current is string cur && web._sites.Find(x => x.Url == cur) is { } s) _ = web.Show(s);
+                    else d.ShowUnder();
                 });
                 return true;
             case Hit.WebStop:

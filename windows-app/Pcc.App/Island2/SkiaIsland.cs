@@ -16,7 +16,8 @@ sealed partial class SkiaIsland : IDisposable
     IslandScene? _scene;
     readonly MediaWatcher _media;
     readonly Host _host;
-    string _artKey = "";
+    string _artKey = "", _lyricsFor = "";
+    List<Pcc.Core.Island.LyricLine>? _lyrics;
     SKImage? _art, _icon;
 
     public SkiaIsland(Host host, MediaWatcher media, Func<Kit, IslandFeed, IEnumerable<Tab>> tabs)
@@ -175,11 +176,18 @@ sealed partial class SkiaIsland : IDisposable
     }
 
     /// <summary>Puts the island at the top of a screen (null = the main one), left, centre or right.</summary>
-    public void PlaceOn(Pcc.App.Platform.Monitor? screen, string position)
+    public void PlaceOn(Pcc.App.Platform.Monitor? screen, string position, string edge = "top")
     {
         var m = screen ?? Pcc.App.Platform.Monitors.Primary();
         if (m == null) return;
         int w = (int)(480 * m.Scale), h = (int)(480 * m.Scale);
+        WithScene(s => { if (s.Model.Edge != edge) { s.Model.Edge = edge; s.Model.Refresh(); } });
+        if (edge is "left" or "right")
+        {
+            var wk = m.Work;
+            _overlay.Place(edge == "left" ? wk.Left : wk.Right - w, wk.Top + (wk.Bottom - wk.Top - h) / 2, w, h);
+            return;
+        }
         int left = m.Bounds.Left, right = m.Bounds.Right, margin = (int)(24 * m.Scale);
         int x = position switch { "left" => left + margin - (int)(76 * m.Scale), "right" => right - margin - w + (int)(76 * m.Scale), _ => (left + right) / 2 - w / 2 };
         _overlay.Place(Math.Max(left, Math.Min(x, right - w)), m.Bounds.Top, w, h);
@@ -192,6 +200,11 @@ sealed partial class SkiaIsland : IDisposable
         {
             ih.StateChanged += _ => UpdateLook();
             ih.OptionsChanged += UpdateLook;
+            Feed.Flag = ih.Flag; Feed.SetFlag = ih.SetFlag;
+            ih.Celebrated += kind => WithScene(s => s.Celebrate(kind));
+            ih.InUseChanged += () => { Feed.MicInUse = ih.MicInUse; Feed.CameraInUse = ih.CameraInUse; Feed.Touch(); };
+            ih.OptionsChanged += () => OnMedia(_media.Current);
+            Feed.MicInUse = ih.MicInUse; Feed.CameraInUse = ih.CameraInUse;
             ih.StateChanged += _ => UpdateLine();
         }
         // The line counts down (focus timer) and its clock moves: refresh it each second.
@@ -230,6 +243,8 @@ sealed partial class SkiaIsland : IDisposable
 
     void OnMedia(MediaInfo? m)
     {
+        // Music from apps chosen to be left out doesn't show (a browser's video, say).
+        if (m != null && _host.IslandCtl?.Options.IgnoreApps.Any(a => a != "" && m.App.Contains(a, StringComparison.OrdinalIgnoreCase)) == true) m = null;
         if (m == null || (m.Title == "" && m.Artist == "")) { Feed.Media = null; return; }
         string key = m.Title + "|" + m.Artist + "|" + m.App + "|" + (m.Art?.GetHashCode() ?? 0);
         if (key != _artKey)
@@ -239,8 +254,23 @@ sealed partial class SkiaIsland : IDisposable
             try { _icon = SkImages.From(IslandNotifications.AppIcon(m.App), 64); } catch { _icon = null; }
             if (MusicLook.AlbumColors(m.Art) is { } cols) _album = Array.ConvertAll(cols, x => x.Sk());
         }
+        bool wantLyrics = _host.IslandCtl?.Options.Lyrics == true && m.Title != "";
+        string lkey = wantLyrics ? m.Title + "|" + m.Artist : "";
+        if (lkey != _lyricsFor)
+        {
+            _lyricsFor = lkey; _lyrics = null;
+            if (lkey != "")
+            {
+                var (t, a, d) = (m.Title, m.Artist, m.Duration);
+                _ = System.Threading.Tasks.Task.Run(async () =>
+                {
+                    var got = await Pcc.Core.Island.Lyrics.Get(t, a, "", d);
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() => { if (_lyricsFor == lkey && got != null) { _lyrics = got; if (Feed.Media is { } fm) Feed.Media = fm with { Lyrics = got }; Feed.Touch(); } }));
+                });
+            }
+        }
         Feed.Media = new MediaSnap(m.Title, m.Artist, m.App, m.Playing, m.Position, m.Duration,
-            m.PositionAt == default ? DateTimeOffset.Now : m.PositionAt, _art, _icon, true, true);
+            m.PositionAt == default ? DateTimeOffset.Now : m.PositionAt, _art, _icon, true, true) { Lyrics = _lyrics };
         UpdateLook();
     }
 

@@ -16,6 +16,8 @@ namespace Pcc.App.Island2;
 /// <summary>What the overlay asks of the island it shows. Called only on the island's thread.</summary>
 interface IOverlayScene
 {
+    /// <summary>0 arrow, 1 hand, 2 text cursor.</summary>
+    int CursorAt(float x, float y) => 0;
     /// <summary>Moves animations on by dt seconds; true while anything still moves (keep drawing).</summary>
     bool Step(double dt, OverlayPointer pointer);
     /// <summary>Draws the island; the canvas is in device-independent pixels (scale already applied).</summary>
@@ -267,6 +269,13 @@ sealed class IslandOverlay : IDisposable
         if (o == null || o._scene == null) return DefWindowProcW(h, msg, w, l);
         switch (msg)
         {
+            case WM_SETCURSOR when (l.ToInt64() & 0xFFFF) == HTCLIENT:
+            {
+                GetCursorPos(out var cp);
+                int kind = o._scene.CursorAt((cp.X - o._x) / o._scale, (cp.Y - o._y) / o._scale);
+                SetCursor(LoadCursorW(IntPtr.Zero, kind == 1 ? 32649 /* hand */ : kind == 2 ? 32513 /* I-beam */ : 32512 /* arrow */));
+                return new IntPtr(1);
+            }
             case WM_MOUSEACTIVATE: return new IntPtr(o._keyboard ? MA_ACTIVATE : MA_NOACTIVATE);
             case WM_CHAR: o._scene.Char((char)w.ToInt64()); o._dirty = true; return IntPtr.Zero;
             case WM_KEYDOWN: o._scene.Key((int)w.ToInt64(), GetKeyState(0x11) < 0); o._dirty = true; return IntPtr.Zero;
@@ -312,6 +321,8 @@ sealed class IslandOverlay : IDisposable
     const int GWL_EXSTYLE = -20;
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     const long WS_EX_LAYERED = 0x80000;
+    const uint WM_SETCURSOR = 0x20;
+    [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr c);
     const long WS_EX_TRANSPARENT = 0x20, WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
     const uint WS_POPUP = 0x80000000;
     const uint WM_APP = 0x8000, WM_QUIT = 0x12, WM_NCHITTEST = 0x84, WM_MOUSEACTIVATE = 0x21, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202,

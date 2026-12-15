@@ -79,36 +79,33 @@ public static class DevCommands
                         break;
                     }
                     case "island":
-                        var isl = host.IslandWin;
+                    {
                         var parts = rest.Split(' ', 2);
-                        if (parts[0] == "call") { host.IslandCtl?.Call?.SetUse(parts.Length > 1 && parts[1] != "end" ? [parts[1]] : [], []); break; }
-                        if (parts[0] == "notes") { host.IslandCtl?.Notifications?.AddTest(parts.Length > 1 && int.TryParse(parts[1], out var tn) ? tn : 12); break; }
-                        if (parts[0] == "update") { host.IslandCtl?.SetUpdate(new Pcc.Core.Island.IslandUpdate(parts.Length > 1 ? parts[1] : "available", "3.0.1", 40)); break; }
-                        if (isl == null) { log.Info("dev", "island is off"); break; }
+                        var ih = host.IslandCtl;
+                        string arg = parts.Length > 1 ? parts[1] : "";
+                        void Each(Action<Pcc.App.Island2.IslandScene> a) { foreach (var ni in host.NewIslands) ni.WithScene(a); }
                         switch (parts[0])
                         {
-                            case "open": isl.OpenIsland(pin: true); break;
-                            case "close": isl.CloseIsland(); break;
-                            case "tab": isl.SelectTab(parts.Length > 1 ? parts[1] : "music"); break;
-                            case "notch": isl.SetNotch(true); break;
-                            case "pill": isl.SetNotch(false); break;
-                            case "hud": isl.ShowVolumeHud(0.5f, false); break;
-                            case "nudge": host.IslandCtl?.SetNudge(new Pcc.Core.Island.IslandNudge(90)); break;
-                            case "party": case "dance": case "confetti": isl.Celebrate(parts[0]); break;
-                            case "web": if (host.IslandCtl?.Web is { } web) web.OpenByName(isl, parts.Length > 1 ? parts[1] : "YouTube Music"); break;
-                            case "call": host.IslandCtl?.Call?.SetUse(parts.Length > 1 && parts[1] != "end" ? [parts[1]] : [], []); break;
-                            case "phone": if (host.IslandCtl?.Phone is { } ph) { if (parts.Length > 1 && parts[1] == "stop") ph.Stop(); else ph.Start(parts.Length > 1 && parts[1] == "force"); log.Info("dev", "phone url: " + ph.Url); } break;
-                            case "captures": if (host.IslandCtl?.Launcher is { } la) la.ShowCaptures(); break;
-                            case "remind": host.IslandCtl?.Reminders?.Add(parts.Length > 1 ? parts[1] : "stretch in 1 min"); break;
-                            case "save": host.IslandCtl?.Shelf?.ToggleSaved(parts.Length > 1 ? parts[1] : "Champ's test snippet"); break;
-                            case "clips": host.IslandCtl?.Shelf?.SetFilter(parts.Length > 1 ? parts[1] : "all"); break;
-                            case "mini": isl.SetMini(parts.Length < 2 || parts[1] != "off"); break;
-                            case "notes": host.IslandCtl?.Notifications?.AddTest(parts.Length > 1 && int.TryParse(parts[1], out var nn) ? nn : 12); break;
-                            case "measure": log.Info("dev", "island measure: " + await isl.Measure()); break;
-                            case "state": log.Info("dev", "island state: " + isl.DebugState() + " | front " + Pcc.App.Platform.Foreground.Current); break;
-                            case "update": host.IslandCtl?.SetUpdate(new Pcc.Core.Island.IslandUpdate(parts.Length > 1 ? parts[1] : "available", "3.0.1", 40)); break;
+                            case "open": Each(sc => sc.Open(true)); break;
+                            case "close": Each(sc => sc.Close()); break;
+                            case "tab": if (Enum.TryParse<Pcc.App.Island2.Panel>(arg, true, out var np)) Each(sc => { sc.Open(true); sc.SelectTab(np); }); break;
+                            case "notch": ih?.SetNotch(true); break;
+                            case "pill": ih?.SetNotch(false); break;
+                            case "nudge": ih?.SetNudge(new Pcc.Core.Island.IslandNudge(90)); break;
+                            case "party": case "dance": case "confetti": ih?.Celebrate(parts[0]); break;
+                            case "web": ih?.Web?.OpenByName(arg == "" ? "YouTube Music" : arg); break;
+                            case "call": ih?.Call?.SetUse(arg != "" && arg != "end" ? [arg] : [], []); break;
+                            case "phone": if (ih?.Phone is { } ph) { if (arg == "stop") ph.Stop(); else ph.Start(arg == "force"); log.Info("dev", "phone url: " + ph.Url); } break;
+                            case "captures": ih?.Launcher?.ShowCaptures(); break;
+                            case "remind": ih?.Reminders?.Add(arg == "" ? "stretch in 1 min" : arg); break;
+                            case "save": ih?.Shelf?.ToggleSaved(arg == "" ? "Champ's test snippet" : arg); break;
+                            case "clips": ih?.Shelf?.SetFilter(arg == "" ? "all" : arg); break;
+                            case "notes": ih?.Notifications?.AddTest(int.TryParse(arg, out var nn) ? nn : 12); break;
+                            case "state": foreach (var ni in host.NewIslands) log.Info("dev", "island state: " + ni.Describe() + " | front " + Pcc.App.Platform.Foreground.Current); break;
+                            case "update": ih?.SetUpdate(new Pcc.Core.Island.IslandUpdate(arg == "" ? "available" : arg, "3.0.1", 40)); break;
                         }
                         break;
+                    }
                     case "close-signin":
                         foreach (var win in host.App.Windows.OfType<System.Windows.Window>().Where(x => x.Title == "Sign in to Digiicampus").ToList()) win.Close();
                         break;

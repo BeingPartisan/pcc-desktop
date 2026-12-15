@@ -131,8 +131,6 @@ public sealed class Host
         _island.UpdateAction += type => _updates?.FromIsland(type);
         _island.Reminders!.Due += r => _tray?.Notify("Reminder", r.Text, () => _dash?.ShowAndFocus());
         // The island's bars and music look hear the system sound only while they need it.
-        _island.Bands = n => Pcc.App.Audio.AudioTap.Shared.Listening ? Pcc.App.Audio.AudioTap.Shared.Bands(n) : null;
-        _island.ListenWanted += on => { if (on) Pcc.App.Audio.AudioTap.Shared.Acquire(_island); else Pcc.App.Audio.AudioTap.Shared.Release(_island); };
         if (_look != null) _look.PowerMoment += type => { _island?.Power(type); if (type.StartsWith("charger")) _wall?.SetPerf(JsonSerializer.SerializeToElement(PerfProfile())); };
         // Desktop mode and the music visualiser (nothing runs until one is switched on).
         _wall = new WallpaperFeatures(_paths, _log, _bridge, _media, _ => JsonSerializer.Serialize(PerfProfile())) { Dev = _options.Dev, Store = _settings, Owner = () => _dash };
@@ -141,6 +139,8 @@ public sealed class Host
         _taskbar = new Pcc.App.Taskbar.TaskbarHost(_log, _settings, _paths.File("taskbar.json"), () => _volume == null ? null : (_volume.Volume, _volume.Muted));
         _island.RulesChanged += (hidden, mini, desktop) => { foreach (var s in _skia.Values) s.SetRules(hidden, mini, desktop); };
         _island.TopWanted += () => { foreach (var s in _skia.Values) s.Overlay.KeepOnTop(); };
+        // A screen plugged in, removed or rescaled: put the islands back where they belong.
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _app.Dispatcher.BeginInvoke(new Action(SyncNewIsland));
         if (_islandConfig is JsonElement early) { _island.Configure(early); _taskbar.Configure(TaskbarPart(early)); SyncNewIsland(); }
 
         // The dashboard loads straight away (hidden when starting with Windows), like Electron PCC,
@@ -322,7 +322,6 @@ public sealed class Host
 
     // --- For DevCommands ---
     public DashboardWindow? Dashboard => _dash;
-    public IslandWindow? IslandWin => _island?.Window;
     public IslandHost? IslandCtl => _island;
 
     // ---- The new Skia island (Settings > Island > New island): one per screen, replacing the WPF windows ----
@@ -334,7 +333,7 @@ public sealed class Host
         if (_island == null || _media == null) return;
         var screens = Pcc.App.Platform.Monitors.All();
         var wanted = new Dictionary<string, Pcc.App.Platform.Monitor?>();
-        if (_island.Enabled && _island.NewEngine)
+        if (_island.Enabled)
         {
             wanted[""] = null;
             if (_island.AllScreens) foreach (var m in screens.Where(m => !m.Primary)) wanted[m.Key] = m;
@@ -353,7 +352,7 @@ public sealed class Host
                 }
                 catch (Exception ex) { _log.Warn("island", "new island could not start: " + ex.Message); continue; }
             }
-            isl.PlaceOn(screen, _island.Position);
+            isl.PlaceOn(screen, _island.Position, _island.Options.Edge);
         }
     }
     internal Pcc.App.Taskbar.TaskbarHost? TaskbarCtl => _taskbar;

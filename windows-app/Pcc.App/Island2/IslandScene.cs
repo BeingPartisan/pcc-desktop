@@ -33,7 +33,11 @@ sealed class IslandScene : IOverlayScene
     float _hudA, _pillA;
     string _pill = "";
     readonly Dictionary<Panel, Tab> _tabs = new();
-    float _stageW = 480;
+    float _stageW = 480, _stageH = 480;
+    readonly Celebration _party = new();
+
+    /// <summary>Confetti, a party glow or a dance (finished tasks, easter eggs, dev command).</summary>
+    public void Celebrate(string kind) { var r = ShapeRect; _party.Start(kind, new SKPoint(r.MidX, r.MidY)); }
     double _now, _hoverSince = -1, _leftSince = -1;
     bool _animating = true, _pinned;
     float _wheelSum;
@@ -65,6 +69,12 @@ sealed class IslandScene : IOverlayScene
         get
         {
             float w = _m.W.Value * _m.Bump.Value, h = _m.H.Value * _m.Bump.Value;
+            if (_m.Side)
+            {
+                // On a side edge: hugging that edge, halfway down.
+                float sl = _m.Edge == "left" ? 0 : _stageW - w, st = MathF.Round((_stageH - h) / 2f);
+                return new SKRect(sl, st, sl + w, st + h);
+            }
             float left = (_stageW - w) / 2f;
             return new SKRect(left, _m.Top.Value, left + w, _m.Top.Value + h);
         }
@@ -73,10 +83,18 @@ sealed class IslandScene : IOverlayScene
     public SKRect Bounds => ShapeRect;
     public string Describe() => $"mode={_m.Mode} strip={_m.Strip} mini={_m.Mini} dnd={_dnd} shape={ShapeRect} stage={_stageW} pointer={_k.Pointer}";
 
+    /// <summary>The mouse pointer to show here: 0 arrow, 1 hand (something to click), 2 text cursor.</summary>
+    public int CursorAt(float x, float y) => _k.HitAt(x, y) switch
+    {
+        null or { Kind: Hit.Body or Hit.None } => 0,
+        { Kind: Hit.ComposeInput } => 2,
+        _ => 1,
+    };
+
     public bool Catches(float x, float y) => (HoverZone().Contains(x, y) && (_m.Mode == Mode.Expanded || ShapeRect.Contains(x, y))) || (_dragMaybe && DropZone().Contains(x, y));
 
     /// <summary>While something is being dragged from elsewhere, a roomier target so a small resting island is easy to drop on.</summary>
-    SKRect DropZone() { var r = ShapeRect; r.Inflate(40, 0); r.Top = 0; r.Bottom = MathF.Max(r.Bottom, 40); return r; }
+    SKRect DropZone() { var r = ShapeRect; if (_m.Side) { r.Inflate(40, 40); return r; } r.Inflate(40, 0); r.Top = 0; r.Bottom = MathF.Max(r.Bottom, 40); return r; }
 
     static bool IsApp(string p) => System.IO.Path.GetExtension(p).ToLowerInvariant() is ".exe" or ".lnk" or ".url" or ".appref-ms";
 
@@ -115,6 +133,12 @@ sealed class IslandScene : IOverlayScene
     SKRect HoverZone()
     {
         var r = ShapeRect;
+        if (_m.Side)
+        {
+            r.Inflate(12, 12);
+            if (_m.Edge == "left") r.Left = 0; else r.Right = _stageW;
+            return r;
+        }
         if (_m.Mode == Mode.Expanded) { r.Inflate(12, 12); r.Top = 0; }
         return r;
     }
@@ -218,6 +242,8 @@ sealed class IslandScene : IOverlayScene
         if (MathF.Abs(chNow - _composeH) > 0.5f) { _composeH = chNow; _m.Refresh(); }
         _chatA = _k.Smooth(_chatA, _compose.ChatMode(_m.Panel) ? 1 : 0, 14);
         if (_compose.Animating(_now) || (_chatA > 0.002f && _chatA < 0.998f)) _animating = true;
+        _party.Step(dt, _stageH);
+        if (_party.Active) _animating = true;
         _m.Step((float)dt);
         if (_m.Mode == Mode.Expanded && _tabs.TryGetValue(_m.Panel, out var tab)) tab.Step(_k.Dt);
         return _m.Moving || _animating || timing || inZone;
@@ -225,23 +251,26 @@ sealed class IslandScene : IOverlayScene
 
     public void Draw(SKCanvas c, float widthDip, float heightDip)
     {
-        _stageW = widthDip;
+        _stageW = widthDip; _stageH = heightDip;
         _k.Animating = false;
         _k.ClearHits();
         if (_drawnPanel != _m.Panel) { _drawnPanel = _m.Panel; _k.ClearHover(); }
 
         var r = ShapeRect;
         float radius = _m.Radius;
-        bool notch = _feed.Look?.Notch == true;
+        bool notch = _feed.Look?.Notch == true && !_m.Side;
         float flare = notch ? 10f * (1 - Math.Clamp(_m.Top.Value / 1f, 0, 1)) : 0;
         using var path = IslandPath(r, radius, flare);
+        int danced = c.Save();
+        if (_party.Wiggle != 0) c.RotateDegrees(_party.Wiggle, r.MidX, r.MidY);
+        _party.DrawGlow(c, path);
         _k.AddHit(Hit.Body, r);
         _k.FillP.Color = Kit.Fill;
         c.DrawPath(path, _k.FillP);
 
         c.Save();
         c.ClipPath(path, SKClipOperation.Intersect, true);
-        float q = _m.Q, K = _m.CompactAlpha, x = _m.ContentAlpha;
+        float q = _m.Q, K = _m.Side ? 0 : _m.CompactAlpha, x = _m.ContentAlpha;   // the side tab is too small for the resting content
         bool expanded = _m.Mode == Mode.Expanded;
         bool onMedia = _m.Panel == Panel.Media;
         var art = SKRect.Create(r.Left + _m.ArtX.Value, r.Top + _m.ArtY.Value, _m.ArtSize.Value, _m.ArtSize.Value);
@@ -280,6 +309,9 @@ sealed class IslandScene : IOverlayScene
         else if (_pill != "" && _pillA > 0.001f) DrawPill(c, r, _pillA * K);
         else if (!_m.HasMusic && _m.LineWidth > 0 && _feed.Line is { } ln && K > 0.001f) DrawLine(c, r, ln, K);
         else if (_m.Mini == "") _pet.Draw(c, r, _feed.Look?.Pet ?? "off", Kit.Ink, K);
+        // Privacy dot: green for the camera, orange for the mic, on the resting island.
+        if ((_feed.MicInUse || _feed.CameraInUse) && _m.Mini == "" && !_m.HasMusic && _hud == null && _pill == "" && K > 0.01f)
+            _k.Circle(c, r.Right - 12, r.MidY, 3.5f, Kit.A(_feed.CameraInUse ? new SKColor(48, 209, 88) : new SKColor(255, 159, 10), 240 * K));
         if ((expanded || q > 0.3f) && x > 0.001f && _tabs.TryGetValue(_m.Panel, out var tab))
         {
             int hits = _k.HitCount, save = c.Save();
@@ -315,7 +347,9 @@ sealed class IslandScene : IOverlayScene
             c.DrawPath(border, _k.StrokeP);
             c.Restore();
         }
-        _animating = _k.Animating;
+        c.RestoreToCount(danced);
+        _party.DrawBits(c);
+        _animating = _k.Animating || _party.Active;
     }
 
     void DrawPill(SKCanvas c, SKRect r, float a)

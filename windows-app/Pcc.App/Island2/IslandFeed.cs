@@ -9,6 +9,9 @@ sealed record MediaSnap(string Title, string Artist, string App, bool Playing, T
     DateTimeOffset At, SKImage? Art, SKImage? AppIcon, bool CanPrev, bool CanNext)
 {
     public bool HasDuration => Duration > TimeSpan.Zero;
+    /// <summary>Synced lyrics (Settings > Island > Lyrics), when found.</summary>
+    public System.Collections.Generic.List<Pcc.Core.Island.LyricLine>? Lyrics { get; init; }
+    public string LyricNow(DateTimeOffset now) => Lyrics == null ? "" : Pcc.Core.Island.Lyrics.At(Lyrics, PositionNow(now) + TimeSpan.FromMilliseconds(250));
     public TimeSpan PositionNow(DateTimeOffset now)
     {
         var p = Playing ? Position + (now - At) : Position;
@@ -50,6 +53,11 @@ sealed partial class IslandFeed
     /// <summary>Raised (on any thread) when something changed; the overlay redraws.</summary>
     public event Action? Changed;
     public void Touch() => Changed?.Invoke();
+    /// <summary>Remembered view choices (Clipboard and Launcher grid view), kept between runs.</summary>
+    public Func<string, bool> Flag = _ => false;
+    public Action<string, bool> SetFlag = (_, _) => { };
+    /// <summary>Something is using the mic / camera: the privacy dot.</summary>
+    public volatile bool MicInUse, CameraInUse;
 
     /// <summary>Runs an action on PCC's WPF thread.</summary>
     public Action<Action> OnUi = a => System.Windows.Application.Current?.Dispatcher.BeginInvoke(a);

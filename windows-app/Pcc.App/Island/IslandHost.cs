@@ -29,8 +29,6 @@ public sealed class IslandHost
     readonly Func<bool> _dashActive;
     readonly Action _showDash;
     readonly DispatcherTimer _activity;
-    readonly List<IslandWindow> _wins = new();     // the main screen's first
-    readonly HashSet<IslandWindow> _listening = new();
     SystemSignals? _signals;
     internal JsonElement _state;
     internal bool _hasState;
@@ -43,8 +41,6 @@ public sealed class IslandHost
 
     // Settings from the dashboard (islandConfigure)
     public bool Enabled { get; private set; }
-    /// <summary>The new Skia island draws instead of the WPF windows (Host makes it).</summary>
-    public bool NewEngine { get; private set; }
     public bool AllScreens => _allScreens;
     public string Position => _position;
     /// <summary>The hide rules for the new island: (hidden by a rule or snoozed, over PCC itself, desktop in front).</summary>
@@ -56,8 +52,6 @@ public sealed class IslandHost
     int _breakMinutes = 90;
     internal IslandOptions _opt = new();
 
-    public Func<int, float[]?>? Bands { get; set; }
-    public event Action<bool>? ListenWanted;
     /// <summary>The island's Download / Restart buttons for an update.</summary>
     public event Action<string>? UpdateAction;
 
@@ -66,23 +60,15 @@ public sealed class IslandHost
         _media = media; _volume = volume; _settings = settings; _log = log; _bridge = bridge; _dashActive = dashActive; _showDash = showDash;
         Foreground.Watch();
         Foreground.Changed += _ => { ApplyVisibility(); KeepOnTop(); };
-        // Safety net: if an island window ever ends up hidden when nothing asked for it, bring it back.
+        // Once a second: keep the island above other always-on-top windows.
         var guard = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        guard.Tick += (_, _) =>
-        {
-            if (IsSnoozed) return;
-            foreach (var w in _wins)
-                if (!w.IsVisible) { _log.Warn("island", "the island was hidden without a reason; showing it again"); try { w.Show(); } catch { } }
-            KeepOnTop();
-        };
+        guard.Tick += (_, _) => { if (!IsSnoozed) KeepOnTop(); };
         guard.Start();
         _activity = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _activity.Tick += (_, _) => TrackActivity();
         _activity.Start();
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(SyncScreens));
     }
 
-    public IslandWindow? Window => _wins.FirstOrDefault();
     public bool IsSnoozed => _snoozedUntil > DateTime.Now;
 
     static string S(JsonElement c, string name, string fallback) => c.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : fallback;
@@ -91,7 +77,6 @@ public sealed class IslandHost
     public void Configure(JsonElement c)
     {
         Enabled = B(c, "enabled", false);
-        NewEngine = S(c, "engine", "classic") == "new";
         _showMedia = B(c, "media", true);
         _position = S(c, "position", "center") is "left" or "right" ? S(c, "position", "center") : "center";
         _hide = S(c, "hide", "fullscreen");
@@ -104,10 +89,7 @@ public sealed class IslandHost
         _opt = new IslandOptions
         {
             Edge = S(c, "edge", "top") is "left" or "right" ? S(c, "edge", "top") : "top",
-            HoverOnly = B(c, "hoverOnly", false),
-            Blur = B(c, "blur", false),
             Lyrics = B(c, "lyrics", false),
-            Progress = S(c, "progress", "line") is "wave" or "dots" or "glow" ? S(c, "progress", "line") : "line",
             IgnoreApps = ignore,
             Popups = B(c, "popups", true),
             Rest = S(c, "rest", "strip") == "line" ? "line" : "strip",
@@ -122,8 +104,6 @@ public sealed class IslandHost
 
         if (!Enabled)
         {
-            foreach (var w in _wins.ToList()) w.Close();
-            _wins.Clear();
             _signals?.Dispose(); _signals = null;
             return;
         }
@@ -134,11 +114,10 @@ public sealed class IslandHost
                 _signals = new SystemSignals(System.Windows.Application.Current.Dispatcher, _log);
                 _signals.Popped += p =>
                 {
-                    if (p.Kind == "brightness" && p.Value is double bv) foreach (var w in _wins) w.OnBrightness(bv);
-                    if (_opt.Popups && !IsSnoozed) { foreach (var w in _wins) w.ShowPop(p); Popped?.Invoke(p); }
+                    if (_opt.Popups && !IsSnoozed) Popped?.Invoke(p);
                 };
                 _signals.ClipboardChanged += () => Shelf?.OnClipboard();
-                _signals.InUse += (mic, cam) => { _micUse = mic; _camUse = cam; foreach (var w in _wins) w.SetInUse(mic, cam); Call?.SetUse(mic, cam); };
+                _signals.InUse += (mic, cam) => { _micUse = mic; _camUse = cam; Call?.SetUse(mic, cam); InUseChanged?.Invoke(); };
             }
             catch (Exception ex) { _log.Warn("island", "pop-ups unavailable: " + ex.Message); }
         }
@@ -147,8 +126,6 @@ public sealed class IslandHost
         Notifications?.SetOn(_opt.Tabs.Contains("notifications"));
         Agents?.SetOn(_opt.Tabs.Contains("agents"));
         if (!_opt.Tabs.Contains("phone")) Phone?.Stop();   // no clipboard tab, no history kept
-        SyncScreens();
-        foreach (var w in _wins) { w.SetPosition(_position); w.SetOptions(_opt); w.ApplyTabs(); if (_hasState) w.SetState(Merge(_state)); }
         ApplyVisibility();
         OptionsChanged?.Invoke();
     }
@@ -176,8 +153,6 @@ public sealed class IslandHost
     public void AddTab(IIslandTab t)
     {
         _tabMods.Add(t);
-        t.Changed += () => { foreach (var w in _wins) w.RefreshPage(); };
-        foreach (var w in _wins) w.ApplyTabs();
     }
 
     IIslandTab? TabFor(string tab) => _tabMods.FirstOrDefault(m => m.Tabs.Contains(tab));
@@ -197,8 +172,6 @@ public sealed class IslandHost
             _notes = value;
             if (value == null) return;
             AddTab(value);
-            value.Changed += () => { foreach (var w in _wins) w.SetNoteBadge(value.Unseen > 0); };
-            value.Arrived += n => { if (_opt.Popups && !IsSnoozed) foreach (var w in _wins) w.ShowPop(new Pop("notification", "", n.App + ": " + (n.Title != "" ? n.Title : n.Body))); };
         }
     }
 
@@ -282,50 +255,8 @@ public sealed class IslandHost
         {
             _reminders = value;
             if (value == null) return;
-            value.Changed += () => { foreach (var w in _wins) w.RefreshPage(); };
             value.Due += r => { ShowPopEverywhere(new Pop("reminder", "", r.Text)); };
         }
-    }
-
-    void SyncScreens()
-    {
-        if (!Enabled) return;
-        if (NewEngine) { foreach (var w in _wins.ToList()) { SetListening(w, false); w.Close(); } _wins.Clear(); return; }
-        var screens = Monitors.All();
-        var wanted = new List<string?> { null };
-        if (_allScreens) wanted.AddRange(screens.Where(m => !m.Primary).Select(m => (string?)m.Key));
-        foreach (var w in _wins.Where(w => !wanted.Contains(w.ScreenKey)).ToList()) { _wins.Remove(w); w.Close(); }
-        foreach (var key in wanted.Where(k => _wins.All(w => w.ScreenKey != k)))
-        {
-            var w = new IslandWindow(_media, _volume, _settings.Get("islandNotch", false), _position, _settings.Get("islandTab", ""), key);
-            w.OpenPccRequested += _showDash;
-            w.ShapeChanged += notch => { _settings.Set("islandNotch", notch); foreach (var o in _wins) if (o != w) o.SetNotch(notch); };
-            w.TabChanged += tab => _settings.Set("islandTab", tab);
-            w.ActionRequested += OnAction;
-            w.Reminders = Reminders;
-            w.ExtraKey = tab => TabFor(tab)?.Key(tab) ?? "";
-            w.ExtraBuild = (tab, body) => TabFor(tab)?.Build(tab, w, body);
-            w.TabShown = TabShown;
-            w.FilesDropped += files => { if (w.CurrentTab == "launcher" && Launcher != null) Launcher.PinPaths(files); else Shelf?.Add(files); };
-            w.Bands = n => Bands?.Invoke(n);
-            w.ListenWanted += on => SetListening(w, on);
-            w.Closed += (_, _) => SetListening(w, false);
-            w.SetOptions(_opt);
-            if (_hasState) w.SetState(Merge(_state));
-            w.SetUpdate(_update);
-            w.SetNudge(_nudge);
-            w.SetInUse(_micUse, _camUse);
-            if (key == null) _wins.Insert(0, w); else _wins.Add(w);
-            if (!IsSnoozed) w.Show();
-        }
-    }
-
-    void SetListening(IslandWindow w, bool on)
-    {
-        bool before = _listening.Count > 0;
-        if (on) _listening.Add(w); else _listening.Remove(w);
-        bool after = _listening.Count > 0;
-        if (before != after) ListenWanted?.Invoke(after);
     }
 
     // The "media" switch rides along with the snapshot, so the island knows whether to show music.
@@ -340,7 +271,6 @@ public sealed class IslandHost
     {
         _state = state.Clone(); _hasState = true;
         var merged = Merge(_state);
-        foreach (var w in _wins) w.SetState(merged);
         StateChanged?.Invoke(merged);
     }
 
@@ -350,21 +280,36 @@ public sealed class IslandHost
     /// <summary>A system pop-up (brightness, caps lock...) while pop-ups are on and not snoozed (for the new island).</summary>
     public event Action<Pop>? Popped;
     /// <summary>A pop-up on the old island windows and the new island alike.</summary>
-    void ShowPopEverywhere(Pop p) { foreach (var w in _wins) w.ShowPop(p); Popped?.Invoke(p); }
+    void ShowPopEverywhere(Pop p) => Popped?.Invoke(p);
     public bool PopupsOn => _opt.Popups && !IsSnoozed;
     public IslandOptions Options => _opt;
     public JsonElement? State => _hasState ? Merge(_state) : null;
     public bool Notch => _settings.Get("islandNotch", false);
+    /// <summary>Small view choices the island remembers (grid or strip and the like).</summary>
+    public bool Flag(string key) => _settings.Get("island." + key, false);
+    public void SetFlag(string key, bool on) => _settings.Set("island." + key, on);
+    /// <summary>Pill or notch (the Shape tile on the Controls tab).</summary>
+    public void SetNotch(bool notch)
+    {
+        _settings.Set("islandNotch", notch);
+        OptionsChanged?.Invoke();
+    }
 
-    public void SetUpdate(IslandUpdate? update) { _update = update; foreach (var w in _wins) w.SetUpdate(update); StateChanged?.Invoke(Merge(_state)); }
+    public void SetUpdate(IslandUpdate? update) { _update = update; StateChanged?.Invoke(Merge(_state)); }
     public IslandUpdate? Update => _update;
     public IslandNudge? Nudge => _nudge;
 
     public void Celebrate(string kind)
     {
         if (IsSnoozed) return;
-        foreach (var w in _wins) w.Celebrate(kind is "party" or "dance" ? kind : "confetti");
+        kind = kind is "party" or "dance" ? kind : "confetti";
+        Celebrated?.Invoke(kind);
     }
+    public event Action<string>? Celebrated;
+    /// <summary>Apps using the mic or camera changed (MicInUse / CameraInUse).</summary>
+    public event Action? InUseChanged;
+    public bool MicInUse => _micUse.Count > 0;
+    public bool CameraInUse => _camUse.Count > 0;
 
     /// <summary>Charger and battery moments, as pop-ups.</summary>
     public void Power(string type)
@@ -379,13 +324,12 @@ public sealed class IslandHost
             "battery-full" => new Pop("battery", "", "Battery full", null, "100%"),
             _ => null,
         };
-        if (pop != null) foreach (var w in _wins) w.ShowPop(pop);
+        if (pop != null) ShowPopEverywhere(pop);
     }
 
     // --- hiding ---
 
     bool _lastHide;
-    DateTime _lastBuriedLog;
 
     /// <summary>Asked about once a second and when the front window changes: put the new island back on top.</summary>
     public event Action? TopWanted;
@@ -393,40 +337,18 @@ public sealed class IslandHost
     void KeepOnTop()
     {
         TopWanted?.Invoke();
-        foreach (var w in _wins)
-            if (w.KeepOnTop() && DateTime.Now - _lastBuriedLog > TimeSpan.FromMinutes(1))
-            {
-                _lastBuriedLog = DateTime.Now;
-                _log.Info("island", $"was pushed under other windows ({Pcc.App.Platform.Foreground.FrontClass()} in front); put back on top");
-            }
     }
 
     void ApplyVisibility()
     {
         string front = Foreground.Current;
         bool hide = (_hide is "fullscreen" or "shrink" or "slim" && front == "fullscreen") || (_hide == "maximized" && front is "fullscreen" or "maximized");
-        if (NewEngine && !(front == "self" && !_dashActive()))
-        {
-            bool shrink = _hide is "shrink" or "slim" && front == "maximized";
-            MiniSlim = _hide == "slim" && shrink;
-            RulesChanged?.Invoke(hide || IsSnoozed, front == "self" || shrink, front == "desktop");
-        }
-        if (_wins.Count == 0) return;
         if (hide != _lastHide) { _lastHide = hide; _log.Info("island", hide ? $"hiding: {front} window in front ({Pcc.App.Platform.Foreground.FrontClass()})" : "showing again"); }
-        // Over PCC itself it's just a handle: everything it shows is in the app anyway,
-        // and a full island would sit on PCC's own buttons. (The island itself in front doesn't count.)
-        bool overSelf = front == "self" && _dashActive();
-        bool islandFront = front == "self" && !overSelf;
-        foreach (var w in _wins)
-        {
-            if (!islandFront)
-            {
-                bool shrinkHere = _hide is "shrink" or "slim" && front == "maximized";
-                w.SetMini(overSelf || shrinkHere, _hide == "slim" && shrinkHere && !overSelf ? "slim" : "handle");
-            }
-            w.SetHiddenByRule(hide);
-            if (!islandFront) w.SetDesktop(front == "desktop");
-        }
+        if (front == "self" && !_dashActive()) return;   // the island itself in front doesn't count
+        bool shrink = _hide is "shrink" or "slim" && front == "maximized";
+        MiniSlim = _hide == "slim" && shrink;
+        // Over PCC itself it's just a handle: everything it shows is in the app anyway.
+        RulesChanged?.Invoke(hide || IsSnoozed, front == "self" || shrink, front == "desktop");
     }
 
     public void Snooze(double minutes)
@@ -435,13 +357,11 @@ public sealed class IslandHost
         _snoozedUntil = minutes > 0 ? DateTime.Now.AddMinutes(minutes) : DateTime.MinValue;
         if (minutes > 0)
         {
-            foreach (var w in _wins) { w.CloseIsland(); w.Hide(); }
             _log.Info("island", $"Island hidden for {minutes} minutes");
             _snoozeTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(minutes) };
             _snoozeTimer.Tick += (_, _) => Snooze(0);
             _snoozeTimer.Start();
         }
-        else if (Enabled) foreach (var w in _wins) w.Show();
         ApplyVisibility();
     }
 
@@ -472,7 +392,7 @@ public sealed class IslandHost
     }
 
     /// <summary>Shows (or clears) the break nudge. Also used by DevCommands to test it.</summary>
-    public void SetNudge(IslandNudge? n) { _nudge = n; foreach (var w in _wins) w.SetNudge(n); if (_hasState) StateChanged?.Invoke(Merge(_state)); }
+    public void SetNudge(IslandNudge? n) { _nudge = n; if (_hasState) StateChanged?.Invoke(Merge(_state)); }
 
     // --- buttons ---
 
@@ -497,8 +417,6 @@ public sealed class IslandHost
     public void Close()
     {
         _activity.Stop();
-        foreach (var w in _wins) w.Close();
-        _wins.Clear();
         _signals?.Dispose();
     }
 }

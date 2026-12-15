@@ -17,7 +17,8 @@ sealed class LauncherTab : Tab
     public override float Height => _kind != null ? 268 : 160;
 
     int? _kind;                 // null = launcher; 0 = screenshots, 1 = recordings
-    bool _grid;
+    bool? _gridSaved;
+    bool _grid { get => _gridSaved ??= Feed.Flag("launcherGrid"); set { _gridSaved = value; Feed.SetFlag("launcherGrid", value); } }
     int _overlay = -1;
     readonly NpSpring _pos = new(SpringSpec.Of(0.42f, 0.86f), 0), _gridScroll = new(SpringSpec.Of(0.38f, 1f), 0);
     float _maxScroll;

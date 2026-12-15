@@ -104,8 +104,13 @@ sealed class IslandModel
         Collapse();
     }
 
+    /// <summary>top, or left/right: the middle of a side edge, where it rests as a small tab.</summary>
+    public string Edge = "top";
+    public bool Side => Edge != "top";
+
     void Collapse()
     {
+        if (Side) { W.SetTarget(10); H.SetTarget(72); ArtX.SetTarget(6); ArtY.SetTarget(6); ArtSize.SetTarget(24); ArtRadius.SetTarget(6); return; }
         if (HudW > 0) { W.SetTarget(HudW); H.SetTarget(HudH); }
         else if (PillW > 0) { W.SetTarget(PillW); H.SetTarget(36); }
         else if (Mini == "handle") { W.SetTarget(96); H.SetTarget(18); }

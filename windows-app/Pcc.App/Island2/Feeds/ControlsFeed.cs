@@ -193,7 +193,7 @@ sealed partial class SkiaIsland
         var v = View();
         var (has, pct, charging) = LookFeatures.Battery();
         bool notch = false;
-        try { notch = _host.IslandWin?.Shape.Notch ?? false; } catch { }
+        notch = ih?.Notch ?? false;
         Feed.Controls = new ControlsSnap(_bright, vol?.Volume ?? 0, vol?.Muted ?? false, _wifi, _bt, _night, _power,
             has, pct, charging, v.TimerRunning, v.TimerLabel, v.TimerTime, v.MusicLook != "off", v.Hide30, v.Hide120, notch);
     }
@@ -246,7 +246,7 @@ sealed partial class SkiaIsland
             case "look": Feed.Act?.Invoke(new { type = "music-look" }); break;
             case "hide30": Feed.Act?.Invoke(new { type = "snooze", minutes = "30" }); break;
             case "hide120": Feed.Act?.Invoke(new { type = "snooze", minutes = "120" }); break;
-            case "shape": try { if (_host.IslandWin is { } w) w.SetNotch(!w.Shape.Notch); } catch { } PushControls(); break;
+            case "shape": if (_host.IslandCtl is { } isl) isl.SetNotch(!isl.Notch); PushControls(); break;
             case "lock": LockWorkStation(); break;
             case "pcc": Feed.Act?.Invoke(new { type = "open" }); break;
             // Today

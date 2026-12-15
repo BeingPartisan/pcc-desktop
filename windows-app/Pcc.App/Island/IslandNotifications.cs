@@ -169,50 +169,6 @@ public sealed class IslandNotifications : IIslandTab
 
     // ===== The page =====
 
-    public string Key(string tab) => $"notes{_version}|{DateTime.Now:HHmm}";
-
-    public void Build(string tab, IslandWindow w, UIElementCollection body)
-    {
-        MarkSeen();
-        if (_notes.Count == 0)
-        {
-            w.Empty("Bell", "All quiet", "New notifications show up here. They never leave this PC.");
-            return;
-        }
-        var head = new Grid { Margin = new Thickness(4, 0, 0, 6) };
-        head.Children.Add(new TextBlock { Text = _notes.Count == 1 ? "1 notification" : $"{_notes.Count} notifications", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = (Brush)w.FindResource("Dim"), VerticalAlignment = VerticalAlignment.Center });
-        var clear = new Button { Content = "Clear", Style = (Style)w.FindResource("Chip"), HorizontalAlignment = HorizontalAlignment.Right };
-        clear.Click += (_, e) => { e.Handled = true; _notes.Clear(); Bump(); };
-        head.Children.Add(clear);
-        body.Add(head);
-        foreach (var n in _notes) body.Add(Card(w, n));
-    }
-
-    UIElement Card(IslandWindow w, Note n)
-    {
-        var card = new Border { CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Tones.Tile), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, ToolTip = "Open " + n.App };
-        var g = new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
-        g.ColumnDefinitions.Add(new ColumnDefinition());
-        var icon = AppIcon(n.AppId);
-        g.Children.Add(icon != null ? new Image { Source = icon, Width = 20, Height = 20, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 0) }
-                                    : new Icon { Kind = "Bell", Size = 16, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(2, 3, 0, 0) });
-        var s = new StackPanel();
-        var top = new Grid();
-        top.Children.Add(new TextBlock { Text = n.App, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)w.FindResource("Dim"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 40, 0) });
-        top.Children.Add(new TextBlock { Text = Ago(n.At), FontSize = 11, Foreground = (Brush)w.FindResource("Dim"), HorizontalAlignment = HorizontalAlignment.Right });
-        s.Children.Add(top);
-        s.Children.Add(new TextBlock { Text = n.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
-        if (n.Body != "") s.Children.Add(new TextBlock { Text = n.Body, FontSize = 12, Foreground = (Brush)w.FindResource("Dim"), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 34 });
-        Grid.SetColumn(s, 1);
-        g.Children.Add(s);
-        card.Child = g;
-        card.MouseEnter += (_, _) => card.Background = new SolidColorBrush(Tones.TileHover);
-        card.MouseLeave += (_, _) => card.Background = new SolidColorBrush(Tones.Tile);
-        card.MouseLeftButtonUp += (_, e) => { e.Handled = true; OpenApp(n.AppId); };
-        return card;
-    }
-
     void OpenApp(string appId)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", @"shell:AppsFolder\" + appId) { UseShellExecute = true }); }

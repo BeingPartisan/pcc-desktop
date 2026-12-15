@@ -222,12 +222,15 @@ sealed class MediaTab : Tab
         if (showTitle && r.Width >= 279)
         {
             float x = r.Left + 44, maxW = right - 24 - 10 - x;
+            string lyric = _m.LyricNow(DateTimeOffset.Now);
+            if (lyric != "") { K.Text(c, K.Ellipsize(lyric, K.Body, maxW), x, r.MidY + 4.5f, SKTextAlign.Left, K.Body, Kit.T(240, k)); K.Animating = true; goto bars; }
             string t = K.Ellipsize(_m.Title, K.Body, maxW);
             K.Text(c, t, x, r.MidY + 4.5f, SKTextAlign.Left, K.Body, Kit.T(240, k));
             float tw = K.Measure(K.Body, t), rest = maxW - tw - 7;
             if (_m.Artist.Length > 0 && t == _m.Title && rest >= 36)
                 K.Text(c, K.Ellipsize(_m.Artist, K.Body, rest), x + tw + 7, r.MidY + 4.5f, SKTextAlign.Left, K.Body, Kit.T(140, k));
         }
+        bars:
         if (eq != null)
         {
             // PCC's own music bars option (kept as PCC has it) in place of NotchPixel's pixel meter.
@@ -313,7 +316,10 @@ sealed class MediaTab : Tab
             _layer.Shader = null;
             c.Restore();
         }
-        K.Text(c, K.Ellipsize(artist, K.Body, maxW), x0, r.Top + 80 + dy, SKTextAlign.Left, K.Body, Kit.A(_artistCol, _artistCol.Alpha * A));
+        // The line being sung takes the artist's place while lyrics are on and found.
+        string lyric = _m.LyricNow(DateTimeOffset.Now);
+        if (lyric != "") { K.Text(c, K.Ellipsize(lyric, K.Body, maxW), x0, r.Top + 80 + dy, SKTextAlign.Left, K.Body, Kit.T(235, A)); K.Animating = true; }
+        else K.Text(c, K.Ellipsize(artist, K.Body, maxW), x0, r.Top + 80 + dy, SKTextAlign.Left, K.Body, Kit.A(_artistCol, _artistCol.Alpha * A));
     }
 
     static readonly SKPath Prev = SKPath.ParseSvgPathData("M11 12 20 5.5v13zM2.5 12 11 5.5v13z");

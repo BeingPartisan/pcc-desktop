@@ -65,9 +65,6 @@ const PREF_DEFAULTS = {
   // The native app's island (PCC 3): where and how it shows. Electron PCC ignores these.
   islandEdge: 'top',          // 'top' | 'left' | 'right' (a small tab in the middle of a side edge)
   islandAllScreens: false,    // an island on every screen
-  islandHoverOnly: false,     // hidden until the pointer comes near
-  islandBlur: false,          // real Windows blur behind it (NotchPixel's default look is solid)
-  islandStyle: 'classic',     // 'classic' (black and white, like NotchPixel) | 'theme' (your colour theme)
   islandTabs: ['web', 'notifications', 'shelf', 'clipboard', 'launcher', 'phone', 'call'],   // the island's extra tabs that are on (native only; Agents is opt-in)
   islandShots: true,          // screenshots land on the island's Shelf (native only)
   islandPhoneRemote: false,   // the Phone tab's page can be a trackpad/keyboard/media remote (native only, opt-in)
@@ -83,11 +80,9 @@ const PREF_DEFAULTS = {
   liveWallOn: false,         // a video looping on the wallpaper (native only, opt-in)
   liveWallBrightness: 1,     // 1 | 0.8 | 0.6 | 0.4
   liveWallBattery: false,    // hold the frame while unplugged
-  islandEngine: 'classic',    // 'classic' (WPF) | 'new' (Skia, NotchPixel-style motion; native only)
   islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
   islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
   islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups
-  islandProgress: 'line',     // the song's progress bar: 'line' | 'wave' | 'dots' | 'glow'
   islandLyrics: false,        // synced lyrics from LRCLIB (sends the song's title, artist and length)
   islandIgnoreApps: '',       // music from these apps (comma-separated, e.g. "chrome, msedge") stays off the island
   musicBars: true,            // little bars that move to the music in the island's line

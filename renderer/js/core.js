@@ -86,7 +86,9 @@ function colorForSubject(subject){
   if(!subject) return "var(--line)";
   let hash = 0;
   for(const ch of subject) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return SUBJECT_PALETTE[hash % SUBJECT_PALETTE.length];
+  // The new look (moon.js) has its own six subject colours.
+  const palette = document.documentElement.dataset.ui === 'moon' && typeof MOON_SUBJECTS !== 'undefined' ? MOON_SUBJECTS : SUBJECT_PALETTE;
+  return palette[hash % palette.length];
 }
 
 const QUOTES = [

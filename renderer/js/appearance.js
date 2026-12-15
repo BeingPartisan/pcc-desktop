@@ -34,6 +34,7 @@ const TODAY_CARDS = {
 const PREF_DEFAULTS = {
   theme: 'dark',              // 'dark' | 'light' | 'system'
   keepSimple: false,          // plain words instead of PCC's jokes (voice.js)
+  newLook: false,             // the "Moon and lamp" redesign, while it's being built (moon.js, moon.css)
   palette: 'partisan',        // colour theme (themes.js): a theme id, 'wallpaper' or 'custom' (just `accent`)
   accent: '#C9F26C',
   accentFromWindows: false,   // use the Windows accent colour instead of `accent`
@@ -152,6 +153,7 @@ function setPref(key, value){
   renderAppearanceSettings();
   if(key === 'clock24'){ updateClock(); renderTimetable(); }
   if(key === 'keepSimple'){ applyVoice(); renderGreeting(); renderTodayAll(); renderInbox && renderInbox(); }
+  if(key === 'newLook' || key === 'palette' || key === 'theme' || key === 'accent'){ renderTimetable(); renderAcademics(); renderMoonToday(); }
   if(key === 'quotesOnline') initQuotes();
   if(key === 'workspacesEnabled') workspacesSwitched();
   if(key.startsWith('perf')) configurePerformance();
@@ -194,7 +196,9 @@ function applyAppearance(){
   const accent = currentAccent();
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-ink', inkForAccent(accent));
-  applyThemeColours(root, dark, accent);   // the rest of the theme's colours (themes.js)
+  // The rest of the theme's colours (themes.js), or the new look's moon and lamp (moon.js)
+  if(p.newLook) applyMoonLook(root, dark);
+  else { clearMoonLook(root); applyThemeColours(root, dark, accent); }
 
   // An image background needs an image; fall back to the blur until one is chosen.
   root.dataset.background = p.background === 'image' && !customImages.wallpaper ? 'blur' : p.background;

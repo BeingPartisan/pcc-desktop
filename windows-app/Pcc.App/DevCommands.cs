@@ -48,6 +48,7 @@ public static class DevCommands
                     case "js": if (host.Dashboard != null) log.Info("dev", "= " + await host.Dashboard.Eval(rest)); break;
                     case "shot": if (host.Dashboard != null) { await host.Dashboard.Screenshot(rest); log.Info("dev", "shot saved"); } break;
                     case "notify": host.NotifyTest(rest); break;
+                    case "traymenu": await host.TrayShot(rest); log.Info("dev", "tray menu shot saved"); break;
                     case "snooze": host.Snooze(double.TryParse(rest, out var m) ? m : 0); break;
                     case "built": log.Info("dev", "not built yet: " + string.Join(", ", host.BridgeApi.NotBuilt)); break;
                     case "island2":

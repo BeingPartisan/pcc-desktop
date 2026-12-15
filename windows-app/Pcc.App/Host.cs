@@ -83,7 +83,7 @@ public sealed class Host
         _updates.Quitting += Quit;
         RegisterIslandCalls();
 
-        _tray = new Tray(_paths.IsDefault ? "PCC" : "PCC (test copy)", TrayMenu);
+        _tray = new Tray(_paths.IsDefault ? "PCC" : "PCC (test copy)", TrayMenu, LookFeatures.SystemIsDark());
         _tray.Clicked += () => _dash?.Toggle();
 
         _hotkey = new Hotkey();
@@ -166,6 +166,18 @@ public sealed class Host
     {
         _bridge.Handle("getAppVersion", _ => Version);
         _bridge.Handle("isDevDevice", _ => _paths.KeyFile("pcc-broadcast-key.pem") != null);
+        // The tray menu's colours: bg, ink, muted, accent, line (#rrggbb) and "dark"/"light".
+        _bridge.Handle("setTrayLook", a =>
+        {
+            try
+            {
+                System.Drawing.Color C(int i) => System.Drawing.ColorTranslator.FromHtml(Bridge.Str(a, i));
+                var look = new Tray.Look(C(0), C(1), C(2), C(3), C(4), Bridge.Str(a, 5) != "light");
+                _app.Dispatcher.BeginInvoke(new Action(() => _tray?.SetLook(look)));
+                return new { ok = true };
+            }
+            catch (Exception ex) { return new { ok = false, error = ex.Message }; }
+        });
         _bridge.Handle("showNotification", a =>
         {
             string title = Bridge.Str(a, 0), body = Bridge.Str(a, 1);
@@ -360,6 +372,20 @@ public sealed class Host
     public Bridge BridgeApi => _bridge;
     public Application App => _app;
     public void NotifyTest(string text) => _tray?.Notify("PCC", text);
+    /// <summary>Dev only: opens the tray menu, saves a picture of it, closes it.</summary>
+    public async System.Threading.Tasks.Task TrayShot(string path)
+    {
+        if (_tray == null) return;
+        var r = _tray.OpenForTest(new System.Drawing.Point(400, 300));
+        await System.Threading.Tasks.Task.Delay(700);
+        r = _tray.MenuBounds; r.Inflate(24, 24);
+        using (var bmp = new System.Drawing.Bitmap(r.Width, r.Height))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(r.Location, System.Drawing.Point.Empty, r.Size);
+            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        _tray.CloseMenu();
+    }
 
     // --- Moving across from Electron PCC (once, on the first start) ---
     string PendingStorageFile => _paths.File("electron-import-dashboard.json");

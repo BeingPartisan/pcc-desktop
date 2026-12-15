@@ -65,7 +65,7 @@ function applyMoonLook(root, dark){
     set('--line', 'rgba(255,255,255,.07)'); set('--line-2', 'rgba(255,255,255,.12)'); set('--line-strong', 'rgba(255,255,255,.16)');
     set('--ink', '#E7EDF3'); set('--ink-dim', '#8B98A7'); set('--muted', '#8B98A7'); set('--faint', '#56636F');
     set('--alarm', '#FF8C8C'); set('--ok', '#7FE0AE');
-    set('--dock', `rgba(${rgbOf(mixHex(t.bg2, '#FFFFFF', .9))},.72)`); set('--shadow-c', 'rgba(0,0,0,.7)');
+    set('--dock', `rgba(${rgbOf(mixHex(t.bg2, '#FFFFFF', .9))},.94)`); set('--shadow-c', 'rgba(0,0,0,.7)');
   } else {
     moon = mixHex(t.moon, '#0D2635', .6); lamp = mixHex(t.lamp, '#5A2A00', .75);
     set('--bg', '#F7F9FB'); set('--bg-2', '#E9EFF4'); set('--body-bg', '#F7F9FB');
@@ -75,7 +75,7 @@ function applyMoonLook(root, dark){
     set('--line', 'rgba(20,40,60,.08)'); set('--line-2', 'rgba(20,40,60,.15)'); set('--line-strong', 'rgba(20,40,60,.2)');
     set('--ink', '#15202B'); set('--ink-dim', '#5C6976'); set('--muted', '#5C6976'); set('--faint', '#98A3AE');
     set('--alarm', '#D94450'); set('--ok', '#2E9C68');
-    set('--dock', 'rgba(255,255,255,.78)'); set('--shadow-c', 'rgba(20,40,60,.25)');
+    set('--dock', 'rgba(255,255,255,.95)'); set('--shadow-c', 'rgba(20,40,60,.25)');
   }
   set('--moon', moon); set('--lamp', lamp); set('--halo', `rgba(${rgbOf(moon)},.12)`);
   // The old names, so every page that isn't redesigned yet takes the new colours too.
@@ -1222,3 +1222,621 @@ setInterval(() => {
   if(currentSection === 'planner' && !document.querySelector('.page[data-page="focus"]:hover')) renderMoonPlanner();
   renderMoonPageHead();
 }, 60000);
+/* ===== The tray menu's colours =====
+   The native tray menu (right-click on the tray icon) is drawn by PCC, not Windows: send it
+   the current look's colours, solid (blended over the background), after every look change. */
+let moonTraySent = '', moonTrayTimer = 0;
+function moonSolid(color, over){
+  const c = moonSolid.c || (moonSolid.c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }));
+  c.clearRect(0, 0, 1, 1);
+  c.fillStyle = over || '#000'; c.fillRect(0, 0, 1, 1);
+  c.fillStyle = '#000'; c.fillStyle = color || '#000'; c.fillRect(0, 0, 1, 1);
+  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function moonSendTrayLook(){
+  if(!window.pcc || typeof window.pcc.setTrayLook !== 'function') return;
+  const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue(n).trim();
+  const dark = document.documentElement.dataset.theme !== 'light';
+  const moon = moonOn();
+  const bg = moonSolid(moon ? (v('--bg-2') || v('--bg')) : (v('--panel') || v('--bg')), dark ? '#000' : '#fff');
+  const look = [bg, moonSolid(v('--ink'), bg), moonSolid(moon ? v('--muted') : v('--ink-dim'), bg), moonSolid(moon ? v('--moon') : v('--accent'), bg), moonSolid(moon ? v('--line-2') : v('--line-strong'), bg), dark ? 'dark' : 'light'];
+  const key = look.join();
+  if(key === moonTraySent) return;
+  moonTraySent = key;
+  try { window.pcc.setTrayLook(...look); } catch(e){}
+}
+if(typeof applyAppearance === 'function'){
+  const moonApplyBefore = applyAppearance;
+  applyAppearance = function(...args){
+    const r = moonApplyBefore.apply(this, args);
+    clearTimeout(moonTrayTimer);
+    moonTrayTimer = setTimeout(moonSendTrayLook, 400);
+    return r;
+  };
+}
+setTimeout(moonSendTrayLook, 1500);
+/* ===== The rest of v5's pages =====
+   In the new look each of these cards gets a v5 view (.m-x) over the original. The original
+   controls stay in the card, hidden, and every action goes through PCC's own functions, so
+   saving, syncing and the island keep working. Switching the new look off shows the old cards. */
+
+function moonX(cardId, onClick){
+  const card = document.getElementById(cardId);
+  if(!card) return null;
+  let x = card.querySelector(':scope > .m-x');
+  if(!x){
+    x = document.createElement('div');
+    x.className = 'm-x';
+    const head = card.querySelector(':scope > .card-head');
+    if(head) head.after(x); else card.prepend(x);
+    if(onClick) x.addEventListener('click', onClick);
+  }
+  card.classList.add('m-rb');
+  return x;
+}
+function moonUnX(cardId){ const c = document.getElementById(cardId); if(c) c.classList.remove('m-rb'); }
+const moonRs = (v) => '₹' + Math.round(v).toLocaleString('en-IN');
+const moonInitial = (s) => esc(String(s || '?').trim().charAt(0).toUpperCase() || '?');
+function moonTwoClick(btn, label, run){
+  if(btn.dataset.armed){ run(); return; }
+  btn.dataset.armed = '1'; const was = btn.textContent; btn.textContent = label; btn.classList.add('armed');
+  setTimeout(() => { if(btn.isConnected){ delete btn.dataset.armed; btn.textContent = was; btn.classList.remove('armed'); } }, 2600);
+}
+
+/* ----- Inbox > Mail: a list and a reading pane ----- */
+const MOON_MAILC = { important: '#FFB86B', opportunity: '#A3E27C', info: '#74D3F4', new: '#C9B8FF', ignore: '#8A93A3', senders: '#8FB0FF' };
+let moonMailSel = null;
+function moonMailRead(m){
+  const sort = mailCategory(m), cat = MAIL_CATEGORIES[sort.category] || { label: '' };
+  const name = m.fromName || m.fromAddress, upcoming = m.due && m.due.date >= todayStr();
+  const when = new Date(m.date).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: !use24Hour() });
+  const chips = [`<span class="m-chip static" style="--c:${MOON_MAILC[sort.category]}"><i></i>${esc(cat.label)}</span>`,
+    m.course ? `<span class="m-chip static" style="--c:${colorForSubject(m.course)}"><i></i>${esc(m.course)}</span>` : '',
+    m.audience === 'direct' ? '<span class="m-chip static" style="--c:var(--lamp)"><i></i>To you</span>' : m.audience === 'cc' ? '<span class="m-chip static" style="--c:var(--lamp)"><i></i>Cc you</span>' : ''].join('');
+  const due = upcoming && !m.deadlineAdded
+    ? `<div class="m-sugg"><span class="m-dia"></span><span class="m-sugg-t"><b>${esc(say('This has a deadline', 'Psst. This one has a deadline.'))}</b><small>${esc(dueLabel(m.due))}</small></span><input type="date" data-due-for="${esc(m.key)}" value="${esc(m.due.date)}" aria-label="Deadline date"><button type="button" class="btn btn-primary" data-adddue="${esc(m.key)}">Add to my plate</button></div>`
+    : m.deadlineAdded && m.due ? `<div class="m-sugg done"><span class="m-dia"></span><span class="m-sugg-t"><b>On your plate</b><small>${esc(dueLabel(m.due))}</small></span></div>` : '';
+  const sorter = !inbox.rules[m.fromAddress] ? `<div class="m-sorter"><span>${esc(say('Sort mail from this sender as', 'Where does this sender belong?'))}</span>${SENDER_LABELS.map(l => `<button type="button" class="m-chip" data-label="${l}" data-addr="${esc(m.fromAddress)}" style="--c:${MOON_MAILC[l]}"><i></i>${MAIL_CATEGORIES[l].short}</button>`).join('')}</div>` : '';
+  return `<div class="m-mh">${chips}<span class="m-mwhen">${esc(when)}</span></div>
+    <h2>${esc(m.subject || '(no subject)')}</h2>
+    <p class="m-mfrom">From <b>${esc(name)}</b> <small>${esc(m.fromAddress)}</small></p>
+    ${sort.promoted && sort.label !== 'new' ? `<p class="m-dim">${esc(sort.promoted)}, so it moved up from ${esc(MAIL_CATEGORIES[sort.label].label)}.</p>` : ''}
+    <div class="m-mbody"><p>${esc(m.snippet || '')}${(m.snippet || '').length >= 200 ? '…' : ''}</p></div>
+    ${due}${sorter}
+    <div class="m-mact">${inboxAccount.gmail && m.messageId ? `<button type="button" class="btn" data-open="${esc(m.key)}">Open in Gmail</button>` : ''}<button type="button" class="btn ${m.done ? '' : 'btn-primary'}" data-done="${esc(m.key)}" data-v="${!m.done}">${m.done ? 'Not done' : 'Done'}</button></div>
+    <p class="m-mnote">${esc(say('PCC only reads your mail and keeps a short preview. Open it in Gmail for the rest.', 'PCC only reads your mail, never sends or moves it. This is the preview; Gmail has the rest.'))}</p>`;
+}
+function renderMoonMail(){
+  if(!moonOn()) return moonUnX('card-inbox');
+  const x = moonX('card-inbox', (e) => {
+    const t = e.target.closest('[data-mtab],[data-mail],[data-adddue],[data-label],[data-open],[data-done],[data-mgo]');
+    if(!t) return;
+    if(t.dataset.mtab) return showInboxTab(t.dataset.mtab);
+    if(t.dataset.mail){
+      moonMailSel = t.dataset.mail;
+      const m = inbox.messages.find(z => z.key === moonMailSel);
+      if(m && !m.seen){ m.seen = true; saveInbox(); }
+      return renderInbox();
+    }
+    if(t.dataset.adddue) return addMailDeadline(t.dataset.adddue);
+    if(t.dataset.label) return setSenderLabel(t.dataset.addr, t.dataset.label);
+    if(t.dataset.open) return openMail(t.dataset.open);
+    if(t.dataset.done) return setMailDone(t.dataset.done, t.dataset.v === 'true');
+    if(t.dataset.mgo) return openSettingsAt('mail');
+  });
+  if(!x) return;
+  const counts = inboxCounts();
+  const notice = inboxError === 'not-configured'
+    ? `<div class="m-notice">${esc(say("Mail isn't set up yet.", "Mail isn't set up yet, so this inbox is just vibes."))} <button type="button" class="btn" data-mgo="1">Open mail settings</button></div>`
+    : inboxError ? `<div class="m-notice bad">${esc(inboxError)}</div>` : '';
+  const chips = [...Object.keys(MAIL_CATEGORIES), 'senders'].map(t => `<button type="button" class="m-chip" data-mtab="${t}" aria-pressed="${t === inboxTab}" style="--c:${MOON_MAILC[t]}"><i></i>${t === 'senders' ? 'Senders' : MAIL_CATEGORIES[t].label}${counts[t] ? `<small>${counts[t]}</small>` : ''}</button>`).join('');
+  let body;
+  if(inboxTab === 'senders') body = `<div class="m-senders">${renderInboxSenders()}</div>`;
+  else {
+    const list = inboxTabList();
+    if(!list.some(m => m.key === moonMailSel)) moonMailSel = list[0] ? list[0].key : null;
+    const waiting = !list.length && !inboxError && !inboxChecked && !inbox.messages.length;
+    const items = list.map(m => {
+      const c = m.course ? colorForSubject(m.course) : MOON_MAILC[mailCategory(m).category];
+      return `<button type="button" class="m-mi${m.seen ? '' : ' new'}${m.done ? ' done' : ''}" data-mail="${esc(m.key)}" aria-selected="${m.key === moonMailSel}" style="--h:${c}"><span class="m-mtop"><b>${esc(m.fromName || m.fromAddress)}</b><small>${esc(mailWhen(m.date))}</small></span><span class="m-ms">${esc(m.subject || '(no subject)')}</span><span class="m-mp">${esc(m.snippet || '')}</span>${m.due && m.due.date >= todayStr() && !m.deadlineAdded ? `<span class="m-mdue"><i class="m-dia"></i>${esc(dueLabel(m.due))}</span>` : ''}</button>`;
+    }).join('');
+    const sel = list.find(m => m.key === moonMailSel);
+    body = `<div class="m-mail"><div class="m-mlist">${items || (waiting ? skeletonRows(4, true) : `<p class="m-empty">${esc(say('Nothing here.', 'Nothing here. Inbox peace achieved.'))}</p>`)}</div>
+      <div class="m-mread">${sel ? moonMailRead(sel) : `<div class="m-mread-empty"><p>${esc(say('Pick a mail to read it.', 'Pick a mail. Any mail.'))}</p></div>`}</div></div>`;
+  }
+  x.innerHTML = notice + `<div class="m-chips">${chips}</div>` + body;
+}
+
+/* ----- Inbox > Chats: a third pane for the open chat ----- */
+function renderMoonChatSide(){
+  const page = document.getElementById('chats-page');
+  if(!page) return;
+  let side = document.getElementById('m-chat-side');
+  if(!side){
+    page.insertAdjacentHTML('beforeend', '<aside class="m-chat-side m-only" id="m-chat-side"></aside>');
+    side = document.getElementById('m-chat-side');
+    side.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-share],[data-copy],[data-leave]');
+      if(!t) return;
+      if(t.dataset.share){ const ch = msg.channels.find(c => c.id === t.dataset.share); toggleChannelShare(t.dataset.share, !(ch && ch.share)); renderChats(); return; }
+      if(t.dataset.copy) return copyChannelCode(t.dataset.copy);
+      if(t.dataset.leave) moonTwoClick(t, 'Sure? Click again', () => { removeChannel(t.dataset.leave); renderChats(); });
+    });
+  }
+  const chat = moonOn() && chatList().find(c => c.id === openChat);
+  page.classList.toggle('m-3', !!chat);
+  if(!chat){ side.innerHTML = ''; return; }
+  const ch = chat.channel, busy = activePresence().filter(p => p.channelId === chat.id), n = chatMessages(chat.id).length;
+  side.innerHTML = `<div class="m-ps"><span class="m-av big" style="--h:${ch ? colorForSubject(chat.name) : 'var(--moon)'}">${moonInitial(chat.name)}</span><b>${esc(chat.name)}</b>
+      <small>${busy.length ? esc(busy.map(p => `${p.from} is ${p.state === 'break' ? 'on a break' : 'focusing'}`).join(', ')) : ch ? `${n} message${n === 1 ? '' : 's'}` : esc(say('From the person who makes PCC', 'Straight from the guy who makes PCC'))}</small></div>
+    ${ch ? `<p class="m-k">For this chat</p>
+      <div class="m-srow"><span>Share my focus timer<small>They see when you're focusing</small></span><button type="button" class="m-sw" role="switch" aria-checked="${!!ch.share}" aria-label="Share my focus timer" data-share="${ch.id}"></button></div>
+      <button type="button" class="btn m-wide" data-copy="${ch.id}">Copy invite code</button>
+      <button type="button" class="btn m-wide m-danger" data-leave="${ch.id}">Leave this chat</button>
+      <p class="m-dim m-small">${esc(say('Messages go through a public relay (ntfy.sh). Fine for "call me", not for anything private.', 'Messages go through a public relay (ntfy.sh). Fine for "call me", not for your secrets.'))}</p>` : ''}`;
+}
+
+/* ----- Planner > Notes: a list and an editor ----- */
+let moonNoteSel = null, moonNoteQ = '', moonNoteSave = 0;
+function moonNoteWords(n){ const b = (n.body || '').trim(); return b ? b.split(/\s+/).length : 0; }
+function moonNotesList(){
+  const el = document.getElementById('m-nitems');
+  if(!el) return;
+  const q = moonNoteQ.toLowerCase();
+  const list = state.notes.filter(n => !q || ((n.title || '') + ' ' + (n.body || '')).toLowerCase().includes(q)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  el.innerHTML = list.map(n => `<button type="button" class="m-ni" data-note="${n.id}" aria-selected="${n.id === moonNoteSel}"><span class="m-nt"><b>${esc(n.title || 'Untitled')}</b></span><span class="m-np">${esc((n.body || '').split('\n').find(l => l.trim()) || say('Empty', 'Empty. For now.'))}</span><small>${n.updatedAt ? esc(describeAgo(n.updatedAt)) : ''}</small></button>`).join('')
+    || `<p class="m-empty">${esc(state.notes.length ? say('No notes match.', 'No notes match. Did you write it on your hand?') : say('No notes yet.', 'No notes yet. Big brain, keeping it all in your head?'))}</p>`;
+}
+function moonNoteMeta(){
+  const n = state.notes.find(z => z.id === moonNoteSel), el = document.getElementById('m-nmeta');
+  if(!n || !el) return;
+  const w = moonNoteWords(n);
+  el.querySelector('.m-nwords').textContent = `${w} word${w === 1 ? '' : 's'}`;
+}
+function renderMoonNotes(){
+  if(!moonOn()) return moonUnX('card-notes');
+  const card = document.getElementById('card-notes');
+  const old = card && card.querySelector(':scope > .m-x');
+  if(old && old.contains(document.activeElement) && document.activeElement.matches('.m-ntitle,.m-nbody,.m-nsearch')){ moonNotesList(); return; }
+  const x = moonX('card-notes', (e) => {
+    const t = e.target.closest('[data-note],[data-nnew],[data-nfmt],[data-ndel]');
+    if(!t) return;
+    if(t.dataset.note){ moonNoteSel = t.dataset.note; renderMoonNotes(); return; }
+    if(t.dataset.nnew){
+      moonNoteQ = ''; addNote();
+      if(state.notes[0]){ moonNoteSel = state.notes[0].id; updateNote(moonNoteSel, 'title', ''); }
+      renderMoonNotes();
+      setTimeout(() => { const ti = document.querySelector('#card-notes .m-ntitle'); if(ti) ti.focus(); }, 30);
+      return;
+    }
+    if(t.dataset.nfmt){
+      const ta = document.querySelector('#card-notes .m-nbody'); if(!ta) return;
+      const a = ta.selectionStart, z = ta.selectionEnd, v = ta.value, sel = v.slice(a, z), nl = a && v[a - 1] !== '\n' ? '\n' : '';
+      const ins = t.dataset.nfmt === 'b' ? `**${sel || 'bold'}**` : t.dataset.nfmt === 'list' ? `${nl}- ${sel}` : `${nl}[ ] ${sel}`;
+      ta.value = v.slice(0, a) + ins + v.slice(z); ta.focus(); ta.selectionStart = ta.selectionEnd = a + ins.length;
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if(t.dataset.ndel) moonTwoClick(t, 'Delete for good?', () => { state.notes = state.notes.filter(n => n.id !== moonNoteSel); Store.set('notes', state.notes); moonNoteSel = null; renderNotes(); });
+  });
+  if(!x) return;
+  if(!x.dataset.inp){
+    x.dataset.inp = '1';
+    x.addEventListener('input', (e) => {
+      const el = e.target;
+      if(el.matches('.m-nsearch')){ moonNoteQ = el.value; moonNotesList(); return; }
+      if(!el.matches('.m-ntitle,.m-nbody')) return;
+      const n = state.notes.find(z => z.id === moonNoteSel); if(!n) return;
+      const field = el.matches('.m-ntitle') ? 'title' : 'body';
+      n[field] = el.value;
+      const sv = document.getElementById('m-nsaved'); if(sv){ sv.textContent = 'Saving…'; sv.classList.add('busy'); }
+      moonNoteMeta();
+      clearTimeout(moonNoteSave);
+      moonNoteSave = setTimeout(() => { updateNote(n.id, field, n[field]); const s2 = document.getElementById('m-nsaved'); if(s2){ s2.textContent = 'Saved'; s2.classList.remove('busy'); } moonNotesList(); }, 600);
+    });
+  }
+  if(!state.notes.some(n => n.id === moonNoteSel)) moonNoteSel = state.notes.length ? [...state.notes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0].id : null;
+  const n = state.notes.find(z => z.id === moonNoteSel);
+  x.innerHTML = `<div class="m-notes">
+    <div class="m-nlist"><div class="m-nlist-top"><input class="m-nsearch" type="search" placeholder="Search notes" aria-label="Search notes" value="${esc(moonNoteQ)}"><button type="button" class="btn btn-primary" data-nnew="1">New</button></div><div id="m-nitems"></div></div>
+    <div class="m-ned">${n ? `<div class="m-ntools"><button type="button" data-nfmt="b" title="Bold"><b>B</b></button><button type="button" data-nfmt="list" title="List">• List</button><button type="button" data-nfmt="check" title="To-do">☐ To-do</button><span class="m-nsaved" id="m-nsaved">Saved</span></div>
+      <input class="m-ntitle" value="${esc(n.title)}" placeholder="Untitled" aria-label="Title">
+      <textarea class="m-nbody" placeholder="${esc(say('Write something.', 'Start typing. Genius happens here. Sometimes.'))}" aria-label="Note">${esc(n.body || '')}</textarea>
+      <div class="m-nmeta" id="m-nmeta"><span class="m-nwords"></span><span>${n.updatedAt ? 'Changed ' + esc(describeAgo(n.updatedAt)) : ''}</span><button type="button" class="btn m-danger" data-ndel="1">Delete</button></div>`
+      : `<div class="m-mread-empty"><p>${esc(say('No note open. Make one with New.', 'No note open. Hit New and let the genius flow.'))}</p></div>`}</div></div>`;
+  moonNotesList(); moonNoteMeta();
+}
+
+/* ----- Planner > Flashcards: decks as cards, a progress line, keys 1 and 3 ----- */
+function renderMoonDecks(){
+  const card = document.getElementById('card-flashcards');
+  if(!card) return;
+  let d = document.getElementById('m-decks');
+  if(!d){
+    card.querySelector(':scope > .card-head').insertAdjacentHTML('afterend', '<div class="m-decks m-only" id="m-decks"></div>');
+    d = document.getElementById('m-decks');
+    d.addEventListener('click', (e) => { const b = e.target.closest('[data-deck]'); if(b) changeFcDeck(b.dataset.deck); });
+    document.getElementById('fc-render-zone').insertAdjacentHTML('afterend', '<div class="m-fcprog m-only" id="m-fcprog"></div>');
+  }
+  if(!moonOn()) return;
+  const all = state.flashcards, decks = {};
+  all.forEach(c => { const k = (c.deck || 'GEN').toUpperCase(); decks[k] = (decks[k] || 0) + 1; });
+  const list = [['All', all.length], ...Object.entries(decks).sort((a, b) => b[1] - a[1])];
+  d.innerHTML = all.length ? list.map(([k, n]) => `<button type="button" class="m-deck" data-deck="${esc(k)}" aria-pressed="${k === currentDeck}" style="--h:${k === 'All' ? 'var(--moon)' : colorForSubject(k)}"><span class="m-dkstack"><i></i><i></i><i></i></span><b>${k === 'All' ? 'All decks' : esc(k.charAt(0) + k.slice(1).toLowerCase())}</b><small>${n} card${n === 1 ? '' : 's'}</small></button>`).join('') : '';
+  const total = currentDeck === 'All' ? all.length : (decks[currentDeck] || 0), left = fcSession.length, known = Math.max(0, total - left);
+  document.getElementById('m-fcprog').innerHTML = total ? `<div class="m-fcbar"><i style="width:${known / total * 100}%"></i></div><p>${known} of ${total} known this round · ${esc(say('Space flips, 1 = again, 3 = got it', 'Space flips. 1 = again, 3 = got it. No peeking.'))}</p>` : '';
+}
+document.addEventListener('keydown', (e) => {
+  if(!moonOn() || currentSection !== 'planner' || currentTab !== 'flashcards' || fcIsLibrary || isPaletteOpen) return;
+  if(['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || document.querySelector('#settings-overlay.open')) return;
+  if(e.key === '1'){ e.preventDefault(); fcReview(false); }
+  if(e.key === '3'){ e.preventDefault(); fcReview(true); }
+  if(e.code === 'Space' && !fcHovered){ e.preventDefault(); const c = document.getElementById('fc-active'); if(fcSession.length) c.classList.toggle('flipped'); else c.click(); }
+});
+
+/* ----- Uni > Results: the term's grades, CGPA and an SGPA line ----- */
+const MOON_GRADEC = { o: '#7FE0AE', ap: '#A3E27C', a: '#74D3F4', bp: '#8FB0FF', b: '#C9B8FF', cp: '#FFD45E', c: '#FFB86B', f: '#FF8C8C', ab: '#8A93A3', none: '#8A93A3' };
+function renderMoonResults(){
+  const res = campus.data && campus.data.results;
+  if(!moonOn() || !res || !res.terms || !res.terms.length) return moonUnX('card-results');
+  const x = moonX('card-results', (e) => { const b = e.target.closest('[data-term]'); if(b) showResultsTerm(b.dataset.term); });
+  const terms = res.terms, term = terms.find(t => t.examId === academicsTermExamId) || terms[terms.length - 1];
+  const pts = terms.map((t, i) => [i, t]).filter(([, t]) => typeof t.sgpa === 'number');
+  const W = 280, H = 90, lo = Math.max(0, Math.min(...pts.map(([, t]) => t.sgpa), 7) - .5), hi = MAX_GRADE_POINTS;
+  const px = (i) => 14 + (terms.length > 1 ? i * (W - 28) / (terms.length - 1) : (W - 28) / 2), py = (v) => 12 + (hi - v) / Math.max(.5, hi - lo) * (H - 24);
+  const path = pts.map(([i, t], k) => (k ? 'L' : 'M') + px(i).toFixed(1) + ' ' + py(t.sgpa).toFixed(1)).join('');
+  const rows = term.courses.map(c => {
+    const g = gradeClass(c.grade), note = gradeNote(c);
+    return `<div class="m-rr" style="--c:${colorForSubject(c.name)}"><span class="m-rnm"><b>${esc(c.name)}</b>${c.code || note ? `<small>${esc([c.code, note].filter(Boolean).join(' · '))}</small>` : ''}</span><span class="tnum">${c.credits || '–'}</span><span class="tnum">${c.marks === null ? '–' : c.marks}</span><span class="tnum">${c.gradePoint === null ? '–' : c.gradePoint}</span><span class="m-gp" style="--g:${MOON_GRADEC[g]}">${esc(c.grade || '–')}</span></div>`;
+  }).join('');
+  const credits = term.courses.reduce((s, c) => s + (c.credits || 0), 0);
+  x.innerHTML = `<div class="m-pgrid"><div class="m-pmain"><div class="m-ch"><h3>${esc(term.name)}</h3><small class="tnum">${typeof term.sgpa === 'number' ? 'SGPA ' + term.sgpa.toFixed(2) : 'No SGPA yet'}${credits ? ` · ${credits} credits` : ''}</small></div>
+      <div class="m-rr head"><span class="m-rnm">Course</span><span>Credits</span><span>Marks</span><span>Points</span><span></span></div>${rows}</div>
+    <aside class="m-prail"><p class="m-k">CGPA</p><b class="m-cgbig tnum">${typeof res.cgpa === 'number' ? res.cgpa.toFixed(2) : '–'}</b>
+      <p class="m-dim">${esc(say(`Out of ${MAX_GRADE_POINTS}, across ${terms.length} term${terms.length === 1 ? '' : 's'}.`, `Out of ${MAX_GRADE_POINTS}, across ${terms.length} term${terms.length === 1 ? '' : 's'}. Respectable.`))}${res.totalCredits ? ` ${res.totalCredits} credits.` : ''}</p>
+      ${pts.length > 1 ? `<svg class="m-spark" viewBox="0 0 ${W} ${H + 4}"><path class="ln" d="${path}"/>${pts.map(([i, t]) => `<circle class="pt${t.examId === term.examId ? ' on' : ''}" cx="${px(i).toFixed(1)}" cy="${py(t.sgpa).toFixed(1)}" r="${t.examId === term.examId ? 5.5 : 4}" data-term="${t.examId}"><title>${esc(t.name)}: ${t.sgpa.toFixed(2)}</title></circle>`).join('')}</svg>` : ''}
+      <div class="m-trchips">${terms.map(t => `<button type="button" data-term="${t.examId}" aria-pressed="${t.examId === term.examId}">${esc(shortTermName(t.name))}${typeof t.sgpa === 'number' ? ` <span class="tnum">${t.sgpa.toFixed(2)}</span>` : ''}</button>`).join('')}</div></aside></div>`;
+}
+
+/* ----- Uni > Evaluation: one bar per course and what you still need ----- */
+let moonEvT = 'A', moonEvEdit = false;
+function renderMoonEvaluation(){
+  const card = document.getElementById('card-evaluation');
+  if(!card) return;
+  let edit = document.getElementById('m-evedit');
+  if(!edit){
+    const acts = card.querySelector('.card-actions');
+    if(acts){ acts.insertAdjacentHTML('afterbegin', '<button type="button" class="btn m-only" id="m-evedit">Edit marks</button>'); edit = document.getElementById('m-evedit'); edit.onclick = () => { moonEvEdit = !moonEvEdit; renderMoonEvaluation(); }; }
+  }
+  const courses = typeof evalCourses === 'function' ? evalCourses() : [];
+  if(edit) edit.textContent = moonEvEdit ? 'Done editing' : 'Edit marks';
+  if(!moonOn() || moonEvEdit || !courses.length) return moonUnX('card-evaluation');
+  const x = moonX('card-evaluation', (e) => { const b = e.target.closest('[data-evt]'); if(b){ moonEvT = b.dataset.evt; renderMoonEvaluation(); } });
+  const goal = (GRADE_SCALE.find(g => g.grade === moonEvT) || GRADE_SCALE[2]).min;
+  let reach = 0;
+  const rows = courses.map(course => {
+    const comps = evalFor(course).components, s = evalSummary(course), need = +(goal - s.got).toFixed(2);
+    const msg = !comps.length ? ['m-dim', say('No parts added yet', 'No parts added yet. Edit marks to add them.')]
+      : need <= 0 ? ['ok', say(`${moonEvT} is safe`, `${moonEvT} already. Show-off.`)]
+      : need > s.remaining ? ['bad', `${moonEvT} is out of reach now`]
+      : ['need', `Need ${need} of the ${s.remaining} marks still to come (${Math.round(need / s.remaining * 100)}%)`];
+    if(comps.length && need <= s.remaining) reach++;
+    let left = Math.max(0, need);
+    const parts = comps.map(c => {
+      const m = c.max || 0, flex = Math.max(m, 6);
+      if(c.max == null) return `<span class="m-evs unknown" style="flex:6"><small>${esc(c.name)}, marks not set</small></span>`;
+      if(c.got !== null) return `<span class="m-evs" style="flex:${flex}"><i style="width:${Math.min(100, c.got / m * 100)}%"></i><small class="tnum">${esc(c.name)} ${+c.got}/${m}</small></span>`;
+      const here = Math.min(left, m); left -= here;
+      return `<span class="m-evs wait" style="flex:${flex}"><i class="nd" style="width:${m ? here / m * 100 : 0}%"></i><small>${esc(c.name)}, ${m}${here ? `, need ${+here.toFixed(2)}` : ''}${c.date ? ' · ' + esc(shortDate(c.date)) : ''}</small></span>`;
+    }).join('');
+    return `<div class="m-evr" style="--c:${colorForSubject(course)}"><div class="m-evtop"><b>${esc(course)}</b><span class="${msg[0]}">${esc(msg[1])}</span></div><div class="m-evbar">${parts || '<span class="m-evs unknown" style="flex:1"><small>Nothing yet</small></span>'}</div><p class="m-dim m-small tnum">${+s.got.toFixed(2)} of ${s.assessed} so far${s.total ? `, out of ${s.total}` : ''}</p></div>`;
+  }).join('');
+  x.innerHTML = `<div class="m-pgrid"><div class="m-pmain"><div class="m-ch"><h3>Marks so far</h3><small>Out of 100 in each course</small></div>${rows}</div>
+    <aside class="m-prail"><p class="m-k">Aim for</p><h3>${esc(say('Pick a grade to see what you need.', 'Pick a grade. Dream big. Or medium.'))}</h3>
+      <div class="m-tgrades">${GRADE_SCALE.map(g => `<button type="button" data-evt="${g.grade}" aria-pressed="${g.grade === moonEvT}"><b>${g.grade}</b><small class="tnum">${g.min} or more</small></button>`).join('')}</div>
+      <p class="m-dim" style="margin-top:12px">${reach} of ${courses.length} course${courses.length === 1 ? '' : 's'} can still get ${esc(moonEvT)}. The striped part is what you still need, spread over the parts not marked yet.</p></aside></div>`;
+}
+
+/* ----- Life > Money ----- */
+const MOON_CATC = { LIVING: '#A3E27C', ACADEMIC: '#74D3F4', SOFTWARE: '#8FB0FF', TRAVEL: '#FFB86B', GAMING: '#FF9EC7', OTHER: '#8A93A3' };
+let moonSpCat = 'LIVING', moonSpType = 'exp';
+const moonCatName = (t) => t.charAt(0) + t.slice(1).toLowerCase();
+function renderMoonMoney(){
+  if(!moonOn() || finViewMode === 'history') return moonUnX('card-finances');
+  const x = moonX('card-finances', (e) => {
+    const t = e.target.closest('[data-spc],[data-spt],[data-fdel],[data-fadd]');
+    if(!t) return;
+    const box = t.closest('.m-x');
+    if(t.dataset.spc){ moonSpCat = t.dataset.spc; box.querySelectorAll('[data-spc]').forEach(b => b.setAttribute('aria-pressed', b === t)); return; }
+    if(t.dataset.spt){ moonSpType = t.dataset.spt; box.querySelectorAll('[data-spt]').forEach(b => b.classList.toggle('active', b === t)); return; }
+    if(t.dataset.fdel) return moonTwoClick(t, 'Remove?', () => deleteFinance(t.dataset.fdel));
+    if(t.dataset.fadd) moonAddSpend();
+  });
+  if(!x.dataset.keys){
+    x.dataset.keys = '1';
+    x.addEventListener('keydown', (e) => { if(e.key === 'Enter' && e.target.matches('.m-spname,.m-spamt')) moonAddSpend(); if(e.key === 'Enter' && e.target.matches('.m-budget')) e.target.blur(); });
+    x.addEventListener('change', (e) => { if(e.target.matches('.m-budget')) updateBudget(e.target.value); });
+  }
+  const budget = state.settings.budget || 1, spent = state.finances.reduce((s, f) => s + f.amount, 0), left = budget - spent;
+  const now = new Date(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), daysLeft = dim - now.getDate() + 1;
+  const byCat = {};
+  state.finances.forEach(f => { const t = f.tag || 'OTHER'; byCat[t] = (byCat[t] || 0) + f.amount; });
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), scale = Math.max(budget, spent);
+  const subs = state.finances.filter(f => f.type === 'sub').reduce((s, f) => s + f.amount, 0);
+  const pct = Math.round(spent / budget * 100);
+  const recent = [...state.finances].reverse().map(f => { const t = f.tag || 'OTHER';
+    return `<div class="m-rec" style="--c:${MOON_CATC[t] || MOON_CATC.OTHER}"><span class="m-ic">${moonInitial(moonCatName(t))}</span><span class="m-rn">${esc(f.name)}<small>${esc(moonCatName(t))}${f.type === 'sub' ? ' · every month' : ''}</small></span><span class="m-amt tnum">${moonRs(f.amount)}</span><button type="button" class="m-x-btn" data-fdel="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button></div>`; }).join('');
+  const months = [...state.financeHistory.slice(0, 5).reverse().map(h => ({ l: new Date(h.date).toLocaleDateString(undefined, { month: 'short' }), v: h.total })), { l: 'Now', v: spent, now: true }];
+  const mmax = Math.max(budget, ...months.map(m => m.v)) * 1.1;
+  x.innerHTML = `<div class="m-pgrid"><div class="m-pmain">
+      <div class="m-mtop2"><div><p class="m-k">Spent this month</p><b class="m-huge tnum">${moonRs(spent)}</b>
+        <p class="m-dim">of <label class="m-budget-l">₹<input class="m-budget tnum" type="number" min="1" value="${budget}" aria-label="Monthly budget"></label>. ${esc(left >= 0 ? say(`${pct}% used, ${daysLeft} day${daysLeft === 1 ? '' : 's'} to go.`, `${pct}% gone, ${daysLeft} day${daysLeft === 1 ? '' : 's'} to go. You're fine. For now.`) : say(`${moonRs(-left)} over budget.`, `${moonRs(-left)} over budget. Your wallet is crying.`))}</p></div>
+        <div class="m-perday ${left < 0 ? 'bad' : ''}"><b class="tnum">${left >= 0 ? moonRs(Math.floor(left / daysLeft)) : moonRs(0)}</b><small>a day, to stay in budget</small></div></div>
+      <div class="m-mstack" role="img" aria-label="Spending by category">${cats.map(([c, v]) => `<i style="width:${v / scale * 100}%;background:${MOON_CATC[c] || MOON_CATC.OTHER}" title="${esc(moonCatName(c))}: ${moonRs(v)}"></i>`).join('')}</div>
+      <div class="m-legend">${cats.map(([c, v]) => `<span><i style="background:${MOON_CATC[c] || MOON_CATC.OTHER}"></i>${esc(moonCatName(c))} <b class="tnum">${moonRs(v)}</b></span>`).join('')}<span><i style="background:var(--glass-2)"></i>${left >= 0 ? 'Left' : 'Over'} <b class="tnum">${moonRs(Math.abs(left))}</b></span></div>
+      <div class="m-spform"><div class="m-spinputs"><input class="m-spname" placeholder="${esc(say('What was it?', 'What did you blow money on?'))}" aria-label="What was it"><input class="m-spamt tnum" type="number" min="1" placeholder="₹" aria-label="Amount in rupees"><div class="segmented m-sptype"><button type="button" data-spt="exp" class="${moonSpType === 'exp' ? 'active' : ''}">One-off</button><button type="button" data-spt="sub" class="${moonSpType === 'sub' ? 'active' : ''}">Monthly</button></div><button type="button" class="btn btn-primary" data-fadd="1">Add</button></div>
+        <div class="m-chips">${Object.keys(MOON_CATC).filter(c => c !== 'OTHER').map(c => `<button type="button" class="m-chip" data-spc="${c}" aria-pressed="${moonSpCat === c}" style="--c:${MOON_CATC[c]}"><i></i>${moonCatName(c)}</button>`).join('')}</div></div>
+      <div class="m-ch" style="margin-top:18px"><h3>This month</h3><small>${state.finances.length} spend${state.finances.length === 1 ? '' : 's'}</small></div>
+      ${recent || `<p class="m-empty">${esc(say('No spending recorded this month.', 'No spending recorded this month. Monk mode or just forgot?'))}</p>`}
+    </div>
+    <aside class="m-prail"><p class="m-k">Month by month</p>
+      <div class="m-months">${months.map(m => `<div class="m-mcol${m.now ? ' now' : ''}${m.v > budget ? ' over' : ''}"><small class="tnum">${m.v >= 1000 ? '₹' + (m.v / 1000).toFixed(1) + 'k' : moonRs(m.v)}</small><span><i style="height:${Math.max(3, m.v / mmax * 100)}%"></i></span><em>${esc(m.l)}</em></div>`).join('')}</div>
+      <p class="m-dim m-small">${esc(state.financeHistory.length ? say('Red months went over your budget.', 'Red months went over budget. The walls of shame.') : say('Past months show up after you start a new month.', 'Past months show up after you start a new month.'))}</p>
+      <p class="m-k" style="margin-top:16px">Every month</p><b class="m-mid tnum">${moonRs(subs)}</b><p class="m-dim m-small">${esc(say('Subscriptions, carried into each new month.', 'Subscriptions. They never leave, yaar.'))}</p></aside></div>`;
+}
+function moonAddSpend(){
+  const x = document.querySelector('#card-finances .m-x');
+  if(!x) return;
+  document.getElementById('fin-name').value = x.querySelector('.m-spname').value.trim();
+  document.getElementById('fin-amt').value = x.querySelector('.m-spamt').value;
+  document.getElementById('fin-type').value = moonSpType;
+  document.getElementById('fin-tag').value = moonSpCat;
+  const before = state.finances.length;
+  addFinance();
+  if(state.finances.length > before) showToast(sayAny('Spend added', 'Added. Every rupee counts.', 'Added. Big spender energy.'));
+}
+
+/* ----- Life > Habits: this week, twelve weeks, streaks ----- */
+function renderMoonHabits(){
+  if(!moonOn()) return moonUnX('card-habits');
+  const x = moonX('card-habits', (e) => {
+    const t = e.target.closest('[data-hd],[data-hdel],[data-hadd]');
+    if(!t) return;
+    if(t.dataset.hd) return toggleHabitDay(t.dataset.hd, t.dataset.h);
+    if(t.dataset.hdel) return moonTwoClick(t, 'Remove?', () => { state.habits.list = state.habits.list.filter(h => h.id !== t.dataset.hdel); Store.set('habits', state.habits); renderHabits(); });
+    if(t.dataset.hadd) moonAddHabit();
+  });
+  if(!x.dataset.keys){ x.dataset.keys = '1'; x.addEventListener('keydown', (e) => { if(e.key === 'Enter' && e.target.matches('.m-hin')) moonAddHabit(); }); }
+  const today = todayStr(), mon = campusWeekStart(0);
+  const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(mon); d.setDate(d.getDate() + i); return todayStr(d); });
+  const heatStart = new Date(mon); heatStart.setDate(heatStart.getDate() - 77);
+  const heat = Array.from({ length: 84 }, (_, i) => { const d = new Date(heatStart); d.setDate(d.getDate() + i); return todayStr(d); });
+  const on = (ds, id) => !!(state.habits.log[ds] && state.habits.log[ds][id]);
+  const rows = state.habits.list.map(h => {
+    const c = colorForSubject(h.name), s = habitStreaks(h.id);
+    return `<div class="m-hrow" style="--c:${c}"><span class="m-hn">${esc(h.name)}<button type="button" class="m-x-btn" data-hdel="${h.id}" aria-label="Remove ${esc(h.name)}">✕</button></span>
+      <span class="m-hweek">${week.map(ds => `<button type="button" class="m-hsq${on(ds, h.id) ? ' on' : ''}${ds === today ? ' is-today' : ''}${ds > today ? ' future' : ''}" ${ds > today ? 'disabled' : `data-hd="${ds}" data-h="${h.id}"`} aria-pressed="${on(ds, h.id)}" aria-label="${esc(h.name)}, ${parseLocalDate(ds).toLocaleDateString(undefined, { weekday: 'long' })}"></button>`).join('')}</span>
+      <span class="m-heat" aria-hidden="true">${heat.map(ds => `<i class="${on(ds, h.id) ? 'on' : ''}${ds > today ? ' fut' : ''}"></i>`).join('')}</span>
+      <span class="m-hst"><b class="tnum">${s.current}</b><small>best ${Math.max(s.best, s.current)}</small></span></div>`;
+  }).join('');
+  x.innerHTML = `<div class="m-hadd"><input class="m-hin" placeholder="${esc(say('Add a habit', "A habit you'll totally keep this time"))}" aria-label="New habit"><button type="button" class="btn btn-primary" data-hadd="1">Add</button></div>
+    ${state.habits.list.length ? `<div class="m-hrow head"><span></span><span class="m-hweek">${week.map(ds => `<span class="${ds === today ? 'today' : ''}">${parseLocalDate(ds).toLocaleDateString(undefined, { weekday: 'narrow' })}</span>`).join('')}</span><span>Last 12 weeks</span><span style="text-align:right">Streak</span></div>${rows}`
+      : `<p class="m-empty">${esc(say('No habits yet.', 'No habits yet. Even “drink water” counts, bro.'))}</p>`}`;
+}
+function moonAddHabit(){
+  const v = document.querySelector('#card-habits .m-hin');
+  if(!v || !v.value.trim()) return;
+  document.getElementById('habit-input').value = v.value.trim();
+  addHabit();
+  showToast(sayAny('Habit added', 'New habit. Day one starts now.'));
+}
+
+/* ----- Life > Countdowns: big numbers with a progress line ----- */
+function renderMoonCountdowns(){
+  if(!moonOn()) return moonUnX('card-countdowns');
+  const x = moonX('card-countdowns', (e) => {
+    const t = e.target.closest('[data-cdx],[data-cdadd]');
+    if(!t) return;
+    if(t.dataset.cdx) return moonTwoClick(t, '?', () => removeCountdown(t.dataset.cdx));
+    moonAddCountdown();
+  });
+  if(!x.dataset.keys){ x.dataset.keys = '1'; x.addEventListener('keydown', (e) => { if(e.key === 'Enter' && e.target.matches('.m-cdn')) moonAddCountdown(); }); }
+  const list = visibleCountdowns();
+  const sel = document.getElementById('countdown-channel');
+  const cards = list.map((c, i) => {
+    const color = colorForSubject(c.title), start = c.u ? new Date(c.u) : null;
+    const span = start ? Math.max(1, Math.round((parseLocalDate(c.date) - parseLocalDate(todayStr(start))) / 86400000)) : 0;
+    const p = c.days < 0 ? 1 : span ? Math.min(1, Math.max(.03, 1 - c.days / span)) : .05;
+    const ch = c.channelId && msg.channels.find(z => z.id === c.channelId);
+    return `<div class="m-cdc${c.days < 0 ? ' past' : ''}" style="--c:${color};animation-delay:${i * 40}ms"><button type="button" class="m-x-btn" data-cdx="${c.id}" aria-label="Remove ${esc(c.title)}">✕</button>
+      <span class="m-cdnum tnum">${c.days === 0 ? 'Today' : c.days === 1 ? '1<small>day</small>' : c.days > 0 ? `${c.days}<small>days</small>` : `${-c.days}<small>${c.days === -1 ? 'day' : 'days'} ago</small>`}</span>
+      <b>${esc(c.title)}</b><span class="m-cddt">${esc(parseLocalDate(c.date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}${ch ? ` · with ${esc(ch.name)}` : ''}</span><div class="m-track"><i style="width:${p * 100}%"></i></div></div>`;
+  }).join('');
+  x.innerHTML = `<div class="m-cds">${cards}<div class="m-cdc m-cdadd"><p class="m-k">New countdown</p><input class="m-cdn" maxlength="40" placeholder="${esc(say("What's coming", "What's coming? Trip, results, doom?"))}" aria-label="What's coming"><input class="m-cdd" type="date" aria-label="Date"><select class="m-cdch" aria-label="Who sees it">${sel ? sel.innerHTML : ''}</select><button type="button" class="btn btn-primary" data-cdadd="1">Add</button></div></div>`;
+}
+function moonAddCountdown(){
+  const x = document.querySelector('#card-countdowns .m-x');
+  if(!x) return;
+  document.getElementById('countdown-title').value = x.querySelector('.m-cdn').value;
+  document.getElementById('countdown-date').value = x.querySelector('.m-cdd').value;
+  document.getElementById('countdown-channel').value = x.querySelector('.m-cdch').value;
+  addCountdown();
+}
+
+/* ----- Life > Weather: now, the day as a line, five days, details (Open-Meteo, free) ----- */
+let moonWx = null, moonWxBusy = false;
+async function moonFetchWeather(force){
+  const city = state.settings.weatherCity;
+  if(!city || moonWxBusy) return;
+  if(!force && moonWx && moonWx.city === city && Date.now() - moonWx.at < 30 * 60 * 1000) return;
+  moonWxBusy = true;
+  try {
+    const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`)).json();
+    if(!g.results) throw new Error('City not found');
+    const { latitude: la, longitude: lo } = g.results[0];
+    const f = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&hourly=temperature_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=6`)).json();
+    if(!f.current || !f.daily) throw new Error('No forecast');
+    let aqi = null;
+    try { const a = await (await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${la}&longitude=${lo}&current=us_aqi&timezone=auto`)).json(); aqi = a.current ? a.current.us_aqi : null; } catch(e){}
+    moonWx = { city, at: Date.now(), f, aqi };
+  } catch(e){ moonWx = { city, at: Date.now(), error: true }; }
+  moonWxBusy = false;
+  renderMoonWeather();
+}
+function renderMoonWeather(){
+  if(!moonOn()) return moonUnX('card-weather');
+  const city = state.settings.weatherCity;
+  if(!city) return moonUnX('card-weather');
+  if(!moonWx || moonWx.city !== city || Date.now() - moonWx.at > 30 * 60 * 1000) moonFetchWeather();
+  if(!moonWx || moonWx.city !== city){ const x0 = moonX('card-weather'); if(!x0.innerHTML) x0.innerHTML = '<div class="skel skel-big"></div>'; return; }
+  if(moonWx.error) return moonUnX('card-weather');
+  const x = moonX('card-weather');
+  const { f, aqi } = moonWx, cur = f.current, d = f.daily;
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const nowIso = cur.time.slice(0, 13);
+  let start = f.hourly.time.findIndex(t => t.slice(0, 13) >= nowIso); if(start < 0) start = 0;
+  const hrs = Array.from({ length: 7 }, (_, i) => start + i * 3).filter(i => i < f.hourly.time.length).map(i => [f.hourly.time[i], f.hourly.temperature_2m[i]]);
+  const tmin = Math.min(...hrs.map(h => h[1])), tmax = Math.max(...hrs.map(h => h[1])), W = 600, H = 120;
+  const px = (i) => 24 + i * (W - 48) / Math.max(1, hrs.length - 1), py = (t) => 22 + (tmax - t) / Math.max(1, tmax - tmin) * (H - 44);
+  const pts = hrs.map((h, i) => [px(i), py(h[1])]), line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+  const hourText = (iso) => { const h = Number(iso.slice(11, 13)); return use24Hour() ? `${h}:00` : `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`; };
+  const lo = Math.min(...d.temperature_2m_min.slice(1, 6)), hi = Math.max(...d.temperature_2m_max.slice(1, 6));
+  const days = d.time.slice(1, 6).map((t, i) => { const a = d.temperature_2m_min[i + 1], b = d.temperature_2m_max[i + 1];
+    return `<div class="m-wday"><b>${parseLocalDate(t).toLocaleDateString(undefined, { weekday: 'short' })}</b><span class="m-c2">${esc(cap(weatherWords(d.weather_code[i + 1])))}</span><span class="tnum m-lo">${Math.round(a)}°</span><span class="m-wrange"><i style="left:${(a - lo) / Math.max(1, hi - lo) * 100}%;right:${(hi - b) / Math.max(1, hi - lo) * 100}%"></i></span><span class="tnum">${Math.round(b)}°</span></div>`; }).join('');
+  const clock = (iso) => formatClock(iso.slice(11, 16));
+  const aqiWord = aqi == null ? '' : aqi <= 50 ? 'good' : aqi <= 100 ? 'moderate' : aqi <= 150 ? 'unhealthy for some' : aqi <= 200 ? 'unhealthy' : 'very unhealthy';
+  x.innerHTML = `<div class="m-pgrid"><div class="m-pmain">
+      <div class="m-wxnow"><span class="m-wt tnum">${Math.round(cur.temperature_2m)}°</span><p><b>${esc(cap(weatherWords(cur.weather_code)))}</b>High ${Math.round(d.temperature_2m_max[0])}°, low ${Math.round(d.temperature_2m_min[0])}°. Feels like ${Math.round(cur.apparent_temperature)}°.</p></div>
+      <svg class="m-wxline" viewBox="0 0 ${W} ${H + 14}"><defs><linearGradient id="m-wxfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--lamp)" stop-opacity=".28"/><stop offset="1" stop-color="var(--lamp)" stop-opacity="0"/></linearGradient></defs>
+        <path d="${line} L${pts[pts.length - 1][0]} ${H} L${pts[0][0]} ${H}Z" fill="url(#m-wxfill)"/><path class="ln" d="${line}"/>
+        ${pts.map(([x0, y0], i) => `<circle cx="${x0}" cy="${y0}" r="4"/><text x="${x0}" y="${y0 - 10}" text-anchor="middle">${Math.round(hrs[i][1])}°</text><text class="tm" x="${x0}" y="${H + 12}" text-anchor="middle">${i ? hourText(hrs[i][0]) : 'Now'}</text>`).join('')}</svg>
+      <div class="m-ch" style="margin-top:10px"><h3>Next five days</h3></div>${days}</div>
+    <aside class="m-prail"><p class="m-k">${esc(city)} today</p>
+      ${[['Sunrise', clock(d.sunrise[0])], ['Sunset', clock(d.sunset[0])], ['Humidity', `${cur.relative_humidity_2m}%`], ['Wind', `${Math.round(cur.wind_speed_10m)} km/h`]].map(([k, v]) => `<div class="m-kv"><span>${k}</span><b class="tnum">${esc(v)}</b></div>`).join('')}
+      ${aqi != null ? `<p class="m-k" style="margin-top:16px">Air quality</p><div class="m-aq"><em style="left:${Math.min(100, aqi / 300 * 100)}%"></em></div><p class="m-dim"><b class="tnum">${Math.round(aqi)}</b>, ${aqiWord}.</p>` : ''}
+      <p class="m-dim m-small" style="margin-top:14px">Updated ${esc(describeAgo(moonWx.at))} · Open-Meteo</p></aside></div>`;
+}
+
+/* ----- Launch > Apps, workspaces and games ----- */
+let moonAppQ = '', moonLinkType = 'url';
+function moonLinksGrid(){
+  const el = document.getElementById('m-apps');
+  if(!el) return;
+  const q = moonAppQ.toLowerCase().trim();
+  const list = state.links.filter(l => !q || (l.name || '').toLowerCase().includes(q));
+  el.innerHTML = list.map((l, i) => `<div class="m-app2" role="button" tabindex="0" data-launch="${l.id}" style="--c:${colorForSubject(l.name)};animation-delay:${i * 20}ms"><i>${moonInitial(l.name)}</i><span><b>${esc(l.name)}</b><small>${(l.type || 'url') === 'app' ? 'App' : 'Website'}</small></span><button type="button" class="m-x-btn" data-ldel="${l.id}" aria-label="Remove ${esc(l.name)}">✕</button></div>`).join('')
+    || `<p class="m-empty">${esc(q ? say('No app by that name.', 'No app by that name. Did you install it in a dream?') : say('Nothing here yet. Add a site or an app below.', 'Empty, bro. Add a site or an app below.'))}</p>`;
+}
+async function moonLaunchLink(id){
+  const l = state.links.find(z => z.id === id);
+  if(!l) return;
+  const r = await window.pcc.launchItem(l.type || 'url', l.target || l.url || '');
+  if(r && !r.ok) showToast(sayAny('Could not open: ', 'Could not open that, bro: ') + (r.error || 'unknown error'));
+}
+function renderMoonLinks(){
+  if(!moonOn()) return moonUnX('card-links');
+  const card = document.getElementById('card-links');
+  const old = card && card.querySelector(':scope > .m-x');
+  if(old && old.contains(document.activeElement) && document.activeElement.matches('.m-appq')){ moonLinksGrid(); return; }
+  const x = moonX('card-links', async (e) => {
+    const t = e.target.closest('[data-ldel],[data-launch],[data-ltype],[data-lbrowse],[data-ladd]');
+    if(!t) return;
+    if(t.dataset.ldel){ e.stopPropagation(); return moonTwoClick(t, '?', () => { state.links = state.links.filter(z => z.id !== t.dataset.ldel); Store.set('links', state.links); renderLinks(); }); }
+    if(t.dataset.launch) return moonLaunchLink(t.dataset.launch);
+    if(t.dataset.ltype){ moonLinkType = t.dataset.ltype; renderMoonLinks(); return; }
+    if(t.dataset.lbrowse){ document.getElementById('link-type').value = 'app'; onLinkTypeChange(); await browseForApp(); const box = document.querySelector('#card-links .m-lt'); if(box) box.value = document.getElementById('link-target').value; return; }
+    if(t.dataset.ladd) moonAddLink();
+  });
+  if(!x.dataset.keys){
+    x.dataset.keys = '1';
+    x.addEventListener('input', (e) => { if(e.target.matches('.m-appq')){ moonAppQ = e.target.value; moonLinksGrid(); } });
+    x.addEventListener('keydown', (e) => {
+      if(e.key === 'Enter' && e.target.matches('.m-appq')){ const b = x.querySelector('[data-launch]'); if(b) moonLaunchLink(b.dataset.launch); }
+      if(e.key === 'Enter' && e.target.matches('.m-ln,.m-lt')) moonAddLink();
+      if((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-launch]')){ e.preventDefault(); moonLaunchLink(e.target.dataset.launch); }
+    });
+  }
+  x.innerHTML = `<input class="m-appq" type="search" placeholder="${esc(say('Search your apps and sites', 'Search. Enter opens the first one.'))}" aria-label="Search apps" value="${esc(moonAppQ)}"><div class="m-agrid" id="m-apps"></div>
+    <div class="m-ladd"><input class="m-ln" placeholder="Name" aria-label="Name"><div class="segmented"><button type="button" data-ltype="url" class="${moonLinkType === 'url' ? 'active' : ''}">Website</button><button type="button" data-ltype="app" class="${moonLinkType === 'app' ? 'active' : ''}">App</button></div>
+      <input class="m-lt" placeholder="${moonLinkType === 'app' ? esc(say('App path, use Browse', 'App path. Hit Browse, typing it is pain')) : 'Address, like scconline.com'}" aria-label="Address or app path" ${moonLinkType === 'app' ? 'readonly' : ''}>${moonLinkType === 'app' ? '<button type="button" class="btn" data-lbrowse="1">Browse…</button>' : ''}<button type="button" class="btn btn-primary" data-ladd="1">Add</button></div>`;
+  moonLinksGrid();
+}
+function moonAddLink(){
+  const x = document.querySelector('#card-links .m-x');
+  if(!x) return;
+  document.getElementById('link-type').value = moonLinkType;
+  document.getElementById('link-name').value = x.querySelector('.m-ln').value.trim();
+  document.getElementById('link-target').value = x.querySelector('.m-lt').value.trim();
+  const before = state.links.length;
+  addLink();
+  if(state.links.length > before){ moonAppQ = ''; showToast(sayAny('Added', 'Added. One click away now.')); }
+}
+function renderMoonWorkspaces(){
+  if(!moonOn() || !prefs().workspacesEnabled || workspaces.editing || !workspaces.list.length) return moonUnX('card-workspaces');
+  const x = moonX('card-workspaces', (e) => {
+    const t = e.target.closest('[data-wsopen],[data-wsedit],[data-wsdel]');
+    if(!t) return;
+    if(t.dataset.wsopen){ const w = workspaces.list.find(z => z.id === t.dataset.wsopen); openWorkspace(t.dataset.wsopen); if(w) showToast(sayAny(`Opening ${w.name}`, `Opening ${w.name}. Engaged.`)); return; }
+    if(t.dataset.wsedit) return editWorkspace(t.dataset.wsedit);
+    if(t.dataset.wsdel) moonTwoClick(t, 'Sure?', () => deleteWorkspace(t.dataset.wsdel));
+  });
+  x.innerHTML = `<div class="m-wsgrid">${workspaces.list.map(w => { const ls = workspaceLinks(w), c = colorForSubject(w.name);
+    return `<div class="m-wsc" style="--c:${c}"><div class="m-wsapps">${ls.slice(0, 6).map((l, i) => `<i style="--a:${colorForSubject(l.name)};--n:${i}">${moonInitial(l.name)}</i>`).join('')}</div><b>${esc(w.name)}</b><p class="m-dim">${esc(ls.map(l => l.name).join(', ') || say('Nothing left to open', 'Nothing left to open. Empty shell, bro.'))}</p>
+      <div class="m-row3"><button type="button" class="btn btn-primary" data-wsopen="${w.id}">Open all</button><button type="button" class="btn" data-wsedit="${w.id}">Edit</button><button type="button" class="btn m-danger" data-wsdel="${w.id}">Delete</button></div></div>`; }).join('')}</div>`;
+}
+function renderMoonGames(){
+  if(!moonOn() || !gamesCache.length) return moonUnX('card-games');
+  const x = moonX('card-games', async (e) => {
+    const b = e.target.closest('[data-play]');
+    if(!b) return;
+    const r = await window.pcc.launchGame(b.dataset.play);
+    if(r && !r.ok) showToast(sayAny('Could not launch game: ', 'Game refused to launch, maybe it’s a sign to study: ') + (r.error || 'unknown error'));
+  });
+  const folder = (document.getElementById('games-folder-label') || {}).textContent || '';
+  const list = [...gamesCache].sort((a, b) => (b.playtimeSeconds || 0) - (a.playtimeSeconds || 0));
+  x.innerHTML = `${folder ? `<p class="m-dim m-small" style="margin:-4px 0 12px">${esc(folder)}</p>` : ''}<div class="m-ggrid">${list.map(g => `<div class="m-game" style="--c:${colorForSubject(g.name)}"><span class="m-gic">${g.icon ? `<img src="${g.icon}" alt="">` : moonInitial(g.name)}</span><span class="m-gt"><b title="${esc(g.name)}">${esc(g.name)}</b><small>${esc(formatPlaytime(g.playtimeSeconds))} · ${esc(formatBytes(g.sizeBytes))}</small></span><button type="button" class="btn btn-primary" data-play="${esc(g.exePath)}">Play</button></div>`).join('')}</div>`;
+}
+
+/* ----- Launch > This PC: drives and right now (the CPU and memory lines stay) ----- */
+async function renderMoonPC(){
+  const card = document.getElementById('card-vitals');
+  if(!card) return;
+  let el = document.getElementById('m-pc');
+  if(!el){ card.insertAdjacentHTML('afterend', '<div class="m-pc m-only" id="m-pc"></div>'); el = document.getElementById('m-pc'); }
+  if(!moonOn() || currentPage !== 'system' || document.hidden || !window.pcc || typeof window.pcc.getSystemInfo !== 'function') return;
+  let info;
+  try { info = await window.pcc.getSystemInfo(); } catch(e){ return; }
+  if(!info) return;
+  const disks = (info.disks || []).map(dk => { const used = Number(dk.usedGB) || 0, size = Number(dk.sizeGB) || 1, p = used / size, free = Math.max(0, size - used);
+    return `<div class="card m-drv"><div class="m-drvtop"><b>${esc(dk.mount)}</b><span class="tnum">${Math.round(used)} GB of ${Math.round(size)} GB</span></div><div class="m-dbar"><i class="${p > .9 ? 'full' : ''}" style="width:${Math.min(100, p * 100)}%"></i></div><p class="m-dim">${esc(p > .9 ? say(`${Math.round(free)} GB free. Time to clean up.`, `${Math.round(free)} GB free. It's getting crowded in there.`) : `${Math.round(free)} GB free`)}</p></div>`; }).join('');
+  const b = info.battery || {}, mem = info.memory || {};
+  const kv = [b.hasBattery ? ['Battery', `${b.isCharging ? 'Charging, ' : ''}${Math.round(b.percent)}%`] : null,
+    info.load ? ['Processor', `${Math.round(info.load.currentLoadPercent)}%`] : null,
+    mem.totalGB ? ['Memory', `${mem.usedGB} of ${mem.totalGB} GB`] : null,
+    ].filter(Boolean);
+  el.innerHTML = `<div class="m-pcgrid"><div class="m-pcdrives">${disks}</div><div class="card m-pcnow"><p class="m-k">Right now</p>${kv.map(([k, v]) => `<div class="m-kv"><span>${k}</span><b class="tnum">${esc(v)}</b></div>`).join('')}${info.cpu && info.cpu.brand ? `<p class="m-chipname">${esc(info.cpu.brand)}${info.cpu.cores ? `, ${info.cpu.cores} cores` : ''}</p>` : ''}</div></div>`;
+}
+setInterval(() => { if(moonOn() && currentPage === 'system' && !document.hidden) renderMoonPC(); }, 10000);
+
+/* ----- Hooks, and redrawing when the look changes ----- */
+function moonPageHooks(){ [['renderInbox', renderMoonMail], ['renderChats', renderMoonChatSide], ['renderNotes', renderMoonNotes], ['renderFlashcards', renderMoonDecks],
+ ['renderResults', renderMoonResults], ['renderEvaluation', renderMoonEvaluation], ['renderFinances', renderMoonMoney], ['toggleFinanceHistory', renderMoonMoney],
+ ['renderHabits', renderMoonHabits], ['renderCountdowns', renderMoonCountdowns], ['loadWeather', renderMoonWeather], ['renderLinks', renderMoonLinks],
+ ['renderWorkspaces', renderMoonWorkspaces], ['renderGames', renderMoonGames], ['navigate', () => { if(currentPage === 'system') renderMoonPC(); if(currentPage === 'life') renderMoonWeather(); }]]
+  .forEach(([name, fn]) => { if(typeof window[name] === 'function') hookRender(name, fn); else console.warn('new look: no ' + name); }); }
+// Some of these (chats, workspaces, countdowns) load after this file.
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', moonPageHooks); else moonPageHooks();
+let moonPagesWere = null;
+function moonRedrawPages(){
+  const now = moonOn();
+  if(now === moonPagesWere) return;
+  moonPagesWere = now;
+  [renderMoonMail, renderMoonChatSide, renderMoonNotes, renderMoonDecks, renderMoonResults, renderMoonEvaluation, renderMoonMoney, renderMoonHabits,
+   renderMoonCountdowns, renderMoonWeather, renderMoonLinks, renderMoonWorkspaces, renderMoonGames, renderMoonPC].forEach(fn => { try { fn(); } catch(e){ console.error('new look', e); } });
+}
+if(typeof applyAppearance === 'function'){
+  const moonApplyPages = applyAppearance;
+  applyAppearance = function(...args){ const r = moonApplyPages.apply(this, args); setTimeout(moonRedrawPages, 0); return r; };
+}
+setTimeout(moonRedrawPages, 800);

@@ -8,4 +8,5 @@ enum Hit
     // PCC's own
     MailItem, MailOpen, TodayItem, PhoneRemote, ControlsSettings, WifiPick, OpenPcc,
     MessageItem, MessageRead, MessagesOpen, AgentConnect,
+    PccTile, LaunchUnpin,
 }

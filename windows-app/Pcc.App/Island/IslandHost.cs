@@ -22,7 +22,7 @@ public sealed class IslandHost
     static readonly TimeSpan NudgeShown = TimeSpan.FromMinutes(3);
 
     readonly MediaWatcher _media;
-    readonly VolumeWatcher? _volume;
+    internal readonly VolumeWatcher? _volume;
     readonly SettingsStore _settings;
     readonly Log _log;
     readonly Bridge _bridge;
@@ -34,8 +34,8 @@ public sealed class IslandHost
     SystemSignals? _signals;
     internal JsonElement _state;
     internal bool _hasState;
-    IslandUpdate? _update;
-    IslandNudge? _nudge;
+    internal IslandUpdate? _update;
+    internal IslandNudge? _nudge;
     DateTime _nudgeUntil, _snoozedUntil;
     DispatcherTimer? _snoozeTimer;
     int _activeMinutes;

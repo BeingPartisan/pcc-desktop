@@ -204,7 +204,7 @@ sealed class IslandScene : IOverlayScene
         bool strip = _hud == null && _pill == "" && media == null && line == null && lk != null && !lk.Mini && lk.Rest == "strip" && !lk.Desktop && lk.Pet == "off";
         if (strip != _m.Strip) { _m.Strip = strip; _m.Refresh(); }
         _m.Top.SetTarget(notch || ((strip || mini == "strip") && _m.Mode != Mode.Expanded) ? 0 : mini == "slim" && _m.Mode != Mode.Expanded ? 2 : IslandModel.TopOffset);
-        bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded && mini is "" or "handle";
+        bool lookOn = lk != null && lk.Look != "off" && media?.Playing == true && _m.Mode != Mode.Expanded && mini == "handle";   // only on the shrunk handle: over the full pill or notch it looks busy
         if (lookOn || _look.Visible) { _look.Step(_feed.Bands?.Invoke(16), lookOn, dt); _animating = true; }
         if (lk?.Bars == true && media?.Playing == true) _look.StepEq(_feed.Bands?.Invoke(4));
         // PCC's pet lives on the resting pill when nothing is up (music, open card).
@@ -260,7 +260,7 @@ sealed class IslandScene : IOverlayScene
         float radius = _m.Radius;
         bool notch = _feed.Look?.Notch == true && !_m.Side;
         float flare = notch ? 10f * (1 - Math.Clamp(_m.Top.Value / 1f, 0, 1)) : 0;
-        using var path = IslandPath(r, radius, flare);
+        using var path = _m.Side ? SidePath(r, radius, _m.Edge == "left") : IslandPath(r, radius, flare);
         int danced = c.Save();
         if (_party.Wiggle != 0) c.RotateDegrees(_party.Wiggle, r.MidX, r.MidY);
         _party.DrawGlow(c, path);
@@ -278,7 +278,7 @@ sealed class IslandScene : IOverlayScene
         if (_m.HasMusic)
         {
             _media.DrawBackground(c, r, onMedia, x, K, art);
-            float miniOff = _m.Mini != "" && !expanded ? 0 : 1;
+            float miniOff = (_m.Mini != "" || _m.Side) && !expanded ? 0 : 1;   // the side tab is too thin for the art
             float artAlpha = (onMedia || !expanded ? 1 : K) * (expanded ? 1 : (1 - _hudA) * (1 - _pillA)) * miniOff;
             _media.DrawArt(c, art, _m.ArtRadius.Value, onMedia, x, artAlpha);
             var lk = _feed.Look;
@@ -291,7 +291,7 @@ sealed class IslandScene : IOverlayScene
                     "rainbow" => Array.ConvertAll(Pcc.App.Island.MusicLook.Rainbow(Environment.TickCount64 / 1000.0), x => x.Sk()),
                     _ => lk.Album,
                 };
-                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K * (1 - _hudA) * (1 - _pillA) * (_m.Mini == "handle" && !expanded ? 1 : miniOff));
+                _look.Draw(c, new SKRect(r.Left, r.Top, r.Right, r.Top + MathF.Min(r.Height, 34)), lk.Look, colors, K * (1 - _hudA) * (1 - _pillA) * (_m.Mini == "handle" && !expanded ? 1 : 0));
             }
             _media.DrawCompact(c, r, K * (1 - _hudA) * (1 - _pillA) * miniOff, _m.ShowTitle, lk?.Bars == true ? _look : null);
         }
@@ -389,6 +389,17 @@ sealed class IslandScene : IOverlayScene
     }
 
     /// <summary>The outline (spec 1.6): a rounded rectangle, or with the notch shape concave shoulders into the screen edge.</summary>
+    /// <summary>On a side edge: square corners against the screen edge, round ones facing in.</summary>
+    static SKPath SidePath(SKRect r, float radius, bool left)
+    {
+        float rr = MathF.Min(radius, MathF.Min(r.Width, r.Height) / 2f);
+        var rr4 = new SKRoundRect();
+        var z = new SKPoint(0, 0); var c = new SKPoint(rr, rr);
+        // Corner order: top-left, top-right, bottom-right, bottom-left.
+        rr4.SetRectRadii(r, left ? new[] { z, c, c, z } : new[] { c, z, z, c });
+        var p = new SKPath(); p.AddRoundRect(rr4); return p;
+    }
+
     static SKPath IslandPath(SKRect r, float radius, float flare)
     {
         var p = new SKPath();

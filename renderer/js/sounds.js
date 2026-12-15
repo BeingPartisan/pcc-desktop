@@ -37,7 +37,8 @@ const SOUND_DEFAULT_RULES = [
   { id: 'r5', trigger: 'battery-low', sound: 'uhoh', notify: true, on: false },
 ];
 
-const soundRules = () => prefs().soundRules || (prefs().soundRules = SOUND_DEFAULT_RULES.map(r => ({ ...r })));
+// Before the settings have loaded there are no prefs yet: the default rules, not saved anywhere.
+const soundRules = () => { const p = prefs(); if(!p) return SOUND_DEFAULT_RULES; return p.soundRules || (p.soundRules = SOUND_DEFAULT_RULES.map(r => ({ ...r }))); };
 const triggerName = (id) => (SOUND_TRIGGERS.find(t => t.id === id) || {}).name || id;
 
 /* ----- Playing ----- */
@@ -108,7 +109,7 @@ function celebrate(kind = 'confetti'){
 /* ----- When something happens ----- */
 
 function soundEvent(trigger, detail){
-  if(!prefs().soundsOn) return;
+  if(!prefs()?.soundsOn) return;
   for(const rule of soundRules()){
     if(!rule.on || rule.trigger !== trigger) continue;
     if(!inQuietHours()) playSound(rule.sound);
@@ -119,7 +120,7 @@ function soundEvent(trigger, detail){
 }
 
 // Whether any rule would make a sound for this trigger (a surprise uses its own sound only if not).
-function soundRuleFor(trigger){ return prefs().soundsOn && soundRules().some(r => r.on && r.trigger === trigger && r.sound); }
+function soundRuleFor(trigger){ return !!prefs()?.soundsOn && soundRules().some(r => r.on && r.trigger === trigger && r.sound); }
 
 // The charger and the battery: the main process watches them (Windows tells it whatever
 // window is in front) and passes each moment on.

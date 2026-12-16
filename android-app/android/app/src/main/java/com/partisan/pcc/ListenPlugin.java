@@ -41,6 +41,15 @@ public class ListenPlugin extends Plugin {
         state(call);
     }
 
+    /** Send to phone: the files channel and the sync key (from sync.js), so files arrive with the app closed. */
+    @PluginMethod
+    public void setFiles(PluginCall call) {
+        String before = FileInbox.topic(getContext());
+        FileInbox.setChannel(getContext(), call.getString("topic", ""), call.getString("key", ""));
+        if (!before.equals(FileInbox.topic(getContext()))) ListenService.channelsChanged();
+        call.resolve();
+    }
+
     @PluginMethod
     public void askBattery(PluginCall call) {
         Context ctx = getContext();

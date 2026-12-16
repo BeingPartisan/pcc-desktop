@@ -19,7 +19,7 @@ sealed class ShelfTab : Tab
 
     const float Pitch = 76;
     float _scroll, _offset = float.NaN;
-    bool _selecting;
+    bool _selecting, _forPhone;   // _forPhone: picking files to send to your phone
     readonly HashSet<string> _selected = new(StringComparer.OrdinalIgnoreCase);
     ShelfSnap[] _items = [];
     int _visible = 4;
@@ -41,10 +41,14 @@ sealed class ShelfTab : Tab
         if (_selecting) SelectHeader(c, area, headY, count, a);
         else
         {
-            TitleAndSub(c, "Shelf", count == 0 ? "" : count == 1 ? "1 file" : $"{count} files", area.Left + 2, headY + 5, a);
             float x = area.Right;
             if (count > 0) x = K.IconButton(c, x - 24, headY, "Trash", Hit.ShelfClear, a) - 2;
             if (count > 1) x = K.IconButton(c, x - 24, headY, "ListChecks", Hit.ShelfSelect, a) - 2;
+            if (count > 0) { x -= K.Measure(K.Caption, "To phone") + 38 + 4; K.PillButton(c, x, headY, "To phone", "Smartphone", false, Hit.ShelfToPhone, a); x -= 2; }
+            string note = Feed.ShelfNote;
+            float subX = area.Left + 2 + K.Measure(K.Body, "Shelf") + 6 + K.Measure(K.Caption, "· ");
+            string sub = note.Length > 0 ? note : count == 0 ? "" : count == 1 ? "1 file" : $"{count} files";
+            TitleAndSub(c, "Shelf", K.Ellipsize(sub, K.Caption, MathF.Max(0, x - 8 - subX)), area.Left + 2, headY + 5, a);
         }
 
         if (count == 0) { Empty(c, strip, a); return; }
@@ -83,15 +87,30 @@ sealed class ShelfTab : Tab
     void SelectHeader(SKCanvas c, SKRect area, float headY, int count, float a)
     {
         int n = _selected.Count;
-        float x = area.Right - (K.Measure(K.Caption, "Done") + 22);
+        float x;
+        if (_forPhone)
+        {
+            // Picking files for your phone: Send (primary) and Cancel.
+            string send = n == 0 ? "Send" : $"Send {n}";
+            x = area.Right - (K.Measure(K.Caption, send) + 38);
+            K.PillButton(c, x, headY, send, "Smartphone", n > 0, Hit.ShelfToPhone, a);
+            x -= K.Measure(K.Caption, "Cancel") + 22 + 6;
+            K.PillButton(c, x, headY, "Cancel", null, false, Hit.ShelfSelect, a);
+            float sx = area.Left + 2 + K.Measure(K.Body, "Shelf") + 6 + K.Measure(K.Caption, "· ");
+            string hint = Feed.ShelfNote is { Length: > 0 } nt ? nt : n == 0 ? "Pick what goes to your phone" : $"{n} picked";
+            TitleAndSub(c, "Shelf", K.Ellipsize(hint, K.Caption, MathF.Max(0, x - 8 - sx)), area.Left + 2, headY + 5, a);
+            return;
+        }
+        x = area.Right - (K.Measure(K.Caption, "Done") + 22);
         K.PillButton(c, x, headY, "Done", null, true, Hit.ShelfSelect, a);
         string t = n == count ? "None" : "All";
         x -= K.Measure(K.Caption, t) + 22 + 6;
         K.PillButton(c, x, headY, t, null, false, Hit.ShelfSelectAll, a);
         x -= 4;
         if (n > 0) x = K.IconButton(c, x - 24, headY, "Trash", Hit.ShelfClear, a) - 2;
+        if (n > 0) x = K.IconButton(c, x - 24, headY, "Smartphone", Hit.ShelfToPhone, a) - 2;
         float subX = area.Left + 2 + K.Measure(K.Body, "Shelf") + 6 + K.Measure(K.Caption, "· ");
-        string sub = n == 0 ? "Click files to select" : $"{n} selected";
+        string sub = Feed.ShelfNote is { Length: > 0 } note ? note : n == 0 ? (_forPhone ? "Pick what goes to your phone" : "Click files to select") : $"{n} selected";
         TitleAndSub(c, "Shelf", K.Ellipsize(sub, K.Caption, MathF.Max(0, x - 8 - subX)), area.Left + 2, headY + 5, a);
     }
 
@@ -338,7 +357,13 @@ sealed class ShelfTab : Tab
                 else Feed.Do(Feed.ShelfClearAll);
                 return true;
             case Hit.ShelfSelect:
-                _selecting = !_selecting; _selected.Clear();
+                _selecting = !_selecting; _selected.Clear(); _forPhone = false;
+                return true;
+            case Hit.ShelfToPhone:
+                // One file: send it. Several: pick them first (the phone button shows once some are picked).
+                if (_selecting) { if (_selected.Count == 0) return true; Feed.Do(Feed.ShelfToPhone, new List<string>(_selected).ToArray()); _selected.Clear(); _selecting = false; _forPhone = false; }
+                else if (_items.Length == 1) Feed.Do(Feed.ShelfToPhone, new[] { _items[0].Path });
+                else if (_items.Length > 1) { _selecting = true; _forPhone = true; _selected.Clear(); }
                 return true;
             case Hit.ShelfSelectAll:
                 if (_selected.Count == _items.Length) _selected.Clear();

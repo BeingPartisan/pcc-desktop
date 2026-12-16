@@ -358,6 +358,42 @@ public sealed class Host
     public DashboardWindow? Dashboard => _dash;
     public IslandHost? IslandCtl => _island;
 
+    /// <summary>
+    /// Send to phone (the Shelf): each file goes to your linked phones. Up to 2 MB through the relay,
+    /// encrypted; bigger ones over your Wi-Fi from the island's phone server. Returns what to show.
+    /// </summary>
+    public async Task<string> SendToPhone(string[] paths)
+    {
+        if (_relay is not { } r) return "Sync isn't running.";
+        if (r.Sync.Code == "") return "Link your phone first: Settings › Sync devices.";
+        var files = paths.Where(File.Exists).ToArray();
+        if (files.Length == 0) return paths.Any(Directory.Exists) ? "Folders can't go to your phone, only files." : "Nothing to send.";
+        int sent = 0; string? problem = null;
+        foreach (var f in files)
+        {
+            try
+            {
+                string? lan = null;
+                if (new FileInfo(f).Length > Pcc.Core.Relay.SyncService.RelayFileLimit)
+                {
+                    lan = _island?.Phone?.Offer(f);
+                    if (lan == null) { problem = "Over 2 MB needs your phone on the same Wi-Fi" + (_island?.Phone?.Problem is { Length: > 0 } why ? ": " + why : "."); continue; }
+                }
+                await r.Sync.SendFile(f, lan);
+                sent++;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn("sync", "send to phone: " + ex.Message);
+                problem = ex.Message.Contains("429") ? "The relay's had enough for today. Try again later, or use the same Wi-Fi."
+                    : ex is InvalidOperationException or FileNotFoundException ? ex.Message : "Couldn't reach the relay. Check your internet.";
+            }
+        }
+        if (sent == 0) return problem ?? "Nothing was sent.";
+        string done = sent == 1 ? "Sent to your phone." : $"Sent {sent} files to your phone.";
+        return problem != null ? done + " " + problem : done + " Photos and PDFs work best.";
+    }
+
     // ---- The new Skia island (Settings > Island > New island): one per screen, replacing the WPF windows ----
     readonly Dictionary<string, Pcc.App.Island2.SkiaIsland> _skia = new();
     internal IEnumerable<Pcc.App.Island2.SkiaIsland> NewIslands => _skia.Values;

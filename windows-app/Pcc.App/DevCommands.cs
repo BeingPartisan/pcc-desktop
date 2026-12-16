@@ -99,6 +99,8 @@ public static class DevCommands
                             case "phone": if (ih?.Phone is { } ph) { if (arg == "stop") ph.Stop(); else ph.Start(arg == "force"); log.Info("dev", "phone url: " + ph.Url); } break;
                             case "captures": ih?.Launcher?.ShowCaptures(); break;
                             case "remind": ih?.Reminders?.Add(arg == "" ? "stretch in 1 min" : arg); break;
+                            case "shelf" when arg != "": ih?.Shelf?.Add([arg]); break;   // "island shelf <path>": put a file on the Shelf
+                            case "tophone": _ = host.SendToPhone((ih?.Shelf?.Files ?? []).ToArray()).ContinueWith(t => log.Info("dev", "send to phone: " + (t.IsFaulted ? t.Exception!.GetBaseException().Message : t.Result))); break;
                             case "save": ih?.Shelf?.ToggleSaved(arg == "" ? "Champ's test snippet" : arg); break;
                             case "clips": ih?.Shelf?.SetFilter(arg == "" ? "all" : arg); break;
                             // A clip without touching the real clipboard: "cliptest add <text>", "cliptest pin <text>", "cliptest list".

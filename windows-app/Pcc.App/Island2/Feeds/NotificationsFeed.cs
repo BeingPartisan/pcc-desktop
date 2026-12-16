@@ -46,6 +46,10 @@ sealed partial class IslandFeed
     public Action<string>? ShelfOpen;
     public Action<string[]>? ShelfRemove;
     public Action? ShelfClearAll;
+    public Action<string[]>? ShelfToPhone;
+    volatile string _shelfNote = "";
+    /// <summary>Send to phone: what happened ("Sending...", "Sent to your phone."), shown in the Shelf's header.</summary>
+    public string ShelfNote { get => _shelfNote; set { _shelfNote = value; Touch(); } }
     // Clipboard
     public Action<string>? ClipCopy, ClipRemove, ClipPin, ClipSnippet;   // by ClipSnap.Key
     public Action? ClipClearUnpinned;
@@ -114,6 +118,18 @@ sealed partial class SkiaIsland
             foreach (var p in ps) s.Remove(p);
         };
         Feed.ShelfClearAll = () => _host.IslandCtl?.Shelf?.ClearShelf();
+        System.Windows.Threading.DispatcherTimer? noteTimer = null;
+        Feed.ShelfToPhone = async ps =>
+        {
+            noteTimer?.Stop();
+            Feed.ShelfNote = ps.Length == 1 ? "Sending to your phone..." : $"Sending {ps.Length} files...";
+            string said;
+            try { said = await _host.SendToPhone(ps); } catch (Exception ex) { said = "Couldn't send: " + ex.Message; }
+            Feed.ShelfNote = said;
+            noteTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
+            noteTimer.Tick += (_, _) => { noteTimer?.Stop(); Feed.ShelfNote = ""; };
+            noteTimer.Start();
+        };
 
         ClipItem? Find(string key) => _host.IslandCtl?.Shelf?._clips.FirstOrDefault(c => c.Key == key);
         Feed.ClipCopy = key => { if (Find(key) is { } c) _host.IslandCtl!.Shelf!.CopyBack(c); };

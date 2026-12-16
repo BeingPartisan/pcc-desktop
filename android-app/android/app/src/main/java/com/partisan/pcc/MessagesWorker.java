@@ -53,6 +53,7 @@ public class MessagesWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
+        try { FileInbox.catchUp(getApplicationContext()); } catch (Exception ignored) { }   // Send to phone, for phones not listening
         try { check(getApplicationContext()); return Result.success(); }
         catch (Exception e) { return Result.retry(); }
     }

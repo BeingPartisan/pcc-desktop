@@ -30,6 +30,8 @@ public interface IRelay
     Task<JsonElement> Publish(string topic, object payload);
     Task<List<RelayEvent>> Poll(string topic, string since);
     void Refresh();
+    /// <summary>A message with a file attached (ntfy keeps it about 3 hours; 2 MB at most without an account).</summary>
+    Task PublishFile(string topic, byte[] file, string fileName, string message) => throw new NotSupportedException();
 }
 
 public sealed class NtfyRelay : IRelay, IDisposable
@@ -214,6 +216,24 @@ public sealed class NtfyRelay : IRelay, IDisposable
             try { using var d = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token)); return d.RootElement.Clone(); }
             catch { return JsonDocument.Parse("{}").RootElement.Clone(); }
         }
+    }
+
+    public async Task PublishFile(string topic, byte[] file, string fileName, string message)
+    {
+        if (DateTime.UtcNow < _quotaUntil) throw new HttpRequestException("Relay answered 429 (daily limit used up)");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"{_url}/{topic}") { Content = new ByteArrayContent(file) };
+        req.Headers.TryAddWithoutValidation("X-Filename", fileName);
+        req.Headers.TryAddWithoutValidation("X-Message", message);
+        using var res = await _http.SendAsync(req, cts.Token);
+        if ((int)res.StatusCode == 429)
+        {
+            string why = "";
+            try { why = await res.Content.ReadAsStringAsync(cts.Token); } catch { }
+            if (why.Contains("42908") || why.Contains("daily", StringComparison.OrdinalIgnoreCase)) _quotaUntil = DateTime.UtcNow.AddMinutes(30);
+        }
+        if ((int)res.StatusCode == 413) throw new HttpRequestException("Relay answered 413 (file too big)");
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Relay answered {(int)res.StatusCode}");
     }
 
     /// <summary>What a channel still holds (the relay keeps about 12 hours), without staying connected.</summary>

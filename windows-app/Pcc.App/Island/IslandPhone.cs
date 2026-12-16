@@ -32,7 +32,9 @@ public sealed class IslandPhone : IIslandTab
     readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromMinutes(1) };
     TcpListener? _listener;
     internal string _token = "", _url = "", _problem = "";
-    DateTime _lastSeen, _lastRemote;
+    DateTime _lastSeen, _lastRemote, _phoneAt;
+    /// <summary>A phone has the page open: it checks in every 15 seconds (see Page()'s script).</summary>
+    internal bool PhoneConnected => Sharing && DateTime.Now - _phoneAt < TimeSpan.FromSeconds(40);
     internal int _received, _version;
 
     public string[] Tabs => ["phone"];
@@ -47,6 +49,8 @@ public sealed class IslandPhone : IIslandTab
     /// <summary>A phone started (true) or stopped (false) using the remote.</summary>
     public event Action<bool>? RemoteChanged;
     internal int _remotes;
+    /// <summary>Send to phone: files handed out one by one at /token/send/id (for 3 hours, or until sharing stops).</summary>
+    readonly Dictionary<string, (string path, DateTime until)> _offers = new();
 
     public IslandPhone(Log log, int port, string inbox, Func<IReadOnlyList<string>> shelfFiles)
     {
@@ -84,9 +88,31 @@ public sealed class IslandPhone : IIslandTab
         Bump();
     }
 
+    /// <summary>
+    /// Send to phone (big files): starts sharing if needed and returns a one-off address for this one
+    /// file, or null with the reason in <see cref="Problem"/> (a Public network, no Wi-Fi...).
+    /// </summary>
+    public string? Offer(string path)
+    {
+        if (!Sharing) Start();
+        if (!Sharing) return null;
+        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(9));
+        lock (_offers)
+        {
+            foreach (var k in _offers.Where(kv => kv.Value.until < DateTime.Now).Select(kv => kv.Key).ToList()) _offers.Remove(k);
+            _offers[id] = (path, DateTime.Now.AddHours(3));
+        }
+        _lastSeen = DateTime.Now;
+        return _url + "send/" + id;
+    }
+
+    /// <summary>Why sharing couldn't start (empty when it's fine).</summary>
+    public string Problem => _problem;
+
     public void Stop()
     {
         if (_listener == null) return;
+        lock (_offers) _offers.Clear();
         try { _listener.Stop(); } catch { }
         _listener = null;
         _token = _url = "";
@@ -151,7 +177,7 @@ public sealed class IslandPhone : IIslandTab
                 if (method == "") return;
                 string prefix = "/" + _token + "/";
                 if (_token == "" || !path.StartsWith(prefix, StringComparison.Ordinal)) { await Send(s, 404, "text/plain", "Not here."u8.ToArray()); return; }
-                Application.Current?.Dispatcher.BeginInvoke(new Action(() => _lastSeen = DateTime.Now));
+                Application.Current?.Dispatcher.BeginInvoke(new Action(() => _lastSeen = _phoneAt = DateTime.Now));
                 string rest = path[prefix.Length..];
                 string query = "";
                 int q = rest.IndexOf('?');
@@ -159,6 +185,7 @@ public sealed class IslandPhone : IIslandTab
                 long length = headers.TryGetValue("content-length", out var cl) && long.TryParse(cl, out var n) ? n : 0;
 
                 if (method == "GET" && rest == "") { await Send(s, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(Page())); return; }
+                if (method == "GET" && rest == "ping") { await Send(s, 200, "text/plain", "ok"u8.ToArray()); return; }   // "still here" (the island shows the phone as connected)
                 if (method == "GET" && rest == "remote")
                 {
                     await Send(s, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(RemoteAllowed ? RemotePage : "<p style='font:16px system-ui;padding:20px'>Phone as remote is off. Turn it on in PCC's Settings &gt; Island.</p>"));
@@ -185,6 +212,15 @@ public sealed class IslandPhone : IIslandTab
                         _log.Info("phone", "the remote phone left");
                         Application.Current?.Dispatcher.BeginInvoke(new Action(() => { _lastSeen = DateTime.Now; if (--_remotes == 0) RemoteChanged?.Invoke(false); }));
                     }
+                    return;
+                }
+                if (method == "GET" && rest.StartsWith("send/"))
+                {
+                    string? sendPath = null;
+                    lock (_offers) if (_offers.TryGetValue(rest[5..], out var o) && o.until > DateTime.Now) sendPath = o.path;
+                    if (sendPath == null || !File.Exists(sendPath)) { await Send(s, 404, "text/plain", "Gone."u8.ToArray()); return; }
+                    _log.Info("phone", "your phone is fetching a file over Wi-Fi");
+                    await SendFile(s, sendPath);
                     return;
                 }
                 if (method == "GET" && rest.StartsWith("file/") && int.TryParse(rest[5..], out int i))
@@ -327,6 +363,7 @@ textarea{width:100%;box-sizing:border-box;background:#1c1c1e;color:#efede8;borde
 <div id=msg></div>
 <script>
 const msg=t=>document.getElementById('msg').textContent=t;
+const here=()=>{if(!document.hidden)fetch('ping',{cache:'no-store'}).catch(()=>{})};setInterval(here,15000);document.addEventListener('visibilitychange',here);
 document.getElementById('pick').onchange=async e=>{
   const fs=[...e.target.files];let n=0;
   for(const f of fs){msg('Sending '+f.name+'…');

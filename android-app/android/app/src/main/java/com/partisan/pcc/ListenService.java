@@ -197,7 +197,7 @@ public class ListenService extends Service {
 
     // --- the relay stream ---
 
-    /** The channels to listen to: your message channels and the read channel (from MessagesPlugin). */
+    /** The channels to listen to: your message channels, the read channel (from MessagesPlugin) and files from your PC (FileInbox). */
     private Set<String> topics() {
         Set<String> out = new LinkedHashSet<>();
         SharedPreferences p = getSharedPreferences(MessagesWorker.PREFS, MODE_PRIVATE);
@@ -210,6 +210,8 @@ public class ListenService extends Service {
         } catch (Exception ignored) { }
         String read = p.getString("readTopic", "");
         if (read.matches("pccread[0-9a-f]{24}") && !out.isEmpty()) out.add(read);
+        String files = FileInbox.topic(this);
+        if (!files.isEmpty()) out.add(files);
         return out;
     }
 
@@ -262,13 +264,18 @@ public class ListenService extends Service {
                     backoff = 5_000;
                     Log.i("PCC-Listen", "connected, " + topics.size() + " channel(s)");
                     checkSoon(500);   // catch up on anything that came while we weren't connected
+                    final String filesTopic = FileInbox.topic(this);
+                    if (!filesTopic.isEmpty()) work.execute(() -> FileInbox.catchUp(getApplicationContext()));
                     String line;
                     while (alive && (line = in.readLine()) != null) {
                         dueCheck();   // every line (keep-alives too) wakes us: a class change may be due
                         if (line.isEmpty()) continue;
                         JSONObject e;
                         try { e = new JSONObject(line); } catch (Exception bad) { continue; }
-                        if ("message".equals(e.optString("event"))) { Log.i("PCC-Listen", "something new"); checkSoon(1_500); }
+                        if (!"message".equals(e.optString("event"))) continue;
+                        Log.i("PCC-Listen", "something new");
+                        if (e.optString("topic").equals(FileInbox.topic(this))) { final JSONObject fe = e; work.execute(() -> FileInbox.handle(getApplicationContext(), fe)); }
+                        else checkSoon(1_500);
                     }
                 }
             } catch (Exception ex) {

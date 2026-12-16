@@ -50,7 +50,7 @@ const inflate = (bytes) => bytesFrom(new Blob([bytes]).stream().pipeThrough(new 
 
 async function useCode(code){
   sync.code = code;
-  if(!code){ sync.key = null; sync.topic = null; sync.profileId = ''; sync.readTopic = ''; return; }
+  if(!code){ sync.key = null; sync.topic = null; sync.profileId = ''; sync.readTopic = ''; syncTellFiles('').catch(() => {}); return; }
   const ikm = await crypto.subtle.importKey('raw', enc.encode(code), 'HKDF', false, ['deriveKey']);
   sync.key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('pcc-sync-salt'), info: enc.encode('pcc-sync-key') }, ikm, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(code + '|topic')));
@@ -60,6 +60,18 @@ async function useCode(code){
   const hex = async (label) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(code + label))), b => b.toString(16).padStart(2, '0')).join('');
   sync.profileId = (await hex('|profile')).slice(0, 20);
   sync.readTopic = 'pccread' + (await hex('|read')).slice(0, 24);
+  syncTellFiles(code, ikm, hex).catch(() => {});
+}
+
+// Send to phone: Android needs the files channel and the key to fetch files from your PC with the
+// app closed (FileInbox.java). The key stays on this phone, in the app's private storage.
+async function syncTellFiles(code, ikm, hex){
+  const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Listen;
+  if(!p || !p.setFiles) return;
+  if(!code){ await p.setFiles({ topic: '', key: '' }); return; }
+  const ikm2 = await crypto.subtle.importKey('raw', enc.encode(code), 'HKDF', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('pcc-sync-salt'), info: enc.encode('pcc-sync-key') }, ikm2, 256));
+  await p.setFiles({ topic: 'pccfile' + (await hex('|files')).slice(0, 24), key: btoa(String.fromCharCode(...bits)) });
 }
 
 async function seal(obj){

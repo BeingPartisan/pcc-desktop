@@ -23,6 +23,8 @@ public static partial class SyncCrypto
     public static string Topic(string code) => "pccsync" + Hex(code + "|topic", 24);
     public static string ProfileId(string code) => Hex(code + "|profile", 20);
     public static string ReadTopic(string code) => "pccread" + Hex(code + "|read", 24);
+    /// <summary>Send to phone: notes about files for your phones (and the files themselves, up to 2 MB).</summary>
+    public static string FilesTopic(string code) => "pccfile" + Hex(code + "|files", 24);
     public static byte[] Key(string code) =>
         HKDF.DeriveKey(HashAlgorithmName.SHA256, U(code), 32, U("pcc-sync-salt"), U("pcc-sync-key"));
 
@@ -51,6 +53,26 @@ public static partial class SyncCrypto
         using var gcm = new AesGcm(key, 16);
         gcm.Encrypt(iv, plain, outp.AsSpan(12, plain.Length), outp.AsSpan(12 + plain.Length, 16));
         return System.Buffers.Text.Base64Url.EncodeToString(outp);
+    }
+
+    /// <summary>Raw bytes (a file) -> AES-256-GCM, IV first and tag last; no deflate (photos and PDFs don't shrink).</summary>
+    public static byte[] SealBytes(byte[] key, ReadOnlySpan<byte> data)
+    {
+        var iv = RandomNumberGenerator.GetBytes(12);
+        var outp = new byte[12 + data.Length + 16];
+        iv.CopyTo(outp, 0);
+        using var gcm = new AesGcm(key, 16);
+        gcm.Encrypt(iv, data, outp.AsSpan(12, data.Length), outp.AsSpan(12 + data.Length, 16));
+        return outp;
+    }
+
+    public static byte[] OpenBytes(byte[] key, byte[] raw)
+    {
+        if (raw.Length < 28) throw new CryptographicException("too short");
+        var plain = new byte[raw.Length - 28];
+        using var gcm = new AesGcm(key, 16);
+        gcm.Decrypt(raw.AsSpan(0, 12), raw.AsSpan(12, plain.Length), raw.AsSpan(raw.Length - 16), plain);
+        return plain;
     }
 
     public static string Open(byte[] key, string text)

@@ -236,6 +236,36 @@ public sealed class SyncService : IRelayListener
         return Status();
     }
 
+    /// <summary>Send to phone: the most a file may be to travel through the relay (ntfy's anonymous limit is 2 MB).</summary>
+    public const long RelayFileLimit = 2_000_000;
+
+    /// <summary>
+    /// Send to phone: tells your linked phones about a file. Up to 2 MB it travels with the note, encrypted,
+    /// as a relay attachment (kept about 3 hours); bigger ones need <paramref name="lanUrl"/>, a one-off
+    /// address on this PC's own little server that the phone downloads from over the same Wi-Fi.
+    /// The note itself is sealed with the sync key on the files channel, which phones listen to.
+    /// </summary>
+    public async Task SendFile(string path, string? lanUrl)
+    {
+        byte[]? key; string code, from;
+        lock (_gate) { key = _key; code = _code; from = _deviceName; }
+        if (key == null || code == "") throw new InvalidOperationException("Link your phone first (Settings > Sync devices).");
+        var info = new FileInfo(path);
+        if (!info.Exists) throw new FileNotFoundException("That file isn't there any more.");
+        bool attach = info.Length <= RelayFileLimit;
+        if (!attach && lanUrl == null) throw new InvalidOperationException("Over 2 MB needs your phone on the same Wi-Fi.");
+        var note = new JsonObject
+        {
+            ["v"] = 1, ["kind"] = "file", ["id"] = Guid.NewGuid().ToString("N")[..16],
+            ["name"] = info.Name, ["size"] = info.Length, ["from"] = from, ["att"] = attach,
+        };
+        if (lanUrl != null) note["lan"] = lanUrl;
+        string topic = SyncCrypto.FilesTopic(code), sealedNote = SyncCrypto.Seal(key, note.ToJsonString(Json.Options));
+        if (attach) await _relay.PublishFile(topic, SyncCrypto.SealBytes(key, await File.ReadAllBytesAsync(path)), "pcc-file.bin", sealedNote);
+        else await _relay.Publish(topic, sealedNote);
+        _log.Info("sync", attach ? "sent a file to your phone through the relay" : "told your phone about a file to fetch over Wi-Fi");
+    }
+
     /// <summary>"Link a phone": the code as a QR picture (SVG); a stand-in pattern for the blurred preview.</summary>
     public string Qr(bool real)
     {

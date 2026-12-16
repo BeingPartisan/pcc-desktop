@@ -24,7 +24,7 @@ sealed record MessagesSnap(string Label, IReadOnlyList<MessageItem> Items, strin
 sealed record MailSnap(string Label, string Title, string From, int Count, string Empty);
 
 sealed record AgentsSnap(IReadOnlyList<AgentInfo> Sessions, bool ClaudeOn, bool CodexOn, bool CodexInstalled);
-sealed record PhoneSnap(bool Sharing, string Url, bool[][]? Qr, string Problem, int FilesReady, int Received, bool RemoteAllowed, int Remotes);
+sealed record PhoneSnap(bool Sharing, string Url, bool[][]? Qr, string Problem, int FilesReady, int Received, bool RemoteAllowed, int Remotes, bool Connected = false);
 sealed record CallSnap(bool InCall, DateTime? Since, IReadOnlyList<string> Apps, IReadOnlyList<string> Cameras, bool Muted, string? Meeting, TimeSpan LastLength);
 
 sealed partial class IslandFeed
@@ -175,8 +175,9 @@ sealed partial class SkiaIsland
             catch { _qr = null; }
         }
         int files = ph.Sharing ? ph._files().Count(File.Exists) : 0;
-        string key = $"{ph.Sharing}|{ph.Url}|{ph._problem}|{files}|{ph._received}|{ph.RemoteAllowed}|{ph._remotes}";
-        return Set(ref _phKey, key, () => Feed.PhoneState = new PhoneSnap(ph.Sharing, ph.Url, ph.Sharing ? _qr : null, ph._problem, files, ph._received, ph.RemoteAllowed, ph._remotes));
+        bool connected = ph.PhoneConnected || ph._remotes > 0;
+        string key = $"{ph.Sharing}|{ph.Url}|{ph._problem}|{files}|{ph._received}|{ph.RemoteAllowed}|{ph._remotes}|{connected}";
+        return Set(ref _phKey, key, () => Feed.PhoneState = new PhoneSnap(ph.Sharing, ph.Url, ph.Sharing ? _qr : null, ph._problem, files, ph._received, ph.RemoteAllowed, ph._remotes, connected));
     }
 
     bool BuildCall(IslandCall call)

@@ -26,6 +26,10 @@ interface IOverlayScene
     bool Catches(float x, float y);
     /// <summary>The island's current outline (dip, window space), for the wheel area.</summary>
     SKRect Bounds { get; }
+    /// <summary>Frosted glass behind the island (dip, window space): its rounded rectangle and how much it shows (0 = none).</summary>
+    (SKRect Rect, float Radius, float Alpha) Backdrop => default;
+    /// <summary>Settings > Island > Blur behind it is on.</summary>
+    bool BlurOn => false;
     void MouseDown(float x, float y, bool right);
     void MouseUp(float x, float y, bool right);
     void Wheel(float x, float y, int delta, bool horizontal);
@@ -95,7 +99,7 @@ sealed class IslandOverlay : IDisposable
         _dirty = true;
     });
 
-    public string Describe() => $"win={_x},{_y} {_w}x{_h} scale={_scale} visible={_visible} through={_clickThrough} scene={(_scene as IslandScene)?.Describe()} drop={(_dropError == "" ? "ok" : _dropError)}";
+    public string Describe() => $"win={_x},{_y} {_w}x{_h} scale={_scale} visible={_visible} through={_clickThrough} blur={BlurState} scene={(_scene as IslandScene)?.Describe()} drop={(_dropError == "" ? "ok" : _dropError)}";
 
     public void SetVisible(bool on) => Post(() =>
     {
@@ -156,6 +160,7 @@ sealed class IslandOverlay : IDisposable
         Loop();
         OleDrag.Revoke(_hwnd);
         _wheel?.Dispose();
+        _backdrop?.Dispose();
         try { _gpu?.Dispose(); } catch { }
         s_all.TryRemove(_hwnd, out _);
         DestroyWindow(_hwnd);
@@ -201,6 +206,7 @@ sealed class IslandOverlay : IDisposable
                 _dirty = false;
                 try { _gpu!.Render(c => { c.Scale(_scale); _scene!.Draw(c, _w / _scale, _h / _scale); }); }
                 catch (Exception e) { Failed?.Invoke("draw: " + e.Message); Thread.Sleep(200); }
+                UpdateBackdrop();
                 if (moving) continue;   // the frame-latency wait inside Render paces us to the screen
             }
             // Idle: sleep until a message or a post arrives; poll the pointer for hover (faster when it's near).
@@ -208,6 +214,36 @@ sealed class IslandOverlay : IDisposable
             _wasNear = near;
             MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, near ? 16u : 50u, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }
+    }
+
+    // ---- frosted glass (Settings > Island > Blur behind it) ----
+    IslandBackdrop? _backdrop;
+    bool _blurTried;
+    public string BlurState { get; private set; } = "off";
+
+    void UpdateBackdrop()
+    {
+        if (_scene == null) return;
+        if (!_scene.BlurOn)
+        {
+            if (_backdrop != null)
+            {
+                _backdrop.Dispose(); _backdrop = null;
+                int off = 0; DwmSetWindowAttribute(_hwnd, 17 /* stop using the host backdrop */, ref off, 4);
+            }
+            _blurTried = false; BlurState = "off";
+            return;
+        }
+        if (_backdrop == null && !_blurTried)
+        {
+            _blurTried = true;
+            _backdrop = IslandBackdrop.Create(_hwnd, out var why);
+            BlurState = _backdrop != null ? "on" : "unavailable: " + why;
+            if (_backdrop == null) Failed?.Invoke("blur: " + why);
+        }
+        if (_backdrop == null) return;
+        var (r, radius, alpha) = _scene.Backdrop;
+        _backdrop.Update(new SKRect(r.Left * _scale, r.Top * _scale, r.Right * _scale, r.Bottom * _scale), radius * _scale, alpha);
     }
 
     bool NearIsland(OverlayPointer p)

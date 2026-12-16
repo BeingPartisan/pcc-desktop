@@ -47,6 +47,8 @@ public sealed class IslandView
     public List<(string From, string Text, bool Mine)> Thread = [];
     public List<string> NudgeChips = [];
     public bool Wish;
+    /// <summary>A message that just came in (or the break nudge) holds the pill: worth showing even on a shy island.</summary>
+    public bool Alert;
     /// <summary>Nothing's happening (the pill would only show a quote and the clock).</summary>
     public bool Idle;
     public string Accent = "", AccentInk = "";
@@ -151,6 +153,7 @@ public static class IslandModel
         else if (mailCount > 0) text = mailCount == 1 ? S(P(mail, "latest"), "subject") : Say($"{mailCount} important emails", $"{mailCount} important emails, ugh", $"{mailCount} emails want you");
         else { text = S(state, "quote") is { Length: > 0 } q ? q : Say("All quiet", "All quiet. Suspicious.", "Nothing’s up. Enjoy it"); side = clock(nowMs); v.Idle = true; }
         v.Pill = new Line(text, side, pulse, fresh && B(message, "nudge"), track);
+        v.Alert = fresh || v.Wish || (nudge != null && !running);
 
         // --- rows ---
         if (update != null)

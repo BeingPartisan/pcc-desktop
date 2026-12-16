@@ -101,6 +101,8 @@ public sealed class IslandHost
                 : IslandOptions.DefaultTabs,
             Pet = S(c, "pet", "off") is "cat" or "dog" or "bunny" ? S(c, "pet", "off") : "off",
             ShrinkBusy = B(c, "shrinkBusy", true),
+            HoverOnly = _hide == "hover",
+            Blur = B(c, "blur", false),
         };
         if (!_breaks) { _activeMinutes = 0; SetNudge(null); }
         if (_phone != null) _phone.RemoteAllowed = B(c, "phoneRemote", false);
@@ -345,7 +347,8 @@ public sealed class IslandHost
     void ApplyVisibility()
     {
         string front = Foreground.Current;
-        bool hide = (_hide is "fullscreen" or "shrink" or "slim" && front == "fullscreen") || (_hide == "maximized" && front is "fullscreen" or "maximized");
+        // "hover" (until pointed at) also steps aside for full-screen apps; the island itself keeps out of sight the rest of the time.
+        bool hide = (_hide is "fullscreen" or "shrink" or "slim" or "hover" && front == "fullscreen") || (_hide == "maximized" && front is "fullscreen" or "maximized");
         if (hide != _lastHide) { _lastHide = hide; _log.Info("island", hide ? $"hiding: {front} window in front ({Pcc.App.Platform.Foreground.FrontClass()})" : "showing again"); }
         if (front == "self" && !_dashActive()) return;   // the island itself in front doesn't count
         bool shrink = _hide is "shrink" or "slim" && front == "maximized";

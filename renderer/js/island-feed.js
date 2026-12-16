@@ -28,6 +28,8 @@ function islandSnapshot(){
   const mailOn = shown('inbox', 'mail'), chatsOn = shown('inbox', 'chats');
   return {
     accent, accentInk: inkForAccent(accent), clock24: use24Hour(),
+    islandStyle: prefs().islandStyle === 'theme' ? 'theme' : 'classic',
+    islandTheme: prefs().islandStyle === 'theme' ? islandThemeColours(accent) : null,
     timer: !shown('planner', 'tasks') ? { running: false } : { running: pomo.running, mode: pomo.mode, endsAt: pomo.endsAt, remaining: pomo.remaining, total: pomo.total },
     classes: shown('uni', 'timetable') ? islandClasses() : [],
     mail: { count: mailOn ? important.length : 0, latest: mailOn && important[0] ? { subject: important[0].subject, from: important[0].fromName || important[0].fromAddress } : null },
@@ -50,6 +52,17 @@ function islandSnapshot(){
   };
 }
 
+// Island colours = My theme: the island wears the dark version of the colour theme (body, text, accent),
+// so it stays readable on any wallpaper. A colour of your own tints the classic black with it.
+function islandThemeColours(accent){
+  const c = typeof themeColours === 'function' ? themeColours(true) : null;
+  if(c) return { fill: c[1], ink: c[2], dim: c[3], accent: c[4] };
+  const hex = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+  const a = hex(accent) || [255, 255, 255], base = [11, 11, 12];
+  const fill = '#' + base.map((b, i) => Math.round(b + (a[i] - b) * 0.14).toString(16).padStart(2, '0')).join('');
+  return { fill, ink: '#EFEDE8', dim: '#9A9893', accent: accent || '#FFFFFF' };
+}
+
 function pushIsland(){
   if(!window.pcc || !window.pcc.islandState || !prefs().islandEnabled) return;
   try { window.pcc.islandState(islandSnapshot()); } catch(e){ console.error('Island update failed', e); }
@@ -60,7 +73,7 @@ function configureIsland(){
   if(!window.pcc || !window.pcc.islandConfigure) return;
   const p = prefs();
   window.pcc.islandConfigure({ enabled: !!p.islandEnabled, media: !!p.islandMedia, position: p.islandPosition, hide: p.islandHide, shrinkBusy: p.islandShrinkBusy !== false, breaks: !!p.islandBreaks, breakMinutes: p.islandBreakMinutes, visualizer: p.visualizer, visualizerPlace: p.visualizerPlace, visualizerLayer: p.visualizerLayer, desktop: !!p.desktopMode,
-    edge: p.islandEdge, allScreens: !!p.islandAllScreens, popups: p.islandPopups !== false, rest: p.islandRest === 'line' ? 'line' : 'strip', shots: p.islandShots !== false, phoneRemote: !!p.islandPhoneRemote, tabs: Array.isArray(p.islandTabs) ? p.islandTabs : undefined, pet: ['cat', 'dog', 'bunny'].includes(p.islandPet) ? p.islandPet : 'off',
+    edge: p.islandEdge, allScreens: !!p.islandAllScreens, blur: !!p.islandBlur, popups: p.islandPopups !== false, rest: p.islandRest === 'line' ? 'line' : 'strip', shots: p.islandShots !== false, phoneRemote: !!p.islandPhoneRemote, tabs: Array.isArray(p.islandTabs) ? p.islandTabs : undefined, pet: ['cat', 'dog', 'bunny'].includes(p.islandPet) ? p.islandPet : 'off',
     taskbar: { on: !!p.taskbarOn, style: p.taskbarStyle === 'island' ? 'island' : 'notch', dock: p.taskbarDock !== false, autoHide: p.taskbarAutoHide !== false, hideWindows: true, start: p.taskbarStart !== false, everyScreen: p.taskbarEveryScreen !== false, ownScreen: !!p.taskbarOwnScreen, altTab: !!p.altTabOn, altTabStyle: p.altTabStyle || 'ring' },
     liveWall: { on: !!p.liveWallOn, brightness: Number(p.liveWallBrightness) || 1, battery: !!p.liveWallBattery },
     lyrics: !!p.islandLyrics, ignoreApps: String(p.islandIgnoreApps || '').split(',').map(s => s.trim()).filter(Boolean) })

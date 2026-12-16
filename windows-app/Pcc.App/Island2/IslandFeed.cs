@@ -36,6 +36,8 @@ sealed partial class IslandFeed
     public volatile PccLookSnap? Look;
     /// <summary>PCC's closed-pill line when something's up and no music plays; null when all quiet.</summary>
     public volatile PillLine? Line;
+    /// <summary>A new message or the break reminder holds the pill: a shy island (until pointed at) shows itself for it.</summary>
+    public volatile bool Alert;
     public volatile HudSnap? Hud;
     // PCC's text box (ComposeBar): modes + thread in, sends out (run on the WPF thread).
     public volatile ComposeSnap? Compose;

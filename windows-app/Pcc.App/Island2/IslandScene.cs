@@ -30,7 +30,7 @@ sealed class IslandScene : IOverlayScene
     HudSnap? _hud;
     long _hudSeen;
     double _hudUntil;
-    float _hudA, _pillA;
+    float _hudA, _pillA, _shyA = 1;
     string _pill = "";
     readonly Dictionary<Panel, Tab> _tabs = new();
     float _stageW = 480, _stageH = 480;
@@ -80,8 +80,14 @@ sealed class IslandScene : IOverlayScene
         }
     }
 
-    public SKRect Bounds => ShapeRect;
-    public string Describe() => $"mode={_m.Mode} strip={_m.Strip} mini={_m.Mini} dnd={_dnd} shape={ShapeRect} stage={_stageW} pointer={_k.Pointer}";
+    /// <summary>The shape, or nothing while it's out of sight (hidden until pointed at), so the wheel isn't caught there.</summary>
+    SKPaint? _shyPaint;
+    public bool BlurOn => _feed.Look?.Blur == true;
+    /// <summary>Where the frosted glass goes (dip, window space) its corner radius and how much it shows (0 = none).</summary>
+    public (SKRect Rect, float Radius, float Alpha) Backdrop { get; private set; }
+
+    public SKRect Bounds => _shyA > 0.05f ? ShapeRect : SKRect.Create(ShapeRect.MidX, ShapeRect.MidY, 0, 0);
+    public string Describe() => $"shy={_shyA:0.##} mode={_m.Mode} strip={_m.Strip} mini={_m.Mini} dnd={_dnd} shape={ShapeRect} stage={_stageW} pointer={_k.Pointer}";
 
     /// <summary>The mouse pointer to show here: 0 arrow, 1 hand (something to click), 2 text cursor.</summary>
     public int CursorAt(float x, float y) => _k.HitAt(x, y) switch
@@ -91,7 +97,7 @@ sealed class IslandScene : IOverlayScene
         _ => 1,
     };
 
-    public bool Catches(float x, float y) => (HoverZone().Contains(x, y) && (_m.Mode == Mode.Expanded || ShapeRect.Contains(x, y))) || (_dragMaybe && DropZone().Contains(x, y));
+    public bool Catches(float x, float y) => _shyA > 0.5f && (HoverZone().Contains(x, y) && (_m.Mode == Mode.Expanded || ShapeRect.Contains(x, y))) || (_dragMaybe && DropZone().Contains(x, y));
 
     /// <summary>While something is being dragged from elsewhere, a roomier target so a small resting island is easy to drop on.</summary>
     SKRect DropZone() { var r = ShapeRect; if (_m.Side) { r.Inflate(40, 40); return r; } r.Inflate(40, 0); r.Top = 0; r.Bottom = MathF.Max(r.Bottom, 40); return r; }
@@ -140,6 +146,16 @@ sealed class IslandScene : IOverlayScene
             return r;
         }
         if (_m.Mode == Mode.Expanded) { r.Inflate(12, 12); r.Top = 0; }
+        return r;
+    }
+
+    /// <summary>Hidden until pointed at: how close the pointer must come for the island to show itself.</summary>
+    SKRect NearZone()
+    {
+        var r = ShapeRect;
+        r.Inflate(60, 40);
+        if (_m.Side) { if (_m.Edge == "left") r.Left = 0; else r.Right = _stageW; }
+        else r.Top = 0;
         return r;
     }
 
@@ -238,6 +254,15 @@ sealed class IslandScene : IOverlayScene
             else { if (_leftSince < 0) _leftSince = _now; if (_now - _leftSince >= 0.2) { _m.Close(); _leftSince = -1; } else timing = true; }
         }
         if (!_m.Allowed(_m.Panel) && _m.Mode == Mode.Expanded && _tabs.Keys.FirstOrDefault(_m.Allowed) is var first) _m.SelectTab(first);
+        // Hidden until pointed at: out of sight unless the pointer is near, it's open, or something is worth seeing
+        // (a pop-up, a live pill, a new message or the break reminder, a celebration, a file being dropped, typing).
+        bool shy = lk?.Shy == true;
+        bool show = !shy || _m.Mode == Mode.Expanded || _m.Q > 0.02f || _pinned || _hud != null || _pill != "" || _feed.Alert
+            || _compose.Focused || _party.Active || _dropping || (p.Inside && NearZone().Contains(p.X, p.Y));
+        float shyWas = _shyA;
+        _shyA = _k.Smooth(_shyA, show ? 1 : 0, 10);
+        if (MathF.Abs(_shyA - (show ? 1 : 0)) < 0.004f) _shyA = show ? 1 : 0;
+        if (_shyA != shyWas) timing = true;
 
         _compose.Step(_m.Panel, _now, _m.Mode == Mode.Expanded);
         float chNow = _compose.Height(_m.Panel) + (_compose.ChatMode(_m.Panel) ? 10000 : 0);
@@ -262,13 +287,44 @@ sealed class IslandScene : IOverlayScene
         float radius = _m.Radius;
         bool notch = _feed.Look?.Notch == true && !_m.Side;
         float flare = notch ? 10f * (1 - Math.Clamp(_m.Top.Value / 1f, 0, 1)) : 0;
+        var lk0 = _feed.Look;
+        // Frosted glass: Windows blurs what's behind the island's shape (the window's backdrop, see IslandBackdrop);
+        // the body turns partly see-through so it shows. Not on the 4 DIP slim bar, nor while it dances.
+        bool blur = lk0?.Blur == true && r.Height >= 8 && r.Width >= 8 && _shyA > 0.01f && _party.Wiggle == 0;
+        if (blur)
+        {
+            // The blur is a rounded rectangle: where the drawn shape has square corners (against the screen edge,
+            // under the notch's shoulders) it reaches past the window's edge, so only the shape's own curve shows.
+            var br = r; br.Inflate(-0.5f, -0.5f);
+            float ext = flare > 0.01f ? radius * flare / 10f : 0;
+            if (_m.Side) { if (_m.Edge == "left") br.Left -= radius; else br.Right += radius; }
+            else br.Top -= ext;
+            Backdrop = (br, MathF.Max(0, MathF.Min(radius - 0.5f, MathF.Min(br.Width, br.Height) / 2f)), _shyA);
+        }
+        else Backdrop = (SKRect.Empty, 0, 0);
+        if (_shyA <= 0.002f) { _animating = _party.Active; return; }   // hidden until pointed at: nothing to draw
+        int shyLayer = -1;
+        if (_shyA < 0.998f)
+        {
+            _shyPaint ??= new SKPaint();
+            _shyPaint.Color = SKColors.White.WithAlpha((byte)(255 * _shyA));
+            shyLayer = c.SaveLayer(_shyPaint);
+        }
         using var path = _m.Side ? SidePath(r, radius, _m.Edge == "left") : IslandPath(r, radius, flare);
         int danced = c.Save();
         if (_party.Wiggle != 0) c.RotateDegrees(_party.Wiggle, r.MidX, r.MidY);
         _party.DrawGlow(c, path);
         _k.AddHit(Hit.Body, r);
-        _k.FillP.Color = Kit.Fill;
+        _k.FillP.Color = blur ? Kit.A(Kit.Fill, lk0!.Themed ? 0xB4 : 0xC0) : Kit.Fill;
         c.DrawPath(path, _k.FillP);
+        if (blur && flare > 0.01f)
+        {
+            // The notch's shoulders sit outside the blur's rectangle: keep them solid.
+            using var body = new SKPath();
+            body.AddRoundRect(new SKRoundRect(new SKRect(r.Left, r.Top - radius, r.Right, r.Bottom), radius));
+            using var shoulders = path.Op(body, SKPathOp.Difference);
+            if (shoulders != null) { _k.FillP.Color = Kit.Fill; c.DrawPath(shoulders, _k.FillP); }
+        }
 
         c.Save();
         c.ClipPath(path, SKClipOperation.Intersect, true);
@@ -351,6 +407,7 @@ sealed class IslandScene : IOverlayScene
         }
         c.RestoreToCount(danced);
         _party.DrawBits(c);
+        if (shyLayer >= 0) c.RestoreToCount(shyLayer);
         _animating = _k.Animating || _party.Active;
     }
 

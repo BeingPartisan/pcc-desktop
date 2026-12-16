@@ -874,9 +874,9 @@
         <div class="setting-row">
           <div class="setting-text">
             <div class="setting-name">Hide when another app is in front</div>
-            <div class="setting-desc" data-fun="Full screen hides it for games, videos and presentations, so no photobombing. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case.">Full screen hides it for games, videos and presentations. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case.</div>
+            <div class="setting-desc" data-fun="Full screen hides it for games, videos and presentations, so no photobombing. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case. Until pointed at turns it into a ghost that only appears when your pointer wanders up there. Pop-ups, timers, calls and new messages still get through, because it’s shy, not rude.">Full screen hides it for games, videos and presentations. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case. Until pointed at keeps it invisible until the pointer comes near it; pop-ups, timers, calls and new messages still show.</div>
           </div>
-          <div class="setting-control"><div class="segmented" data-pref="islandHide"><button data-value="never" onclick="setPref('islandHide', 'never')">Never</button><button data-value="fullscreen" onclick="setPref('islandHide', 'fullscreen')">Full screen</button><button data-value="shrink" onclick="setPref('islandHide', 'shrink')">Shrink</button><button data-value="maximized" onclick="setPref('islandHide', 'maximized')">Maximised</button><button data-value="slim" class="native-only" onclick="setPref('islandHide', 'slim')">Slim strip</button></div></div>
+          <div class="setting-control"><div class="segmented" data-pref="islandHide"><button data-value="never" onclick="setPref('islandHide', 'never')">Never</button><button data-value="fullscreen" onclick="setPref('islandHide', 'fullscreen')">Full screen</button><button data-value="shrink" onclick="setPref('islandHide', 'shrink')">Shrink</button><button data-value="maximized" onclick="setPref('islandHide', 'maximized')">Maximised</button><button data-value="slim" class="native-only" onclick="setPref('islandHide', 'slim')">Slim strip</button><button data-value="hover" class="native-only" onclick="setPref('islandHide', 'hover')">Until pointed at</button></div></div>
         </div>
 
         <div class="setting-row native-only">
@@ -885,6 +885,22 @@
             <div class="setting-desc" data-fun="With Shrink or Slim strip: a running timer, a call or music keeps the full pill or notch over a maximised window. It shrinks again when they stop. Priorities.">With Shrink or Slim strip: a running timer, a call or music keeps the full pill or notch over a maximised window. It shrinks again when they stop.</div>
           </div>
           <div class="setting-control"><input id="pref-island-shrinkbusy" type="checkbox" class="switch" data-pref="islandShrinkBusy" onchange="setPref('islandShrinkBusy', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Island colours</div>
+            <div class="setting-desc" data-fun="Classic black is the clean look. My theme paints it in your PCC colours, because you have taste.">Classic is black and white. My theme uses your PCC colour theme.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandStyle"><button data-value="classic" onclick="setPref('islandStyle', 'classic')">Classic</button><button data-value="theme" onclick="setPref('islandStyle', 'theme')">My theme</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-blur">Blur behind it</label>
+            <div class="setting-desc" data-fun="Real Windows frosted glass behind the island. Fancy. Your wallpaper gets a soft-focus glow-up.">Windows' frosted-glass blur behind the island, so it's a little see-through.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-blur" type="checkbox" class="switch" data-pref="islandBlur" onchange="setPref('islandBlur', this.checked)" /></div>
         </div>
 
         <div class="setting-row native-only">

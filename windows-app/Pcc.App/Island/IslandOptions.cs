@@ -13,6 +13,10 @@ public sealed record IslandOptions
     public bool Shots { get; init; } = true;            // screenshots land on the Shelf
     /// <summary>With the Shrink / Slim rule: stay the full pill or notch while a timer, a call, an agent or music is on.</summary>
     public bool ShrinkBusy { get; init; } = true;
+    /// <summary>Hide rule "Until pointed at": invisible until the pointer comes near (pop-ups and live pills still show).</summary>
+    public bool HoverOnly { get; init; }
+    /// <summary>Frosted glass (Windows' own backdrop blur) behind the island's shape.</summary>
+    public bool Blur { get; init; }
     public string Pet { get; init; } = "off";        // off | cat | dog | bunny: a pixel pet on the resting island
     public string Rest { get; init; } = "strip";       // strip (NotchPixel's thin bar when nothing's up) | line (always says something)           // Caps Lock, Copied, mic, brightness, battery, Bluetooth
 }

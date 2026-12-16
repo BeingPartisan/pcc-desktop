@@ -148,12 +148,14 @@ sealed partial class SkiaIsland : IDisposable
     {
         var ih = _host.IslandCtl;
         PillLine? line = null;
+        bool alert = false;
         if (ih?.State is { } st)
         {
             try
             {
                 var v = Pcc.Core.Island.IslandModel.Build(st, Pcc.Core.Island.IslandMedia.None, ih.Update, ih.Nudge, DateTime.Now, Feed.ComposeMode);
                 if (!v.Idle && !v.Pill.ShowsTrack && v.Pill.Text != "") line = new PillLine(v.Pill.Text, v.Pill.Side, v.Pill.Pulse);
+                alert = v.Alert && line != null;
                 string key = string.Join("|", v.Modes.Select(m => m.Id + m.Label + m.Placeholder)) + "#" + string.Join("\n", v.Thread) + "#" + string.Join(",", v.NudgeChips) + Feed.ComposeMode + v.Capture;
                 if (key != _composeKey)
                 {
@@ -165,7 +167,7 @@ sealed partial class SkiaIsland : IDisposable
             }
             catch { }
         }
-        if (line != Feed.Line) { Feed.Line = line; Feed.Touch(); }
+        if (line != Feed.Line || alert != Feed.Alert) { Feed.Line = line; Feed.Alert = alert; Feed.Touch(); }
     }
 
     /// <summary>PCC's hide rules (from IslandHost): hidden by a rule or snoozed, over PCC itself, desktop in front.</summary>
@@ -220,14 +222,16 @@ sealed partial class SkiaIsland : IDisposable
     void UpdateLook()
     {
         var ih = _host.IslandCtl;
-        string look = "off", colors = "album"; bool bars = false;
+        string look = "off", colors = "album"; bool bars = false, themed = false;
         if (ih?.State is { } st)
         {
             if (st.TryGetProperty("musicLook", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.String && a.GetString() is { Length: > 0 } l) look = l;
             if (st.TryGetProperty("musicColors", out var b) && b.ValueKind == System.Text.Json.JsonValueKind.String && b.GetString() is { Length: > 0 } co) colors = co;
             bars = st.TryGetProperty("musicBars", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True;
+            themed = ApplyColours(st);
         }
-        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off", ih?.Options.Rest ?? "strip", _desktop, _mini, _mini && ih?.MiniSlim == true, _mini && ih?.MiniByRule == true && ih.Options.ShrinkBusy);
+        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off", ih?.Options.Rest ?? "strip", _desktop, _mini, _mini && ih?.MiniSlim == true, _mini && ih?.MiniByRule == true && ih.Options.ShrinkBusy,
+            ih?.Options.HoverOnly == true, ih?.Options.Blur == true, themed);
         bool want = _media.Current?.Playing == true && (bars || look != "off");
         if (want != _listening)
         {
@@ -236,6 +240,34 @@ sealed partial class SkiaIsland : IDisposable
         }
         Feed.Touch();
     }
+    /// <summary>Settings > Island colours: Classic (NotchPixel's black and white) or My theme (the dark version of
+    /// PCC's colour theme: body, text, accent). Shared by every island. True when the theme is in use.</summary>
+    static bool ApplyColours(System.Text.Json.JsonElement st)
+    {
+        static SKColor? Col(System.Text.Json.JsonElement o, string name) =>
+            o.ValueKind == System.Text.Json.JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String && SKColor.TryParse(v.GetString(), out var c) ? c.WithAlpha(255) : null;
+        bool themed = st.TryGetProperty("islandStyle", out var s) && s.ValueKind == System.Text.Json.JsonValueKind.String && s.GetString() == "theme"
+            && st.TryGetProperty("islandTheme", out var th) && th.ValueKind == System.Text.Json.JsonValueKind.Object && Col(th, "fill") != null;
+        if (!themed) { Kit.Fill = Kit.ClassicFill; Kit.Ink = Kit.ClassicInk; Kit.Accent = Kit.ClassicAccent; return false; }
+        var t = st.GetProperty("islandTheme");
+        var fill = Col(t, "fill")!.Value;
+        // Keep it readable whatever the theme: a dark body, light text, an accent that stands out from the body.
+        if (Luma(fill) > 0.18) fill = Kit.Lerp(fill, SKColors.Black, 0.7f);
+        var ink = Col(t, "ink") ?? Kit.ClassicInk;
+        if (Contrast(ink, fill) < 7) ink = Kit.ClassicInk;
+        var accent = Col(t, "accent") ?? Kit.ClassicAccent;
+        for (int i = 0; i < 6 && Contrast(accent, fill) < 3.5; i++) accent = Kit.Lerp(accent, SKColors.White, 0.25f);
+        Kit.Fill = fill; Kit.Ink = ink; Kit.Accent = accent;
+        return true;
+    }
+
+    static double Luma(SKColor c)
+    {
+        static double L(byte v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+        return 0.2126 * L(c.Red) + 0.7152 * L(c.Green) + 0.0722 * L(c.Blue);
+    }
+    static double Contrast(SKColor a, SKColor b) { double x = Luma(a), y = Luma(b); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
+
     public string Adapter => _overlay.Adapter;
 
     /// <summary>Runs something on the island's thread with its scene (dev commands).</summary>

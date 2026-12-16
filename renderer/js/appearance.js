@@ -67,6 +67,9 @@ const PREF_DEFAULTS = {
   islandShrinkBusy: true,     // with shrink / slim: stay full while a timer, call or music is on
   islandHide: 'shrink',       // when another app's window is in front: 'never' | 'fullscreen' (hide for full screen) |
                               // 'shrink' (that, and become a small handle over maximised windows) | 'maximized' (hide for both)
+                              // | 'slim' (a thin strip over maximised windows) | 'hover' (invisible until the pointer comes near; native only)
+  islandStyle: 'classic',     // 'classic' (black and white, like NotchPixel) | 'theme' (your colour theme; native only)
+  islandBlur: false,          // frosted glass behind the island (native only; NotchPixel's default look is solid)
   islandCapture: false,       // the island's text box (note, task, sum, remind); off unless wanted
   // The native app's island (PCC 3): where and how it shows. Electron PCC ignores these.
   islandEdge: 'top',          // 'top' | 'left' | 'right' (a small tab in the middle of a side edge)

@@ -12,11 +12,13 @@ namespace Pcc.App.Island2;
 sealed class Kit
 {
     // ---- theme (spec 3; default "black" theme, "white" accent) ----
-    public static readonly SKColor Fill = new(0x0B, 0x0B, 0x0C);
-    public static readonly SKColor Ink = new(0xEF, 0xED, 0xE8);        // k(): text
+    // Fill, Ink and Accent change with Settings > Island colours (My theme); Classic puts these back.
+    public static readonly SKColor ClassicFill = new(0x0B, 0x0B, 0x0C), ClassicInk = new(0xEF, 0xED, 0xE8), ClassicAccent = SKColors.White;
+    public static SKColor Fill = ClassicFill;
+    public static SKColor Ink = ClassicInk;                             // k(): text
     public static readonly SKColor Dark = new(0x0C, 0x0C, 0x0E);       // d(): dark ink on light chips
     public static readonly SKColor White = SKColors.White;              // W()
-    public static readonly SKColor Accent = SKColors.White;             // w()
+    public static SKColor Accent = ClassicAccent;                       // w()
     public static readonly SKColor Red = new(255, 69, 58);
     public static readonly SKColor Orange = new(255, 159, 10);
     public static readonly SKColor Blue = new(0x0A, 0x84, 0xFF);

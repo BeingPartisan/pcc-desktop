@@ -12,13 +12,32 @@
 </style>
 </head>
 <body>
-<video id="v" muted loop playsinline disablepictureinpicture></video>
+<video id="v" muted loop playsinline disablepictureinpicture crossorigin="anonymous"></video>
 <div id="dim"></div>
 <script>
   const v = document.getElementById('v'), dim = document.getElementById('dim');
   let src = '', want = false, spot = 0;
   function load() { if (!src) return; v.src = src; v.currentTime = spot; if (want) v.play().catch(() => {}); }
+  // Glass: while Desktop mode is on, a small snapshot of the screen every 2.5 s for its frosted cards,
+  // cropped and dimmed exactly like what's shown.
+  let glass = false, bright = 1, glassTimer = 0;
+  const snap = document.createElement('canvas');
+  function sendFrame() {
+    if (!glass || v.paused || v.readyState < 2 || !v.videoWidth) return;
+    const W = innerWidth, H = innerHeight, sw = 480, sh = Math.round(sw * H / W);
+    const s = Math.max(W / v.videoWidth, H / v.videoHeight), cw = W / s, ch = H / s;
+    snap.width = sw; snap.height = sh;
+    const g = snap.getContext('2d');
+    g.drawImage(v, (v.videoWidth - cw) / 2, (v.videoHeight - ch) / 2, cw, ch, 0, 0, sw, sh);
+    if (bright < 1) { g.fillStyle = `rgba(0,0,0,${1 - bright})`; g.fillRect(0, 0, sw, sh); }
+    try { chrome.webview.postMessage({ type: 'frame', url: snap.toDataURL('image/jpeg', 0.72), w: sw, h: sh }); } catch (e) {}
+  }
+  function glassTick(on) { clearInterval(glassTimer); glassTimer = 0; if (on && glass) { glassTimer = setInterval(sendFrame, 2500); setTimeout(sendFrame, 300); } }
+  v.addEventListener('playing', () => glassTick(true));
+  v.addEventListener('pause', () => glassTick(false));
   lw.onConfig(c => {
+    bright = Number(c.brightness) || 1;
+    if (!!c.glass !== glass) { glass = !!c.glass; glassTick(!v.paused); }
     dim.style.opacity = String(1 - (Number(c.brightness) || 1));
     if (c.src !== src) { src = c.src; spot = 0; load(); }
   });

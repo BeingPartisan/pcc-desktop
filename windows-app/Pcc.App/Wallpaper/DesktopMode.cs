@@ -98,7 +98,7 @@ sealed class DesktopMode : IDisposable
     {
         if (gen != _gen || _win != layer) return;
         layer.Post("desk-layout", Layout());
-        if (_wallpaper != null) layer.Post("desk-wallpaper", _wallpaper); else CheckWallpaper();
+        if ((_liveFrame ?? _wallpaper) is { } wp) layer.Post("desk-wallpaper", wp); else CheckWallpaper();
         if (_state is { } st) layer.Post("desk-state", st);
         layer.Post("desk-media", _feed.Media());
         layer.Post("desk-cover", _feed.Cover);
@@ -185,7 +185,16 @@ sealed class DesktopMode : IDisposable
         if (source == _wallpaperSource) return;
         _wallpaperSource = source;
         _wallpaper = found is { } f ? await Task.Run(() => WallpaperPicture.SmallCopy(f)) : null;
-        _win?.Post("desk-wallpaper", _wallpaper);
+        if (_liveFrame == null) _win?.Post("desk-wallpaper", _wallpaper);
+    }
+
+    // The live wallpaper's latest frame, for the cards' glass (null: the wallpaper picture again).
+    object? _liveFrame;
+    public void SetLiveFrame(object? frame)
+    {
+        if (frame == null && _liveFrame == null) return;
+        _liveFrame = frame;
+        if (frame != null || _wallpaper != null) _win?.Post("desk-wallpaper", frame ?? _wallpaper);
     }
 
     public void Dispose() { _enabled = false; Destroy(); }

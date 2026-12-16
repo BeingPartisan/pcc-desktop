@@ -26,6 +26,7 @@ svg{fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stro
 .glass{position:relative; isolation:isolate; overflow:hidden; border-radius:var(--radius);}
 .glass::before{content:''; position:absolute; inset:-48px; z-index:-2;
   background-image:var(--wp-img); background-size:var(--wp-size); background-repeat:var(--wp-repeat);
+  transition:background-image .9s ease;   /* a live wallpaper sends a new frame every few seconds: fade, don't jump */
   background-position:calc(var(--wp-x) - var(--px, 0px) + 48px) calc(var(--wp-y) - var(--py, 0px) + 48px);
   filter:blur(28px) saturate(1.6) brightness(.78); will-change:transform;}
 .glass::after{content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit;

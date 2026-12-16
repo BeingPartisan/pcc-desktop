@@ -43,6 +43,7 @@ public sealed class WallpaperFeatures : IDisposable
         _viz = new Visualizer(paths, log, _feed);
         _live = new LiveWallpaper(paths, log, _feed);
         _viz.Joined += () => _live.Sink();   // the visualiser joined at the bottom: the video goes back under it
+        _live.Frame += f => OnUi(() => _desktop.SetLiveFrame(f));
 
         bridge.Handle("desktopConfigure", a =>
         {
@@ -50,7 +51,7 @@ public sealed class WallpaperFeatures : IDisposable
             {
                 bool enabled = c.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.True;
                 string? icons = c.TryGetProperty("icons", out var ic) && ic.ValueKind == JsonValueKind.String ? ic.GetString() : null;
-                OnUi(() => { if (enabled) Watch(); _desktop.Configure(enabled, icons); });
+                OnUi(() => { if (enabled) Watch(); _desktop.Configure(enabled, icons); _live.SetGlass(enabled); });
             }
             return new { ok = true };
         });

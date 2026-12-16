@@ -126,7 +126,7 @@ sealed class LiveWallpaper : IDisposable
             _mapped = "yes";
         }
         string src = $"https://livewall.pcc/v{File.GetLastWriteTimeUtc(_file).Ticks}{Path.GetExtension(_file).ToLowerInvariant()}";
-        l.Post("lw-config", new { src, brightness = _brightness });
+        l.Post("lw-config", new { src, brightness = _brightness, glass = _glass });
     }
 
     void Serve(CoreWebView2 web, CoreWebView2WebResourceRequestedEventArgs e)
@@ -146,9 +146,9 @@ sealed class LiveWallpaper : IDisposable
                 if (m.Groups[1].Value == "" && m.Groups[2].Value != "") { from = Math.Max(0, len - long.Parse(m.Groups[2].Value)); to = len - 1; }
                 fs.Position = from;
                 e.Response = web.Environment.CreateWebResourceResponse(new Slice(fs, to - from + 1), 206, "Partial Content",
-                    $"Content-Type: {type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {from}-{to}/{len}\r\nContent-Length: {to - from + 1}");
+                    $"Content-Type: {type}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: https://{Pcc.App.Dashboard.DashboardWindow.Host}\r\nContent-Range: bytes {from}-{to}/{len}\r\nContent-Length: {to - from + 1}");
             }
-            else e.Response = web.Environment.CreateWebResourceResponse(fs, 200, "OK", $"Content-Type: {type}\r\nAccept-Ranges: bytes\r\nContent-Length: {len}");
+            else e.Response = web.Environment.CreateWebResourceResponse(fs, 200, "OK", $"Content-Type: {type}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: https://{Pcc.App.Dashboard.DashboardWindow.Host}\r\nContent-Length: {len}");
         }
         catch (Exception ex) { _log.Warn("wallpaper", "Live wallpaper: couldn't read the video: " + ex.Message); e.Response = web.Environment.CreateWebResourceResponse(null, 404, "Not Found", ""); }
     }
@@ -197,9 +197,22 @@ sealed class LiveWallpaper : IDisposable
         }
     }
 
+    // Desktop mode's frosted cards blur what's behind them. Over a video that's the video, so while Desktop
+    // mode is on the page sends a small snapshot of the screen every few seconds (NotchPixel's
+    // "Wallpaper glass" does the same with its live wallpaper). null = back to the picture.
+    bool _glass;
+    public event Action<object?>? Frame;
+    public void SetGlass(bool on) { if (on == _glass) return; _glass = on; SendConfig(); if (!on) Frame?.Invoke(null); }
+
     void OnPageMessage(JsonElement m)
     {
         string type = m.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+        if (type == "frame")
+        {
+            if (_glass && m.TryGetProperty("url", out var fu) && fu.GetString() is { Length: > 0 } url)
+                Frame?.Invoke(new { url, w = m.TryGetProperty("w", out var fw) ? fw.GetInt32() : 0, h = m.TryGetProperty("h", out var fh) ? fh.GetInt32() : 0, fit = "stretch" });
+            return;
+        }
         if (type == "error") { Status = "can't play this video"; _log.Warn("wallpaper", "Live wallpaper: the video won't play (code " + (m.TryGetProperty("code", out var c) ? c.ToString() : "?") + ")"); }
         else if (type == "playing") { Status = "playing"; _log.Info("wallpaper", $"Live wallpaper: playing ({(m.TryGetProperty("w", out var w) ? w.ToString() : "?")}x{(m.TryGetProperty("h", out var h) ? h.ToString() : "?")})"); }
     }
@@ -212,6 +225,7 @@ sealed class LiveWallpaper : IDisposable
         _layer?.Dispose();
         _layer = null; _playing = false; _released = false; _mapped = "";
         WatchCover(false);
+        Frame?.Invoke(null);
     }
 
     public string Describe() => $"{Status}; file={(_file == "" ? "none" : Path.GetFileName(_file))} brightness={_brightness:0.00} batteryPause={_batteryPause} front={_feed.Front} embedded={_layer?.Embedded ?? false}";

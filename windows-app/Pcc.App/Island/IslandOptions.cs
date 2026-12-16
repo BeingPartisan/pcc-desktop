@@ -11,6 +11,8 @@ public sealed record IslandOptions
     public string[] Tabs { get; init; } = DefaultTabs;
     public static readonly string[] DefaultTabs = ["web", "notifications", "shelf", "clipboard", "launcher", "phone", "call"];   // Agents is opt-in, like NotchPixel
     public bool Shots { get; init; } = true;            // screenshots land on the Shelf
+    /// <summary>With the Shrink / Slim rule: stay the full pill or notch while a timer, a call, an agent or music is on.</summary>
+    public bool ShrinkBusy { get; init; } = true;
     public string Pet { get; init; } = "off";        // off | cat | dog | bunny: a pixel pet on the resting island
     public string Rest { get; init; } = "strip";       // strip (NotchPixel's thin bar when nothing's up) | line (always says something)           // Caps Lock, Copied, mic, brightness, battery, Bluetooth
 }

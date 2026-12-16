@@ -242,20 +242,42 @@ public sealed class Host
     }
 
     // What PCC itself is using, in the same rows as Electron PCC's Settings > Performance.
+    // CPU is the share of the whole PC (all cores) since the last call, like Task Manager.
+    readonly System.Collections.Generic.Dictionary<int, TimeSpan> _perfCpu = new();
+    DateTime _perfAt = DateTime.MinValue;
+
     object[] PerfUsage()
     {
+        var now = DateTime.UtcNow;
+        double secs = _perfAt == DateTime.MinValue ? 0 : (now - _perfAt).TotalSeconds;
+        _perfAt = now;
+        var seen = new System.Collections.Generic.HashSet<int>();
+        double Cpu(System.Diagnostics.Process p)
+        {
+            try
+            {
+                var t = p.TotalProcessorTime; seen.Add(p.Id);
+                double v = 0;
+                if (secs > 0.2 && _perfCpu.TryGetValue(p.Id, out var was))
+                    v = Math.Max(0, (t - was).TotalSeconds / secs / Environment.ProcessorCount * 100);
+                _perfCpu[p.Id] = t;
+                return v;
+            }
+            catch { return 0; }
+        }
         var me = System.Diagnostics.Process.GetCurrentProcess();
-        var rows = new System.Collections.Generic.List<object> { new { name = "Island", cpu = 0.0, memoryMB = (int)(me.WorkingSet64 / 1048576) } };
+        var rows = new System.Collections.Generic.List<object> { new { name = "Island", cpu = Math.Round(Cpu(me), 1), memoryMB = (int)(me.WorkingSet64 / 1048576) } };
         try
         {
             if (_dash?.WebProcessIds() is { } ids)
             {
-                long ws = 0;
-                foreach (var id in ids) { try { ws += System.Diagnostics.Process.GetProcessById(id).WorkingSet64; } catch { } }
-                rows.Insert(0, new { name = "PCC window", cpu = 0.0, memoryMB = (int)(ws / 1048576) });
+                long ws = 0; double cpu = 0;
+                foreach (var id in ids) { try { var p = System.Diagnostics.Process.GetProcessById(id); ws += p.WorkingSet64; cpu += Cpu(p); } catch { } }
+                rows.Insert(0, new { name = "PCC window", cpu = Math.Round(cpu, 1), memoryMB = (int)(ws / 1048576) });
             }
         }
         catch { }
+        foreach (var k in new System.Collections.Generic.List<int>(_perfCpu.Keys)) if (!seen.Contains(k)) _perfCpu.Remove(k);
         return rows.ToArray();
     }
 

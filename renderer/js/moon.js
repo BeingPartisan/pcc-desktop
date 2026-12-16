@@ -1379,7 +1379,7 @@ function renderMoonChatSide(){
 
 /* ----- Planner > Notes: a list and an editor ----- */
 let moonNoteSel = null, moonNoteQ = '', moonNoteSave = 0;
-function moonNoteWords(n){ const b = (n.body || '').trim(); return b ? b.split(/\s+/).length : 0; }
+function moonNoteWords(n){ const b = (n.body || '').replace(/^(\[[ xX]\] ?|[-*] )/gm, '').replace(/\*\*/g, '').trim(); return b ? b.split(/\s+/).length : 0; }
 function moonNotesList(){
   const el = document.getElementById('m-nitems');
   if(!el) return;
@@ -1410,14 +1410,7 @@ function renderMoonNotes(){
       setTimeout(() => { const ti = document.querySelector('#card-notes .m-ntitle'); if(ti) ti.focus(); }, 30);
       return;
     }
-    if(t.dataset.nfmt){
-      const ta = document.querySelector('#card-notes .m-nbody'); if(!ta) return;
-      const a = ta.selectionStart, z = ta.selectionEnd, v = ta.value, sel = v.slice(a, z), nl = a && v[a - 1] !== '\n' ? '\n' : '';
-      const ins = t.dataset.nfmt === 'b' ? `**${sel || 'bold'}**` : t.dataset.nfmt === 'list' ? `${nl}- ${sel}` : `${nl}[ ] ${sel}`;
-      ta.value = v.slice(0, a) + ins + v.slice(z); ta.focus(); ta.selectionStart = ta.selectionEnd = a + ins.length;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      return;
-    }
+    if(t.dataset.nfmt){ moonNformat(t.dataset.nfmt); return; }
     if(t.dataset.ndel) moonTwoClick(t, 'Delete for good?', () => { state.notes = state.notes.filter(n => n.id !== moonNoteSel); Store.set('notes', state.notes); moonNoteSel = null; renderNotes(); });
   });
   if(!x) return;
@@ -1429,7 +1422,8 @@ function renderMoonNotes(){
       if(!el.matches('.m-ntitle,.m-nbody')) return;
       const n = state.notes.find(z => z.id === moonNoteSel); if(!n) return;
       const field = el.matches('.m-ntitle') ? 'title' : 'body';
-      n[field] = el.value;
+      if(field === 'body'){ moonNfix(el); moonNsnap(el); }
+      n[field] = field === 'body' ? moonNoteMd(el) : el.value;
       const sv = document.getElementById('m-nsaved'); if(sv){ sv.textContent = 'Saving…'; sv.classList.add('busy'); }
       moonNoteMeta();
       clearTimeout(moonNoteSave);
@@ -1442,11 +1436,150 @@ function renderMoonNotes(){
     <div class="m-nlist"><div class="m-nlist-top"><input class="m-nsearch" type="search" placeholder="Search notes" aria-label="Search notes" value="${esc(moonNoteQ)}"><button type="button" class="btn btn-primary" data-nnew="1">New</button></div><div id="m-nitems"></div></div>
     <div class="m-ned">${n ? `<div class="m-ntools"><button type="button" data-nfmt="b" title="Bold"><b>B</b></button><button type="button" data-nfmt="list" title="List">• List</button><button type="button" data-nfmt="check" title="To-do">☐ To-do</button><span class="m-nsaved" id="m-nsaved">Saved</span></div>
       <input class="m-ntitle" value="${esc(n.title)}" placeholder="Untitled" aria-label="Title">
-      <textarea class="m-nbody" placeholder="${esc(say('Write something.', 'Start typing. Genius happens here. Sometimes.'))}" aria-label="Note">${esc(n.body || '')}</textarea>
+      <div class="m-nbody" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="true" data-ph="${esc(say('Write something.', 'Start typing. Genius happens here. Sometimes.'))}" aria-label="Note">${moonNoteHtml(n.body || '')}</div>
       <div class="m-nmeta" id="m-nmeta"><span class="m-nwords"></span><span>${n.updatedAt ? 'Changed ' + esc(describeAgo(n.updatedAt)) : ''}</span><button type="button" class="btn m-danger" data-ndel="1">Delete</button></div>`
       : `<div class="m-mread-empty"><p>${esc(say('No note open. Make one with New.', 'No note open. Hit New and let the genius flow.'))}</p></div>`}</div></div>`;
   moonNotesList(); moonNoteMeta();
+  const ed = x.querySelector('.m-nbody');
+  if(ed){ moonNfix(ed); moonNundo = { stack: [], redo: [], cur: { md: moonNoteMd(ed), caret: 0 }, t: 0 }; }
 }
+
+/* The note editor: what you see is formatted (bold, bullets, tick boxes), what's saved stays plain text
+   (**bold**, "- " and "[ ] " / "[x] " lines), so the old look and the phone read it as before.
+   It keeps its own undo history: the buttons change the page in ways the browser's own undo can't follow. */
+let moonNundo = null;
+function moonNinline(t){ return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
+function moonNoteHtml(md){
+  return String(md).split('\n').map(line => {
+    let m;
+    if((m = line.match(/^\[( |x|X)\] ?(.*)$/))) return `<div class="m-nck${m[1] === ' ' ? '' : ' done'}"><span class="m-nbox" contenteditable="false"></span>${moonNinline(m[2]) || '<br>'}</div>`;
+    if((m = line.match(/^[-*] (.*)$/))) return `<div class="m-nli">${moonNinline(m[1]) || '<br>'}</div>`;
+    return `<div>${moonNinline(line) || '<br>'}</div>`;
+  }).join('');
+}
+function moonNinlineMd(node){
+  let out = '';
+  node.childNodes.forEach(c => {
+    if(c.nodeType === 3){ out += c.nodeValue.replace(/\u00a0/g, ' '); return; }
+    if(c.nodeType !== 1 || c.classList.contains('m-nbox')) return;
+    if(c.tagName === 'BR'){ out += '\n'; return; }
+    const inner = moonNinlineMd(c);
+    const bold = /^(B|STRONG)$/.test(c.tagName) || (c.tagName === 'SPAN' && parseInt(c.style.fontWeight, 10) >= 600);
+    out += bold && inner.trim() ? `**${inner}**` : inner;
+  });
+  return out;
+}
+function moonNoteMd(ed){
+  return [...ed.childNodes].map(b => {
+    const text = b.nodeType === 3 ? b.nodeValue : moonNinlineMd(b).replace(/\n$/, '');
+    const cls = b.nodeType === 1 ? b.classList : null;
+    const pre = cls && cls.contains('m-nck') ? (cls.contains('done') ? '[x] ' : '[ ] ') : cls && cls.contains('m-nli') ? '- ' : '';
+    return text.split('\n').map((l, i) => (i ? '' : pre) + l).join('\n');
+  }).join('\n').replace(/\*\*\*\*/g, '');
+}
+// Keeps the editor as one block per line, each to-do with its box.
+function moonNfix(ed){
+  [...ed.childNodes].forEach(c => {
+    if(c.nodeType === 3 ? !c.nodeValue.length : c.nodeType !== 1){ if(c.nodeType !== 1) c.remove(); return; }
+    if(c.nodeType === 3 || c.tagName !== 'DIV'){ const d = document.createElement('div'); c.replaceWith(d); d.appendChild(c); }
+  });
+  if(!ed.firstChild) ed.innerHTML = '<div><br></div>';
+  [...ed.children].forEach(b => {
+    const box = b.querySelector(':scope > .m-nbox');
+    if(b.classList.contains('m-nck') && !box) b.insertAdjacentHTML('afterbegin', '<span class="m-nbox" contenteditable="false"></span>');
+    if(!b.classList.contains('m-nck') && box) box.remove();
+    b.querySelectorAll('.m-nbox').forEach(x => { if(x !== b.firstChild) x.remove(); });
+  });
+  ed.classList.toggle('m-nempty', ed.children.length === 1 && !ed.textContent.length && !ed.firstChild.classList.length);
+}
+function moonNcaret(ed){
+  const s = getSelection(); if(!s.rangeCount || !ed.contains(s.anchorNode)) return null;
+  const r = document.createRange(); r.selectNodeContents(ed); r.setEnd(s.getRangeAt(0).endContainer, s.getRangeAt(0).endOffset);
+  return moonNlen(r.cloneContents());
+}
+function moonNlen(frag){ let n = 0, blocks = 0; frag.childNodes.forEach(c => { if(c.nodeType === 1 && c.tagName === 'DIV'){ blocks++; n += c.textContent.length; } else n += c.textContent.length; }); return n + Math.max(0, blocks - 1); }
+function moonNsetCaret(ed, pos){
+  if(pos == null) return;
+  const blocks = [...ed.children]; let n = 0;
+  for(let i = 0; i < blocks.length; i++){
+    const b = blocks[i], len = b.textContent.length;
+    if(pos <= n + len || i === blocks.length - 1){
+      let left = Math.min(pos - n, len);
+      const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let t, node = null, off = 0;
+      while((t = w.nextNode())){ if(left <= t.length){ node = t; off = left; break; } left -= t.length; }
+      const r = document.createRange();
+      if(node) r.setStart(node, off); else { r.selectNodeContents(b); r.collapse(false); }
+      r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      return;
+    }
+    n += len + 1;
+  }
+}
+// Undo history: a step is saved after a short pause in typing, or before each button.
+function moonNsnap(ed, now){
+  const u = moonNundo; if(!u) return;
+  clearTimeout(u.t);
+  const take = () => { const md = moonNoteMd(ed); if(md === u.cur.md) { u.cur.caret = moonNcaret(ed) ?? u.cur.caret; return; } u.stack.push(u.cur); if(u.stack.length > 200) u.stack.shift(); u.redo = []; u.cur = { md, caret: moonNcaret(ed) ?? 0 }; };
+  if(now) take(); else u.t = setTimeout(take, 400);
+}
+function moonNhistory(ed, back){
+  const u = moonNundo; if(!u) return;
+  moonNsnap(ed, true);
+  const from = back ? u.stack : u.redo, to = back ? u.redo : u.stack;
+  if(!from.length) return;
+  to.push(u.cur); u.cur = from.pop();
+  ed.innerHTML = moonNoteHtml(u.cur.md); moonNfix(ed); moonNsetCaret(ed, u.cur.caret);
+  moonNsave(ed);
+}
+function moonNsave(ed){
+  const n = state.notes.find(z => z.id === moonNoteSel); if(!n) return;
+  n.body = moonNoteMd(ed);
+  const sv = document.getElementById('m-nsaved'); if(sv){ sv.textContent = 'Saving…'; sv.classList.add('busy'); }
+  moonNoteMeta(); clearTimeout(moonNoteSave);
+  moonNoteSave = setTimeout(() => { updateNote(n.id, 'body', n.body); const s2 = document.getElementById('m-nsaved'); if(s2){ s2.textContent = 'Saved'; s2.classList.remove('busy'); } moonNotesList(); }, 600);
+}
+// The buttons: Bold toggles like any editor; List and To-do switch the lines you're on, and back off if they're already that.
+function moonNformat(kind){
+  const ed = document.querySelector('#card-notes .m-nbody'); if(!ed) return;
+  if(!ed.contains(getSelection().anchorNode)){ ed.focus(); moonNsetCaret(ed, moonNoteMd(ed).length); }
+  moonNfix(ed); moonNsnap(ed, true);
+  if(kind === 'b'){ document.execCommand('styleWithCSS', false, false); document.execCommand('bold'); return; }
+  const caret = moonNcaret(ed), r = getSelection().getRangeAt(0);
+  const blocks = [...ed.children].filter(b => r.intersectsNode(b));
+  const cls = kind === 'list' ? 'm-nli' : 'm-nck';
+  const off = blocks.length && blocks.every(b => b.classList.contains(cls));
+  blocks.forEach(b => { b.classList.remove('m-nli', 'm-nck', 'done'); if(!off) b.classList.add(cls); });
+  moonNfix(ed); moonNsetCaret(ed, caret);
+  moonNsnap(ed, true); moonNsave(ed);
+}
+document.addEventListener('keydown', (e) => {
+  const ed = e.target.closest && e.target.closest('#card-notes .m-nbody'); if(!ed) return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if(mod && k === 'z'){ e.preventDefault(); moonNhistory(ed, !e.shiftKey); return; }
+  if(mod && k === 'y'){ e.preventDefault(); moonNhistory(ed, false); return; }
+  if(mod && k === 'b'){ e.preventDefault(); moonNformat('b'); return; }
+  if(e.key === 'Enter' && !e.shiftKey){
+    const s = getSelection(), b = s.anchorNode && [...ed.children].find(x => x.contains(s.anchorNode));
+    if(b && (b.classList.contains('m-nli') || b.classList.contains('m-nck'))){
+      if(!b.textContent.length){ e.preventDefault(); moonNsnap(ed, true); b.classList.remove('m-nli', 'm-nck', 'done'); moonNfix(ed); moonNsave(ed); return; }   // Enter on an empty bullet ends the list
+      setTimeout(() => { const s2 = getSelection(), nb = s2.anchorNode && [...ed.children].find(x => x.contains(s2.anchorNode)); if(nb && nb !== b) nb.classList.remove('done'); moonNfix(ed); }, 0);
+    }
+  }
+});
+document.addEventListener('beforeinput', (e) => {
+  const ed = e.target.closest && e.target.closest('#card-notes .m-nbody'); if(!ed) return;
+  if(e.inputType === 'historyUndo' || e.inputType === 'historyRedo'){ e.preventDefault(); moonNhistory(ed, e.inputType === 'historyUndo'); }
+});
+document.addEventListener('paste', (e) => {
+  const ed = e.target.closest && e.target.closest('#card-notes .m-nbody'); if(!ed) return;
+  e.preventDefault(); moonNsnap(ed, true);
+  document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain'));
+});
+document.addEventListener('mousedown', (e) => {
+  if(e.target.closest && e.target.closest('#card-notes .m-ntools button')) e.preventDefault();   // keep the selection in the note
+  const box = e.target.closest && e.target.closest('#card-notes .m-nbody .m-nbox');
+  if(box){ e.preventDefault(); const ed = box.closest('.m-nbody'); moonNsnap(ed, true); box.parentElement.classList.toggle('done'); moonNsnap(ed, true); moonNsave(ed); }
+});
 
 /* ----- Planner > Flashcards: decks as cards, a progress line, keys 1 and 3 ----- */
 function renderMoonDecks(){

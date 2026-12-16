@@ -13,7 +13,7 @@ sealed record HudSnap(string Kind, float Level, bool Muted, NoticeSnap? Notice, 
 
 sealed record PillLine(string Text, string Side, bool Pulse);
 
-sealed record PccLookSnap(string Look, string Colors, bool Bars, bool Notch, SKColor[] Album, string Pet = "off", string Rest = "strip", bool Desktop = false, bool Mini = false, bool Slim = false);
+sealed record PccLookSnap(string Look, string Colors, bool Bars, bool Notch, SKColor[] Album, string Pet = "off", string Rest = "strip", bool Desktop = false, bool Mini = false, bool Slim = false, bool StayBusy = false);
 
 sealed class PccLook
 {

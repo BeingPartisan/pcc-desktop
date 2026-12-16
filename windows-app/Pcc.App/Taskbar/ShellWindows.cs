@@ -280,6 +280,15 @@ internal static class ShellWindows
         }
     }
 
+    /// <summary>One of PCC's own helper windows (its taskbars, previews, menus), not the dashboard. Clicking
+    /// PCC's bar can make it the front window, because it shares a thread with the dashboard.</summary>
+    public static bool IsPccChrome(IntPtr h)
+    {
+        if (h == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(h, out var pid);
+        return pid == Self && !(ClassOf(h).StartsWith("HwndWrapper") && Title(h) == "PCC");
+    }
+
     public static void Minimise(IntPtr h) => ShowWindow(h, 6 /* SW_MINIMIZE */);
     public static void Close(IntPtr h) => PostMessage(h, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
 

@@ -468,6 +468,7 @@ internal sealed class TaskbarHost
         _preview?.HideNow(); SetPreviewFor(null);
         if (b == MouseButton.Middle || a.Windows.Count == 0) { ShellWindows.Launch(a.Launch); return; }
         var fg = ShellWindows.GetForegroundWindow();
+        if (ShellWindows.IsPccChrome(fg)) fg = _realFront;   // the click made PCC's own bar the front window
         int at = a.Windows.FindIndex(w => w.Handle == fg);
         if (a.Windows.Count == 1)
         {
@@ -643,11 +644,19 @@ internal sealed class TaskbarHost
 
     // Tucks away while a maximised or full-screen window is in front on the main screen; the pointer
     // at the bottom edge brings it back.
+    IntPtr _realFront;   // the last front window that wasn't one of PCC's bars or menus
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+
     void StepTuck()
     {
         if (_win == null) return;
         string front = Foreground.Current;
         var fg = ShellWindows.GetForegroundWindow();
+        if (!ShellWindows.IsPccChrome(fg)) _realFront = fg;
+        else fg = _realFront;
+        // PCC's own window, maximised, gets the same treatment as any other maximised window.
+        if (front == "self" && fg != IntPtr.Zero && IsZoomed(fg)) front = "maximized";
         var screens = Monitors.ForTaskbar();
         if (screens.Count == 0) return;
         var frontOn = Monitors.ScreenOf(fg, screens).Key;

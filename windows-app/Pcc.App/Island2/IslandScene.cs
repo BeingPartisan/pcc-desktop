@@ -186,7 +186,9 @@ sealed class IslandScene : IOverlayScene
         string pill = call is { InCall: true } ? "call"
             : ag != null && ag.Sessions.Any(s => s.State is AgentState.Working or AgentState.Waiting) ? "agent"
             : tmr is { Running: true } ? "timer" : "";
-        if (lk?.Mini == true) pill = "";
+        // "Stay full while something's on": a timer, call or agent pill, or music playing, keeps the full island over a maximised window.
+        bool busy = lk?.StayBusy == true && (pill != "" || media?.Playing == true);
+        if (lk?.Mini == true && !busy) pill = "";
         if (pill != _pill)
         {
             _pill = pill;
@@ -197,7 +199,7 @@ sealed class IslandScene : IOverlayScene
         if (_pill == "timer") _animating = true;
         if (_hud != null) _animating = true;
         // Mini (over PCC itself / shrink rule): the slim bar, a small handle with the music look, or the strip.
-        string mini = lk?.Mini != true || _hud != null ? ""
+        string mini = lk?.Mini != true || _hud != null || busy ? ""
             : lk.Slim ? "slim"
             : media?.Playing == true && lk.Look != "off" ? "handle" : "strip";
         if (mini != _m.Mini) { _m.Mini = mini; _m.Refresh(); }

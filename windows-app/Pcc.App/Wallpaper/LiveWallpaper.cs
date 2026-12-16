@@ -48,6 +48,18 @@ sealed class LiveWallpaper : IDisposable
     }
 
     public void FrontChanged() => Apply();
+
+    // What covers the desktop can change without the front window changing kind (minimising one of two
+    // maximised windows, say), so look again every second while there's a video.
+    System.Windows.Threading.DispatcherTimer? _watch;
+    void WatchCover(bool on)
+    {
+        if (!on) { _watch?.Stop(); return; }
+        _watch ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _watch.Tick -= OnWatch; _watch.Tick += OnWatch;
+        _watch.Start();
+    }
+    void OnWatch(object? s, EventArgs e) => Apply();
     public void PowerChanged() => Apply();
     public void ScreenChanged() { if (_layer != null && PrimaryScreen.Get().Key != _screen.Key) Rebuild("a screen change"); }
     public void Rebuild(string why) { if (!On) return; _log.Info("wallpaper", $"Live wallpaper: rebuilding after {why}"); _retries = 0; Destroy(); Create(); }
@@ -72,6 +84,7 @@ sealed class LiveWallpaper : IDisposable
         _creating = false;
         if (!layer.Alive) { Status = "no window"; return; }
         _layer = layer;
+        WatchCover(true);
         _mapped = "";
         layer.Message += OnPageMessage;
         layer.PageLoaded += () => Loaded(layer, gen);
@@ -157,7 +170,7 @@ sealed class LiveWallpaper : IDisposable
     {
         var l = _layer;
         if (l == null || !l.Loaded || !l.Embedded) return;
-        bool covered = _feed.Front is "maximized" or "fullscreen";
+        bool covered = _feed.Front == "fullscreen" || Pcc.App.Platform.Foreground.MainScreenCovered();
         bool battery = _batteryPause && SystemParameters.PowerLineStatus == PowerLineStatus.Offline;
         bool play = On && !covered && !battery;
         if (play == _playing && !force) return;
@@ -198,6 +211,7 @@ sealed class LiveWallpaper : IDisposable
         _retryTimer?.Stop(); _letGo?.Stop();
         _layer?.Dispose();
         _layer = null; _playing = false; _released = false; _mapped = "";
+        WatchCover(false);
     }
 
     public string Describe() => $"{Status}; file={(_file == "" ? "none" : Path.GetFileName(_file))} brightness={_brightness:0.00} batteryPause={_batteryPause} front={_feed.Front} embedded={_layer?.Embedded ?? false}";

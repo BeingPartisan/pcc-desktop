@@ -47,6 +47,8 @@ public sealed class IslandHost
     public event Action<bool, bool, bool>? RulesChanged;
     /// <summary>The new island's mini rest is the slim 220 x 4 bar (a maximised window with the "slim" rule).</summary>
     public bool MiniSlim { get; private set; }
+    /// <summary>Mini because of the Shrink / Slim rule (a maximised window), not because PCC itself is in front.</summary>
+    public bool MiniByRule { get; private set; }
     bool _showMedia = true, _breaks = true, _allScreens;
     string _position = "center", _hide = "fullscreen";
     int _breakMinutes = 90;
@@ -98,6 +100,7 @@ public sealed class IslandHost
                 ? tb.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray()
                 : IslandOptions.DefaultTabs,
             Pet = S(c, "pet", "off") is "cat" or "dog" or "bunny" ? S(c, "pet", "off") : "off",
+            ShrinkBusy = B(c, "shrinkBusy", true),
         };
         if (!_breaks) { _activeMinutes = 0; SetNudge(null); }
         if (_phone != null) _phone.RemoteAllowed = B(c, "phoneRemote", false);
@@ -347,6 +350,7 @@ public sealed class IslandHost
         if (front == "self" && !_dashActive()) return;   // the island itself in front doesn't count
         bool shrink = _hide is "shrink" or "slim" && front == "maximized";
         MiniSlim = _hide == "slim" && shrink;
+        MiniByRule = shrink;
         // Over PCC itself it's just a handle: everything it shows is in the app anyway.
         RulesChanged?.Invoke(hide || IsSnoozed, front == "self" || shrink, front == "desktop");
     }

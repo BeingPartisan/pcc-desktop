@@ -227,7 +227,7 @@ sealed partial class SkiaIsland : IDisposable
             if (st.TryGetProperty("musicColors", out var b) && b.ValueKind == System.Text.Json.JsonValueKind.String && b.GetString() is { Length: > 0 } co) colors = co;
             bars = st.TryGetProperty("musicBars", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True;
         }
-        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off", ih?.Options.Rest ?? "strip", _desktop, _mini, _mini && ih?.MiniSlim == true);
+        Feed.Look = new PccLookSnap(look, colors, bars, ih?.Notch == true, _album, ih?.Options.Pet ?? "off", ih?.Options.Rest ?? "strip", _desktop, _mini, _mini && ih?.MiniSlim == true, _mini && ih?.MiniByRule == true && ih.Options.ShrinkBusy);
         bool want = _media.Current?.Playing == true && (bars || look != "off");
         if (want != _listening)
         {

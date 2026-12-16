@@ -63,6 +63,7 @@ const PREF_DEFAULTS = {
   desktopIcons: 'left',       // which side the desktop icons are on, so the dashboard leaves them room: 'left' | 'right' | 'both'
   islandMedia: true,          // show and control what's playing
   islandPosition: 'center',   // 'left' | 'center' | 'right'
+  islandShrinkBusy: true,     // with shrink / slim: stay full while a timer, call or music is on
   islandHide: 'shrink',       // when another app's window is in front: 'never' | 'fullscreen' (hide for full screen) |
                               // 'shrink' (that, and become a small handle over maximised windows) | 'maximized' (hide for both)
   islandCapture: false,       // the island's text box (note, task, sum, remind); off unless wanted

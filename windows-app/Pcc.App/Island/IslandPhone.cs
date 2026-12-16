@@ -32,9 +32,26 @@ public sealed class IslandPhone : IIslandTab
     readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromMinutes(1) };
     TcpListener? _listener;
     internal string _token = "", _url = "", _problem = "";
-    DateTime _lastSeen, _lastRemote, _phoneAt;
-    /// <summary>A phone has the page open: it checks in every 15 seconds (see Page()'s script).</summary>
-    internal bool PhoneConnected => Sharing && DateTime.Now - _phoneAt < TimeSpan.FromSeconds(40);
+    DateTime _lastSeen, _lastRemote;
+    /// <summary>Phones with the page open, by address: each checks in every 15 seconds (see Page()'s script).</summary>
+    readonly Dictionary<string, (string name, DateTime at)> _phones = new();
+
+    /// <summary>The phones connected right now (seen in the last 40 s): their names where the browser tells, else "".</summary>
+    internal string[] ConnectedPhones()
+    {
+        if (!Sharing) return [];
+        lock (_phones) return _phones.Values.Where(p => DateTime.Now - p.at < TimeSpan.FromSeconds(40)).Select(p => p.name).OrderBy(n => n).ToArray();
+    }
+
+    /// <summary>A phone's model from its browser's User-Agent ("...; Android 16; RMX3867) ..."), when it says.</summary>
+    static string PhoneName(string ua)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(ua, @"Android [\d.]+; ([^;)]+?)(?: Build/[^;)]*)?\)");
+        if (m.Success && m.Groups[1].Value.Trim() is { Length: > 1 } model && model != "K") return model;
+        if (ua.Contains("iPhone")) return "iPhone";
+        if (ua.Contains("iPad")) return "iPad";
+        return "";
+    }
     internal int _received, _version;
 
     public string[] Tabs => ["phone"];
@@ -113,6 +130,7 @@ public sealed class IslandPhone : IIslandTab
     {
         if (_listener == null) return;
         lock (_offers) _offers.Clear();
+        lock (_phones) _phones.Clear();
         try { _listener.Stop(); } catch { }
         _listener = null;
         _token = _url = "";
@@ -177,7 +195,9 @@ public sealed class IslandPhone : IIslandTab
                 if (method == "") return;
                 string prefix = "/" + _token + "/";
                 if (_token == "" || !path.StartsWith(prefix, StringComparison.Ordinal)) { await Send(s, 404, "text/plain", "Not here."u8.ToArray()); return; }
-                Application.Current?.Dispatcher.BeginInvoke(new Action(() => _lastSeen = _phoneAt = DateTime.Now));
+                Application.Current?.Dispatcher.BeginInvoke(new Action(() => _lastSeen = DateTime.Now));
+                if (!path.Contains("/send/") && c.Client.RemoteEndPoint is IPEndPoint who)
+                    lock (_phones) _phones[who.Address.ToString()] = (PhoneName(headers.TryGetValue("user-agent", out var ua) ? ua : ""), DateTime.Now);
                 string rest = path[prefix.Length..];
                 string query = "";
                 int q = rest.IndexOf('?');

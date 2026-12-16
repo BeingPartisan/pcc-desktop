@@ -24,7 +24,21 @@ sealed record MessagesSnap(string Label, IReadOnlyList<MessageItem> Items, strin
 sealed record MailSnap(string Label, string Title, string From, int Count, string Empty);
 
 sealed record AgentsSnap(IReadOnlyList<AgentInfo> Sessions, bool ClaudeOn, bool CodexOn, bool CodexInstalled);
-sealed record PhoneSnap(bool Sharing, string Url, bool[][]? Qr, string Problem, int FilesReady, int Received, bool RemoteAllowed, int Remotes, bool Connected = false);
+sealed record PhoneSnap(bool Sharing, string Url, bool[][]? Qr, string Problem, int FilesReady, int Received, bool RemoteAllowed, int Remotes, string[]? Phones = null)
+{
+    public bool Connected => Phones is { Length: > 0 } || Remotes > 0;
+    /// <summary>"Your phone is connected", "RMX3867 is connected", "2 phones connected (RMX3867, iPhone)".</summary>
+    public string Who
+    {
+        get
+        {
+            var ps = Phones ?? [];
+            var named = ps.Where(n => n != "").Distinct().ToArray();
+            if (ps.Length <= 1) return named.Length == 1 ? named[0] + " is connected" : "Your phone is connected";
+            return $"{ps.Length} phones connected" + (named.Length > 0 ? " (" + string.Join(", ", named) + ")" : "");
+        }
+    }
+}
 sealed record CallSnap(bool InCall, DateTime? Since, IReadOnlyList<string> Apps, IReadOnlyList<string> Cameras, bool Muted, string? Meeting, TimeSpan LastLength);
 
 sealed partial class IslandFeed
@@ -175,9 +189,9 @@ sealed partial class SkiaIsland
             catch { _qr = null; }
         }
         int files = ph.Sharing ? ph._files().Count(File.Exists) : 0;
-        bool connected = ph.PhoneConnected || ph._remotes > 0;
-        string key = $"{ph.Sharing}|{ph.Url}|{ph._problem}|{files}|{ph._received}|{ph.RemoteAllowed}|{ph._remotes}|{connected}";
-        return Set(ref _phKey, key, () => Feed.PhoneState = new PhoneSnap(ph.Sharing, ph.Url, ph.Sharing ? _qr : null, ph._problem, files, ph._received, ph.RemoteAllowed, ph._remotes, connected));
+        var phones = ph.ConnectedPhones();
+        string key = $"{ph.Sharing}|{ph.Url}|{ph._problem}|{files}|{ph._received}|{ph.RemoteAllowed}|{ph._remotes}|{string.Join(",", phones)}";
+        return Set(ref _phKey, key, () => Feed.PhoneState = new PhoneSnap(ph.Sharing, ph.Url, ph.Sharing ? _qr : null, ph._problem, files, ph._received, ph.RemoteAllowed, ph._remotes, phones));
     }
 
     bool BuildCall(IslandCall call)

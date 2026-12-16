@@ -56,7 +56,7 @@ sealed class PhoneTab : Tab
         NpUi.Qr(K, c, d.Qr!, qr, alpha);
         float w = qr.Left - r.Left - 12;
         float y = r.Top + 18;
-        K.Text(c, K.Ellipsize(d.Connected ? "Your phone is connected" : "Scan with your phone", K.Body, w), r.Left, y, SKTextAlign.Left, K.Body,
+        K.Text(c, K.Ellipsize(d.Connected ? d.Who : "Scan with your phone", K.Body, w), r.Left, y, SKTextAlign.Left, K.Body,
             d.Connected ? NpUi.At(NpUi.CallGreen, 240 * alpha) : NpUi.At(Kit.Ink, 240 * alpha));
         foreach (var l in NpUi.WrapA(K, d.Connected ? "Grab Shelf files on your phone, or send some back. Another phone can scan too." : "Same Wi-Fi only. Stops by itself after 30 minutes of quiet.", K.Caption, w, 3))
         { y += 17; K.Text(c, l, r.Left, y, SKTextAlign.Left, K.Caption, Kit.T(153, alpha)); }

@@ -38,8 +38,15 @@ public static class Embed
     const uint NOACTIVATE = 0x0010, SHOW = 0x0040, NOMOVE = 0x0002, NOSIZE = 0x0001;
     static readonly IntPtr Bottom = new(1);
 
-    /// <summary>Moves the window into the wallpaper layer at these real-pixel screen bounds.</summary>
-    public static Result Into(IntPtr win, int x, int y, int w, int h, bool onTop)
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    struct RECT { public int Left, Top, Right, Bottom; }
+
+    /// <summary>Moves the window into the wallpaper layer at these real-pixel screen bounds.
+    /// inPicture: inside the wallpaper picture's own window rather than next to it (the live video).
+    /// On the raised desktop, PCC's see-through layers (Desktop mode, the visualiser) show the picture
+    /// window under them but not another PCC layer between them and it, so the video has to be part
+    /// of the picture window to be seen through them.</summary>
+    public static Result Into(IntPtr win, int x, int y, int w, int h, bool onTop, bool inPicture = false)
     {
         IntPtr progman = FindWindowW("Progman", null);
         if (progman == IntPtr.Zero) return new(false, "", "no desktop window (Explorer not running?)");
@@ -56,6 +63,13 @@ public static class Embed
         if (icons != IntPtr.Zero)
         {
             IntPtr wallpaper = FindWindowExW(progman, IntPtr.Zero, "WorkerW", null);
+            if (inPicture && wallpaper != IntPtr.Zero && GetWindowRect(wallpaper, out var pr))
+            {
+                SetParent(win, wallpaper);
+                SetWindowPos(win, IntPtr.Zero, x - pr.Left, y - pr.Top, w, h, NOACTIVATE | SHOW);   // the top of the picture window
+                SetWindowPos(wallpaper, Bottom, 0, 0, 0, 0, NOACTIVATE | NOMOVE | NOSIZE);
+                return GetParent(win) == wallpaper ? new(true, "raised, in the picture", "") : Undo(win, style, "could not join the wallpaper picture");
+            }
             SetParent(win, progman);
             SetWindowPos(win, onTop ? icons : Bottom, x - vx, y - vy, w, h, NOACTIVATE | SHOW);   // just below the icons, or lowest
             if (wallpaper != IntPtr.Zero) SetWindowPos(wallpaper, Bottom, 0, 0, 0, 0, NOACTIVATE | NOMOVE | NOSIZE);   // the picture under everything

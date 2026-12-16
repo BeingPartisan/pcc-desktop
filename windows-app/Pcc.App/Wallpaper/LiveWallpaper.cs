@@ -67,7 +67,7 @@ sealed class LiveWallpaper : IDisposable
     /// <summary>Another PCC window joined the wallpaper layer at the bottom: go back under it.</summary>
     public void Sink()
     {
-        if (_layer is { Embedded: true } l) { Embed.Into(l.Hwnd, _screen.X, _screen.Y, _screen.W, _screen.H, onTop: false); l.Moved(); }
+        if (_layer is { Embedded: true } l) { Embed.Into(l.Hwnd, _screen.X, _screen.Y, _screen.W, _screen.H, onTop: false, inPicture: true); l.Moved(); }
     }
 
     async void Create()
@@ -93,7 +93,7 @@ sealed class LiveWallpaper : IDisposable
     void Loaded(WebLayer layer, int gen)
     {
         if (gen != _gen || _layer != layer) return;
-        var r = Embed.Into(layer.Hwnd, _screen.X, _screen.Y, _screen.W, _screen.H, onTop: false);   // lowest: under Desktop mode and the visualiser
+        var r = Embed.Into(layer.Hwnd, _screen.X, _screen.Y, _screen.W, _screen.H, onTop: false, inPicture: true);   // in the picture window: under Desktop mode and the visualiser, and seen through them
         layer.Moved();
         if (!r.Ok)
         {

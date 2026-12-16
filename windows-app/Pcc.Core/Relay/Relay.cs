@@ -51,6 +51,7 @@ public sealed class NtfyRelay : IRelay, IDisposable
     long _lastTime;
     long _savedTime;
     bool _configured;
+    DateTime _quotaUntil;
 
     /// <summary>Where the last event's time is kept between runs (null = not kept).</summary>
     public string? SinceFile
@@ -184,10 +185,24 @@ public sealed class NtfyRelay : IRelay, IDisposable
         var body = JsonSerializer.Serialize(new { topic, message }, Json.Options);
         // "Too many requests" (429): the relay lets a burst through, then about one every few seconds.
         // Wait and try again rather than lose the message (a lost piece loses a whole sync message).
+        // The relay takes 250 messages a day per internet connection (all your devices on it share
+        // that). Once it says the day's are used up, don't knock again for half an hour: each try fails.
+        if (DateTime.UtcNow < _quotaUntil) throw new HttpRequestException("Relay answered 429 (daily limit used up)");
         for (int attempt = 0; ; attempt++)
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             using var res = await _http.PostAsync(_url, new StringContent(body, Encoding.UTF8, "application/json"), cts.Token);
+            if ((int)res.StatusCode == 429)
+            {
+                string why = "";
+                try { why = await res.Content.ReadAsStringAsync(cts.Token); } catch { }
+                if (why.Contains("42908") || why.Contains("daily", StringComparison.OrdinalIgnoreCase))
+                {
+                    _quotaUntil = DateTime.UtcNow.AddMinutes(30);
+                    _log.Warn("relay", "the relay's daily limit (250 messages per internet connection) is used up; PCC tries again in 30 min, nothing is lost");
+                    throw new HttpRequestException("Relay answered 429 (daily limit used up)");
+                }
+            }
             if ((int)res.StatusCode == 429 && attempt < RateLimitRetries.Length)
             {
                 var wait = res.Headers.RetryAfter?.Delta is { } ra && ra > TimeSpan.Zero && ra < TimeSpan.FromSeconds(60) ? ra : RateLimitRetries[attempt];

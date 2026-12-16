@@ -1,5 +1,5 @@
 /* ---------- The new look: "Moon and lamp" ---------- */
-// Settings > Appearance > New look (prefs().newLook). Built from mock-up 5
+// On by default in PCC 3.0; Settings > Appearance > Classic look (prefs().classicLook) turns it off. Built from mock-up 5
 // (mockups/ui-revamp-v5.html, guide in mockups/HANDOFF.md). While it's off,
 // nothing here changes the app.
 //
@@ -9,7 +9,8 @@
 //   renderMoonToday()          Today as a 24-hour dial with one side panel.
 //   the dock                   floating at the bottom, in place of the rail.
 
-const moonOn = () => !!(state.settings.prefs && prefs().newLook);
+// PCC 3.0 (WebView2) only: Electron 2.x keeps the classic look. Settings > Appearance > Classic look turns it off.
+const moonOn = () => !!(window.chrome && window.chrome.webview) && !!state.settings.prefs && !prefs().classicLook;
 
 /* ----- Colours ----- */
 
@@ -534,7 +535,7 @@ function moonRowKeys(row){
     if(code.includes('setBreakMinutes(')) keys.add('islandBreakMinutes');
     if(code.includes('toggleIslandTab(')) keys.add('islandTabs');
   });
-  keys.delete('newLook');
+  keys.delete('classicLook');
   return [...keys].filter(k => k in PREF_DEFAULTS);
 }
 const moonRowShown = (row) => !row.hidden && getComputedStyle(row).display !== 'none';
@@ -573,7 +574,7 @@ setPref = function(key, value){
   const now = prefs();
   if(!moonMute && moonOn() && moonSettingsOpen()){
     for(const k of Object.keys(now)){
-      if(k === 'newLook' || moonSame(before[k], now[k])) continue;
+      if(k === 'classicLook' || moonSame(before[k], now[k])) continue;
       if(!moonBatch){ moonBatch = { before: {}, lead: key, ...(moonNext || {}) }; setTimeout(moonFlush, 0); }
       if(!(k in moonBatch.before)) moonBatch.before[k] = moonClone(before[k]);
     }
@@ -1655,15 +1656,16 @@ function renderMoonEvaluation(){
       : need > s.remaining ? ['bad', `${moonEvT} is out of reach now`]
       : ['need', `Need ${need} of the ${s.remaining} marks still to come (${Math.round(need / s.remaining * 100)}%)`];
     if(comps.length && need <= s.remaining) reach++;
-    let left = Math.max(0, need);
+    // What's still needed, spread evenly: every part not marked yet needs the same share of its marks.
+    const share = s.remaining > 0 ? Math.min(1, Math.max(0, need) / s.remaining) : 0;
     const parts = comps.map(c => {
       const m = c.max || 0, flex = Math.max(m, 6);
-      if(c.max == null) return `<span class="m-evs unknown" style="flex:6"><small>${esc(c.name)}, marks not set</small></span>`;
-      if(c.got !== null) return `<span class="m-evs" style="flex:${flex}"><i style="width:${Math.min(100, c.got / m * 100)}%"></i><small class="tnum">${esc(c.name)} ${+c.got}/${m}</small></span>`;
-      const here = Math.min(left, m); left -= here;
-      return `<span class="m-evs wait" style="flex:${flex}"><i class="nd" style="width:${m ? here / m * 100 : 0}%"></i><small>${esc(c.name)}, ${m}${here ? `, need ${+here.toFixed(2)}` : ''}${c.date ? ' · ' + esc(shortDate(c.date)) : ''}</small></span>`;
+      if(c.max == null) return `<span class="m-evs unknown" style="flex:6" title="${esc(c.name)}: marks not set"><small>${esc(c.name)}, marks not set</small></span>`;
+      if(c.got !== null) return `<span class="m-evs" style="flex:${flex}" title="${esc(c.name)}: ${+c.got} of ${m}"><i style="width:${Math.min(100, c.got / m * 100)}%"></i><small class="tnum">${esc(c.name)} ${+c.got}/${m}</small></span>`;
+      const here = +(m * share).toFixed(1), when = c.date ? ' · ' + shortDate(c.date) : '';
+      return `<span class="m-evs wait" style="flex:${flex}" title="${esc(`${c.name}: out of ${m}${here ? `, you need ${here}` : ''}${when}`)}"><i class="nd" style="width:${share * 100}%"></i><small>${esc(c.name)}, ${m}${here ? `, need ${here}` : ''}${esc(when)}</small></span>`;
     }).join('');
-    return `<div class="m-evr" style="--c:${colorForSubject(course)}"><div class="m-evtop"><b>${esc(course)}</b><span class="${msg[0]}">${esc(msg[1])}</span></div><div class="m-evbar">${parts || '<span class="m-evs unknown" style="flex:1"><small>Nothing yet</small></span>'}</div><p class="m-dim m-small tnum">${+s.got.toFixed(2)} of ${s.assessed} so far${s.total ? `, out of ${s.total}` : ''}</p></div>`;
+    return `<div class="m-evr" style="--c:${colorForSubject(course)}"><div class="m-evtop"><b>${esc(course)}</b><span class="${msg[0]}">${esc(msg[1])}</span></div><div class="m-evbar">${parts || '<span class="m-evs unknown" style="flex:1"><small>Nothing yet</small></span>'}</div><p class="m-dim m-small tnum">${s.assessed ? `${+s.got.toFixed(2)} of ${s.assessed} so far` : 'Nothing marked yet'}${s.total ? `, out of ${s.total}` : ''}</p></div>`;
   }).join('');
   x.innerHTML = `<div class="m-pgrid"><div class="m-pmain"><div class="m-ch"><h3>Marks so far</h3><small>Out of 100 in each course</small></div>${rows}</div>
     <aside class="m-prail"><p class="m-k">Aim for</p><h3>${esc(say('Pick a grade to see what you need.', 'Pick a grade. Dream big. Or medium.'))}</h3>

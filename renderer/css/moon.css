@@ -40,7 +40,7 @@ html[data-ui="moon"] .rail{display:none;}
 .dock{display:none;}
 html[data-ui="moon"] .dock{
   position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:60;
-  display:flex; align-items:center; gap:4px; padding:6px;
+  display:flex; align-items:center; gap:4px; padding:6px; width:max-content;   /* left:50% would squeeze it into half the window */
   border-radius:22px; background:var(--dock); border:1px solid var(--line-2);
   box-shadow:0 20px 50px -20px var(--shadow-c);
 }
@@ -54,11 +54,11 @@ html[data-ui="moon"] .dock{
 .dock .db svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; flex:none;}
 .dock .db span{max-width:0; overflow:hidden; white-space:nowrap; opacity:0; transition:max-width .4s var(--ease), opacity .3s;}
 .dock .db[aria-current]{color:var(--bg); background:var(--ink);}
-.dock .db[aria-current] span{max-width:90px; opacity:1;}
+.dock .db[aria-current] span{max-width:110px; opacity:1;}
 .dock .db .dot{position:absolute; top:8px; right:8px; width:6px; height:6px; border-radius:50%; background:var(--lamp);}
 .dock .db[aria-current] .dot{display:none;}
 .dock .sep{width:1px; height:24px; background:var(--line-2); margin:0 4px;}
-.dock kbd{font:inherit; font-size:11px; color:var(--faint); border:1px solid var(--line-2); border-radius:6px; padding:0 5px;}
+.dock kbd{white-space:nowrap; font:inherit; font-size:11px; color:var(--faint); border:1px solid var(--line-2); border-radius:6px; padding:0 5px;}
 @media (max-width:700px){ .dock kbd{display:none;} .dock .db{padding:0 10px;} .dock .db[aria-current] span{max-width:0; opacity:0;} }
 
 /* The top bar stays (it's where the window is dragged), but quieter: page tabs only */

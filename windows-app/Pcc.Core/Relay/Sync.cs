@@ -189,14 +189,14 @@ public sealed class SyncService : IRelayListener
     }
 
     /// <summary>Once per run: catch up on the last 12 hours, then say hello.</summary>
-    public async Task<object> Start()
+    public async Task<object> Start(long since = 0)
     {
         string? topic;
         lock (_gate) { topic = _topic; if (topic == null || _started) return Status(); _started = true; }
         _relay.Refresh();
         try { foreach (var e in await _relay.Poll(topic, "12h")) Handle(e); }
         catch (Exception ex) { _log.Warn("sync", "could not catch up: " + ex.Message); }
-        await Send(JsonDocument.Parse("{\"type\":\"hello\"}").RootElement);
+        await Send(JsonDocument.Parse(since > 0 ? $"{{\"type\":\"hello\",\"since\":{since}}}" : "{\"type\":\"hello\"}").RootElement);
         _log.Info("sync", "connected");
         return Status();
     }

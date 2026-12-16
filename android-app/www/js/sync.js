@@ -7,6 +7,10 @@
 
 const RELAY = 'https://ntfy.sh';
 const PIECE_CHARS = 3000;
+// ntfy.sh takes 250 messages a day per internet connection (PC and phone on the same Wi-Fi share it),
+// so a hello says when we last heard from the group and replies carry only what changed since.
+const SYNC_SEEN_MARGIN_MS = 3600000;
+const syncSince = () => { const t = Store.get('__syncSeen', 0); return t > 0 ? Math.max(0, t - SYNC_SEEN_MARGIN_MS) : 0; };
 const SYNC_DEBOUNCE_MS = 2000;
 const SYNC_TOMBSTONE_DAYS = 60;
 const CODE_PATTERN = /^SYNC(-[A-HJ-NP-Z2-9]{4}){6}$/;
@@ -85,6 +89,8 @@ const SYNC_RETRY_MS = [3000, 6000, 12000, 24000];
 async function syncPost(body){
   for(let attempt = 0; ; attempt++){
     const res = await fetch(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    // The day's 250 messages are used up: retrying only adds to it. Give up; pending changes go later.
+    if(res.status === 429 && /42908|daily/i.test(await res.clone().text().catch(() => ''))) throw new Error('the relay\'s daily limit is used up');
     if(res.status === 429 && attempt < SYNC_RETRY_MS.length){ await new Promise(r => setTimeout(r, SYNC_RETRY_MS[attempt])); continue; }
     if(!res.ok) throw new Error('relay ' + res.status);
     return res;
@@ -208,12 +214,13 @@ function syncDetect(stamp = Date.now()){
   return changes;
 }
 
-function syncSnapshot(){
+function syncSnapshot(since = 0){
   syncDetect();
   const meta = syncMeta(), items = [];
   for(const name of Object.keys(SYNC_COLLECTIONS)){
     const current = syncItems(name);
     for(const [id, e] of Object.entries(meta[name] || {})){
+      if(e.t <= since) continue;
       if(e.del) items.push({ c: name, id, t: e.t, del: true });
       else if(current.has(id)) items.push({ c: name, id, t: e.t, v: current.get(id) });
     }
@@ -221,7 +228,7 @@ function syncSnapshot(){
   return items;
 }
 
-function syncApply(items){
+function syncApply(items, since = 0){
   syncDetect();
   const meta = syncMeta(), touched = new Set(), incoming = new Map(), working = new Map();
   for(const it of items || []){
@@ -246,6 +253,7 @@ function syncApply(items){
     for(const [id, e] of Object.entries(meta[name] || {})){
       const theirs = incoming.get(name + ':' + id);
       if(theirs && theirs.t >= e.t) continue;
+      if(e.t <= since) continue;
       if(e.del) back.push({ c: name, id, t: e.t, del: true });
       else if(current.has(id)) back.push({ c: name, id, t: e.t, v: current.get(id) });
     }
@@ -254,9 +262,14 @@ function syncApply(items){
 }
 
 async function syncReceived(msg){
-  if(msg.type === 'hello'){ setTimeout(() => syncSend({ type: 'snapshot', items: syncSnapshot() }), 800 + Math.random() * 2000); return; }
+  if(msg.type === 'hello'){
+    const since = Number(msg.since) > 0 ? Number(msg.since) : 0;
+    setTimeout(() => { const items = syncSnapshot(since); if(items.length || !since) syncSend({ type: 'snapshot', since, items }); }, 800 + Math.random() * 2000);
+    return;
+  }
+  Store.set('__syncSeen', Date.now());
   if(msg.type === 'changes' || msg.type === 'snapshot'){
-    const back = syncApply(msg.items);
+    const back = syncApply(msg.items, msg.type === 'snapshot' && Number(msg.since) > 0 ? Number(msg.since) : 0);
     if(msg.type === 'snapshot' && back.length) syncSend({ type: 'changes', items: back });
   }
 }
@@ -286,7 +299,7 @@ async function syncJoin(code){
   const clean = String(code || '').toUpperCase().replace(/\s+/g, '').replace(/^SYNC(?!-)/, 'SYNC-');
   if(!CODE_PATTERN.test(clean)) return "That doesn't look like a sync code. It starts with SYNC- and has six groups of four.";
   Store.set('__syncMeta', {}); syncDetect(1);           // what's on the phone counts as older than the group's
-  Store.set('__syncCode', clean); Store.set('__syncSince', 0); sync.lastEventTime = 0; sync.devices = {}; Store.set('__syncDevices', {});
+  Store.set('__syncCode', clean); Store.set('__syncSince', 0); Store.set('__syncSeen', 0); sync.lastEventTime = 0; sync.devices = {}; Store.set('__syncDevices', {});
   await useCode(clean);
   msgRestart();   // your profile id and read channel come from the code
   syncListen();
@@ -298,7 +311,7 @@ async function syncLeave(){
   if(sync.stream) sync.stream.abort();
   await useCode('');
   msgRestart();
-  ['__syncCode', '__syncMeta', '__syncPending', '__syncSince', '__syncDevices'].forEach(k => localStorage.removeItem(k));
+  ['__syncCode', '__syncMeta', '__syncPending', '__syncSince', '__syncDevices', '__syncSeen'].forEach(k => localStorage.removeItem(k));
   sync.devices = {}; sync.lastEventTime = 0;
 }
 
@@ -308,5 +321,5 @@ async function initSync(){
   msgRestart();
   syncListen();
   syncFlush();
-  syncSend({ type: 'hello' });
+  syncSend({ type: 'hello', since: syncSince() });
 }

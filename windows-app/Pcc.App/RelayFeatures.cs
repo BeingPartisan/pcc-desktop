@@ -49,7 +49,7 @@ public sealed class RelayFeatures : IDisposable
         bridge.Handle("messagesBroadcast", async a => await Messaging.Broadcast(Bridge.Str(a, 0)));
 
         bridge.Handle("syncStatus", _ => Sync.Status());
-        bridge.Handle("syncStart", async _ => await Sync.Start());
+        bridge.Handle("syncStart", async a => await Sync.Start(Bridge.Obj(a, 0) is JsonElement o && o.TryGetProperty("since", out var sn) && sn.TryGetInt64(out var since) ? since : 0));
         bridge.Handle("syncSend", async a => await Sync.Send(Bridge.Obj(a, 0)));
         bridge.Handle("syncShowCode", _ => Sync.Code);
         bridge.Handle("syncQr", a => Sync.Qr(Bridge.Bool(a, 0)));

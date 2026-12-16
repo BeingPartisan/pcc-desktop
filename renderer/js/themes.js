@@ -73,6 +73,9 @@ async function loadWallpaperTheme(){
   if(!url){ wallpaperTheme = null; return; }
   await new Promise((resolve) => {
     const img = new Image();
+    // PCC 3.0 serves pictures from files.pcc, another address than the page (app.pcc): without this the
+    // browser shows the picture but won't let us read its colours (the canvas counts as "tainted").
+    if(/^https?:/i.test(url)) img.crossOrigin = 'anonymous';
     img.onload = () => {
       try { wallpaperTheme = themeFromImage(img); } catch(e){ wallpaperTheme = null; }
       resolve();

@@ -307,6 +307,7 @@ function renderSyncDot(){
 /* ----- Start ----- */
 go('today');
 initSync().then(render);
+if(typeof initListen === 'function') initListen();
 campusMaybeSync();
 mailStatus().then(() => { render(); mailMaybeRefresh(); });
 checkForUpdate(false);

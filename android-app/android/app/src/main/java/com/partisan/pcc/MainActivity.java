@@ -14,6 +14,17 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MailPlugin.class);
         registerPlugin(SoundsPlugin.class);
         registerPlugin(ScannerPlugin.class);
+        registerPlugin(ListenPlugin.class);
         super.onCreate(savedInstanceState);
+        ListenService.sync(this);   // (re)start listening in the background, if it's on
     }
+
+    /** Whether the app is on screen (the background check then leaves messages to it). */
+    static volatile boolean visible;
+
+    @Override
+    public void onResume() { super.onResume(); visible = true; }
+
+    @Override
+    public void onPause() { visible = false; super.onPause(); }
 }

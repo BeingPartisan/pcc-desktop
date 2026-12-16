@@ -273,3 +273,18 @@ input[type=range]{padding:0; border:none; background:none; accent-color:var(--ac
 #thala .thala-photo{display:none; position:absolute; left:0; top:0; width:200px; height:180px; object-fit:contain; transform-origin:50% 100%; filter:drop-shadow(0 12px 18px rgba(0,0,0,.55));}
 #thala .thala-rider.photo .thala-photo{display:block;}
 #thala .thala-rider.photo .thala-flip{display:none;}
+
+/* Listening in the background (listen.js): the welcome screen and the fix-it buttons */
+.listen-fix{padding:4px 0 10px;}
+.listen-intro{position:fixed; inset:0; z-index:200; display:flex; align-items:flex-end; justify-content:center; background:rgba(0,0,0,.55); opacity:0; transition:opacity .25s;}
+.listen-intro.in{opacity:1;}
+.listen-sheet{width:100%; max-width:520px; box-sizing:border-box; background:var(--card); border:1px solid var(--line); border-radius:26px 26px 0 0; padding:22px 20px calc(18px + env(safe-area-inset-bottom)); transform:translateY(30px); transition:transform .3s cubic-bezier(.2,.8,.2,1); max-height:92vh; overflow:auto;}
+.listen-intro.in .listen-sheet{transform:none;}
+.listen-sheet h2{margin:12px 0 6px; font-size:21px;}
+.listen-sheet > .note{font-size:13.5px; margin-bottom:14px;}
+.listen-badge{width:46px; height:46px; border-radius:14px; display:grid; place-items:center; background:color-mix(in srgb, var(--accent) 18%, transparent);}
+.listen-badge svg{width:24px; height:24px; fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round;}
+.listen-steps{list-style:none; margin:14px 0 0; padding:0; display:flex; flex-direction:column; gap:10px;}
+.listen-steps li{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border-radius:16px; background:var(--card-2); border:1px solid var(--line);}
+.listen-ok{color:var(--accent); font-weight:600; font-size:13px;}
+.listen-actions{display:flex; justify-content:space-between; align-items:center; margin-top:18px;}

@@ -352,7 +352,7 @@ function renderNotifyCard(){
   const p = notifyPrefs();
   const row = (title, note, on, action) => `<div class="switch-row"><div><b>${title}</b><div class="note">${note}</div></div>
     <button class="toggle ${on ? 'on' : ''}" aria-label="${title}" onclick="${action}"><i></i></button></div>`;
-  el.innerHTML = row('Chats', 'New messages from your channels.', p.chats, `setNotifyPref('chats', ${!p.chats})`)
+  el.innerHTML = (typeof listenRowsHtml === 'function' ? listenRowsHtml() : '') + row('Chats', 'New messages from your channels.', p.chats, `setNotifyPref('chats', ${!p.chats})`)
     + (p.chats ? row('Nudges', 'One-tap ones like "Thinking of you".', p.nudges, `setNotifyPref('nudges', ${!p.nudges})`)
       + data.msgChannels.map(c => row(esc(c.name), p.muted.includes(c.id) ? 'Muted: no notifications from this chat.' : 'Notifies you.', !p.muted.includes(c.id), `toggleChannelMute('${c.id}')`)).join('') : '')
     + row('Quiet hours', '11 PM to 7 AM, notifications arrive without a sound.', p.quiet, `setNotifyPref('quiet', ${!p.quiet})`)

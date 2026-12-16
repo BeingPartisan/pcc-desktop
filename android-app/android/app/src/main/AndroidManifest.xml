@@ -35,9 +35,9 @@
             </intent-filter>
         </receiver>
 
-        <!-- Sounds and actions for the charger and battery with PCC closed (PowerService.java) -->
-        <service android:name=".PowerService" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Plays the sound the user chose when the charger is plugged in or unplugged, or the battery is low or full." />
+        <!-- PCC listening in the background: messages, files from your PC, and the charger for Sounds and actions (ListenService.java) -->
+        <service android:name=".ListenService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps one connection open to the user's own message relay so their messages and files from their computer arrive at once, and plays the sound the user chose when the charger is plugged in or unplugged." />
         </service>
 
         <provider
@@ -59,4 +59,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Classes on the island change on the minute (Island.java). The app is installed from GitHub, not Play. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- The welcome screen asks once whether PCC may skip battery optimisation, so listening survives Doze. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 </manifest>

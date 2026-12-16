@@ -218,9 +218,25 @@ final class Island {
         Intent i = new Intent(ctx, IslandReceiver.class).setAction(ACTION_REFRESH);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 1, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         am.cancel(pi);
+        prefs(ctx).edit().putLong("nextAt", at).apply();   // ListenService also checks this (see refreshIfDue)
         if (at <= 0) return;
-        // Inexact but allowed while the phone dozes; a minute's slack is fine here.
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        // On the minute, even while the phone dozes. The inexact kind could come an hour or more late
+        // (Android gave it a 1-hour window on a Realme phone), so classes showed up long after they began.
+        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+        try {
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (SecurityException e) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); }
+    }
+
+    /**
+     * The next change is due (or overdue): run it now. ListenService calls this each time the relay's
+     * keep-alive wakes the phone (every 45 s), because some phones (Realme/ColorOS) stretch even exact
+     * alarms by up to an hour for apps they don't trust yet.
+     */
+    static void refreshIfDue(Context ctx) {
+        long at = prefs(ctx).getLong("nextAt", 0);
+        if (at > 0 && System.currentTimeMillis() >= at) refresh(ctx);
     }
 
     static boolean promotedAllowed(Context ctx) {

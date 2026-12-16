@@ -53,11 +53,20 @@ public class MessagesWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
-        Context ctx = getApplicationContext();
+        try { check(getApplicationContext()); return Result.success(); }
+        catch (Exception e) { return Result.retry(); }
+    }
+
+    /**
+     * One check: what's new on your channels since the last one. Run by WorkManager (about every
+     * 15 minutes) and, the moment something arrives, by ListenService. While you're looking at
+     * the app it only moves the bookmark on (the app shows those messages itself).
+     */
+    static synchronized void check(Context ctx) throws Exception {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        try {
+        {
             JSONArray channels = new JSONArray(prefs.getString("channels", "[]"));
-            if (channels.length() == 0) return Result.success();
+            if (channels.length() == 0) return;
             String device = prefs.getString("device", "");
             String profile = prefs.getString("profile", "");
             String readTopic = prefs.getString("readTopic", "");
@@ -77,7 +86,7 @@ public class MessagesWorker extends Worker {
                 if (topics.length() > 0) topics.append(',');
                 topics.append(topic);
             }
-            if (topics.length() == 0) return Result.success();
+            if (topics.length() == 0) return;
 
             // How far you've read each chat on your other devices.
             Map<String, Long> read = new HashMap<>();
@@ -125,13 +134,11 @@ public class MessagesWorker extends Worker {
                 if (mark != null && time <= mark) continue;                          // already read elsewhere
                 boolean nudge = "nudge".equals(kind);
                 if (!chatsOn || muted.contains(topic) || (nudge && !nudgesOn)) continue;
+                if (MainActivity.visible) continue;   // on screen right now: the app shows it
                 show(ctx, event.optString("id"), p.optString("f", "Someone"), names.getOrDefault(topic, "Messages"), text, topic, nudge, quietNow(settings));
                 edit.putLong("shown_" + topic, time);
             }
             edit.putLong("since", newest).apply();
-            return Result.success();
-        } catch (Exception e) {
-            return Result.retry();
         }
     }
 
@@ -190,6 +197,7 @@ public class MessagesWorker extends Worker {
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)   // the app and the background check may both post the same message: buzz once
                 .setSilent(quiet)
                 .setGroup("pcc-messages")
                 .setContentIntent(tap);

@@ -29,7 +29,14 @@ async function setListenOn(on){
 }
 
 function listenAskBattery(){ const p = listenPlugin(); if(p) p.askBattery().catch(() => {}); }
-function listenAutoLaunch(){ const p = listenPlugin(); if(p) p.openAppSettings({ autoLaunch: true }).catch(() => {}); }
+// Realme/OPPO keep "Allow background activity" to themselves: no app can read it back. So once
+// you've been to that page we take your word for it, and the step shows Done (with a way back).
+const LISTEN_BG_KEY = '__listenBgVisited';
+function listenAutoLaunch(){
+  Store.set(LISTEN_BG_KEY, true);
+  const p = listenPlugin(); if(p) p.openAppSettings({ autoLaunch: true }).catch(() => {});
+}
+const listenBgDone = () => !!Store.get(LISTEN_BG_KEY, false);
 
 // The rows at the top of More › Notifications.
 function listenRowsHtml(){
@@ -41,7 +48,7 @@ function listenRowsHtml(){
   return `<div class="switch-row"><div><b>Listen in the background</b><div class="note">${note}</div></div>
       <button class="toggle ${listen.on ? 'on' : ''}" aria-label="Listen in the background" onclick="setListenOn(${!listen.on})"><i></i></button></div>`
     + (listen.on && !listen.batteryFree ? `<div class="listen-fix"><button class="btn" onclick="listenAskBattery()">Let PCC run in the background</button></div>` : '')
-    + (listen.on && listenPicky() ? `<div class="listen-fix"><div class="note">${esc(listenMakerName())} phones also need: App info › Battery usage › <b>Allow background activity</b> (not Smart mode).</div><button class="link" onclick="listenAutoLaunch()">Open App info</button></div>` : '');
+    + (listen.on && listenPicky() ? `<div class="listen-fix"><div class="note">${esc(listenMakerName())} phones also need: App info › Battery usage › <b>Allow background activity</b> (not Smart mode).${listenBgDone() ? ' Done that? You\'re set.' : ''}</div><button class="link" onclick="listenAutoLaunch()">${listenBgDone() ? 'Check it again' : 'Open App info'}</button></div>` : '');
 }
 
 function listenMakerName(){
@@ -75,7 +82,7 @@ function renderListenIntro(){
       <li><span><b>Let PCC run in the background</b><br><span class="note">Android asks once. Say Allow, or it puts PCC to sleep to save battery.</span></span>
         ${listen.batteryFree ? '<span class="listen-ok">Done</span>' : '<button class="btn" onclick="listenAskBattery()">Allow</button>'}</li>
       ${picky ? `<li><span><b>Allow background activity</b><br><span class="note">${esc(listenMakerName())} phones stop apps on their own. Tap Open, then Battery usage, and pick Allow background activity (Smart mode still puts PCC to sleep). On some phones it's called Auto launch.</span></span>
-        <button class="btn" onclick="listenAutoLaunch()">Open</button></li>` : ''}
+        ${listenBgDone() ? '<span class="listen-ok">Done <button class="link" onclick="listenAutoLaunch()">Open again</button></span>' : '<button class="btn" onclick="listenAutoLaunch()">Open</button>'}</li>` : ''}
     </ol>` : ''}
     <div class="listen-actions"><button class="link" onclick="closeListenIntro()">${esc(say('Skip', 'Skip for now'))}</button>
       <button class="btn primary" onclick="closeListenIntro()">${listen.on ? 'Done' : 'Continue'}</button></div>

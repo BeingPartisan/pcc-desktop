@@ -92,12 +92,32 @@ function loadWeather(force){
 }
 
 /* ---------- Aesthetic Widget ---------- */
+function shrinkPicture(url){
+  return new Promise(done => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      if(k === 1 && url.length < 400000) return done(url);
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      done(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => done(url);
+    img.src = url;
+  });
+}
 function handleImageUpload(files){
   if(!files.length) return;
   const reader = new FileReader();
-  reader.onload = e => {
-    state.images.push(e.target.result);
-    Store.set('images', state.images);
+  reader.onload = async e => {
+    // Shrunk to screen size first: the pictures live in the page's storage, which only holds about 10 MB.
+    const url = await shrinkPicture(e.target.result);
+    state.images.push(url);
+    if(!Store.set('images', state.images)){
+      state.images.pop();
+      showToast(say('No room for more pictures. Remove one first.', 'No room left for more pictures, bro. Delete one first.', 'Storage is full. Something has to go.'));
+      return;
+    }
     currentImageIdx = state.images.length - 1;
     updateAestheticWidget();
   };

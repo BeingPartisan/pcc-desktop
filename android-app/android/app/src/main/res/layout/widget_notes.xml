@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notes & deadlines (4x3) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/widget_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <LinearLayout android:id="@+id/w_notes_head" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/calypso_mark" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Notes &amp; deadlines" android:textColor="#E9EDF2" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <TextView android:id="@+id/w_notes_add_due" android:layout_width="wrap_content" android:layout_height="32dp" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:background="@drawable/widget_btn" android:text="+ Deadline" android:textColor="#F2D3A2" android:textSize="12sp" android:maxLines="1" />
+        <TextView android:id="@+id/w_notes_add_note" android:layout_width="wrap_content" android:layout_height="32dp" android:layout_marginStart="6dp" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="10dp" android:background="@drawable/widget_btn_main" android:text="+ Note" android:textColor="#0D1015" android:textSize="12sp" android:textStyle="bold" android:maxLines="1" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp">
+        <ListView android:id="@+id/w_notes_list" android:layout_width="match_parent" android:layout_height="match_parent" android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none" />
+        <TextView android:id="@+id/w_notes_empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="Nothing due and no notes yet" android:textColor="#8A93A0" android:textSize="13sp" />
+    </FrameLayout>
+</LinearLayout>

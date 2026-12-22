@@ -38,7 +38,7 @@ function newChannelTopic(){
 
 /* ----- The relay ----- */
 async function msgPublish(topic, payload){
-  const res = await fetch(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic, message: JSON.stringify(payload) }) });
+  const res = await relayPost(JSON.stringify({ topic, message: JSON.stringify(payload) }));   // see sync.js: posts go natively
   if(!res.ok) throw new Error('relay ' + res.status);
   try { return await res.json(); } catch(e){ return {}; }   // the relay's record: { id, time }
 }
@@ -127,20 +127,25 @@ async function msgListen(){
   await msgHashTopics();
   if(typeof sync !== 'undefined' && sync.readTopic) topics.push(sync.readTopic);   // "read up to here" from your other devices
   const mine = messages.stream = new AbortController();
+  // Nothing for 100 s (the relay's keep-alive comes every 45 s): the connection died quietly; start over.
+  const quiet = () => { clearTimeout(mine.quiet); mine.quiet = setTimeout(() => { mine.silent = true; mine.abort(); }, 100000); };
   const since = messages.since || '12h';
   try {
+    quiet();
     const res = await fetch(`${RELAY}/${topics.join(',')}/json?since=${since}`, { signal: mine.signal });
     const reader = res.body.getReader();
     let buffer = '';
     for(;;){
+      quiet();
       const { value, done } = await reader.read();
       if(done) break;
       buffer += dec.decode(value, { stream: true });
       const lines = buffer.split('\n'); buffer = lines.pop();
       for(const line of lines) if(line.trim()) { try { msgEvent(JSON.parse(line)); } catch(e){} }
     }
-  } catch(e){ if(mine.signal.aborted) return; }
-  if(!mine.signal.aborted) setTimeout(msgListen, 5000);
+  } catch(e){ if(mine.signal.aborted && !mine.silent) return; }
+  finally { clearTimeout(mine.quiet); }
+  if(!mine.signal.aborted || mine.silent) setTimeout(msgListen, mine.silent ? 0 : 5000);
 }
 
 // Relay messages already handled here, so each one notifies at most once.
@@ -279,6 +284,15 @@ function msgTellNative(){
 /* ----- The page ----- */
 const presenceIn = (channelId) => Object.values(messages.presence).filter(p => p.channelId === channelId && p.until > Date.now());
 const unreadIn = (channelId) => messages.log.filter(m => m.channelId === channelId && messages.unread.includes(m.id)).length;
+// Unread that you can actually open: in a channel you're still in, and still in the kept history.
+// Ids of messages that were trimmed away, or of channels you left, used to keep the badge at 9+ for ever.
+function unreadCount(){
+  const live = new Set(data.msgChannels.map(c => c.id));
+  const ids = new Set(messages.log.filter(m => live.has(m.channelId)).map(m => m.id));
+  const kept = messages.unread.filter(id => ids.has(id));
+  if(kept.length !== messages.unread.length){ messages.unread = kept; Store.set('msgUnread', kept); }
+  return kept.length;
+}
 const msgTime = (ts) => { const d = new Date(ts); return d.toDateString() === new Date().toDateString() ? timeText(ts) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
 
 function openChannel(id){
@@ -290,49 +304,67 @@ function openChannel(id){
   setTimeout(() => { const t = document.getElementById('thread'); if(t) t.scrollTop = t.scrollHeight; }, 30);
 }
 
+// The new look (mockups/android-v1.html): page head, search, threads with coloured tiles and an
+// unread count; join or create folds away under a button.
+let msgQuery = '', msgJoinOpen = false;
 function renderMessages(){
   const el = document.getElementById('messages-body');
   const channel = data.msgChannels.find(c => c.id === messages.open);
+  document.body.classList.toggle('in-thread', !!channel);   // a chat fills the screen; only its messages scroll
   if(channel) return renderThread(el, channel);
   messages.open = null;
-  const rows = data.msgChannels.map(c => {
-    const last = messages.log.find(m => m.channelId === c.id);
-    const unread = unreadIn(c.id);
-    const here = presenceIn(c.id).map(p => `${esc(p.from)} is ${p.state === 'break' ? 'on a break' : 'focusing'}`).join(', ');
-    return `<button class="row chan" onclick="openChannel('${c.id}')">
-      <div class="avatar">${esc(c.name.charAt(0).toUpperCase())}</div>
-      <div class="txt"><div class="title">${esc(c.name)}</div><div class="sub">${here || (last ? esc((last.mine ? 'You: ' : last.from + ': ') + last.text) : 'No messages yet')}</div></div>
-      ${unread ? `<span class="count">${unread}</span>` : last ? `<span class="side">${msgTime(last.ts)}</span>` : ''}</button>`;
-  }).join('');
+  const total = unreadCount();
+  const q = msgQuery.trim().toLowerCase();
+  const rows = data.msgChannels.map(c => ({ c, last: messages.log.find(m => m.channelId === c.id) }))
+    .filter(({ c, last }) => !q || c.name.toLowerCase().includes(q) || (last && String(last.text).toLowerCase().includes(q)))
+    .sort((a, b) => ((b.last && b.last.ts) || 0) - ((a.last && a.last.ts) || 0))
+    .map(({ c, last }) => {
+      const unread = unreadIn(c.id);
+      const here = presenceIn(c.id).map(p => `${esc(p.from)} is ${p.state === 'break' ? 'on a break' : 'focusing'}`).join(', ');
+      return `<button class="th${unread ? ' un' : ''}" onclick="openChannel('${c.id}')">
+        <div class="av${presenceIn(c.id).length ? ' on' : ''}" style="--c:${subjectColour(c.name)}">${esc(c.name.charAt(0).toUpperCase())}</div>
+        <div class="tt"><b>${esc(c.name)}</b><p>${here || (last ? esc((last.mine ? 'You: ' : last.from + ': ') + last.text) : 'No messages yet')}</p></div>
+        <div class="m">${last ? msgTime(last.ts) : ''}${unread ? `<br><em>${unread > 9 ? '9+' : unread}</em>` : ''}</div></button>`;
+    }).join('');
   el.innerHTML = `
-    ${data.msgChannels.length ? `<div class="card">${rows}</div>` : '<div class="card empty-card"><b>Message your friends</b><div class="note" style="margin-top:6px;">Join a channel with a code someone gave you, or create one and send them its code. Channels you have on your computer appear here when you sync.</div></div>'}
-    <div class="section-head"><h2>Join or create</h2></div>
-    <div class="card form-card">
+    <div class="phead" style="--h:#FF9EC7"><div class="dk-ic"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></div>
+      <div><h2>Chats</h2><p>${total ? `${total} unread` : say('All caught up', 'All caught up. Nobody misses you.')}</p></div></div>
+    ${data.msgChannels.length > 3 ? `<div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg><input id="msg-q" placeholder="Search chats" value="${esc(msgQuery)}" oninput="msgQuery=this.value; renderMessages(); const i=document.getElementById('msg-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length);"></div>` : ''}
+    ${data.msgChannels.length ? `<div class="card chats-card">${rows || `<p class="plate-empty">${say('No chats match.', 'Nothing. Typo?')}</p>`}</div>` : '<div class="card plate"><b>Message your friends</b><p class="plate-empty">Join a channel with a code someone gave you, or create one and send them its code. Channels you have on your computer appear here when you sync.</p></div>'}
+    <button class="link join-toggle" onclick="msgJoinOpen = !msgJoinOpen; renderMessages()">${msgJoinOpen ? 'Hide' : '+ Join or create a channel'}</button>
+    ${msgJoinOpen || !data.msgChannels.length ? `<div class="card form-card">
       <label>Name<input id="join-name" type="text" maxlength="30" placeholder="Godfather" /></label>
       <label>Code (to join)<input id="join-code" type="text" placeholder="PCC-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" /></label>
       <div style="display:flex; gap:8px;"><button class="btn primary" onclick="msgJoin()">Join</button><button class="btn" onclick="msgCreate()">Create new</button></div>
       <div class="note">Messages pass through a public relay (ntfy.sh). Treat a channel like a postcard: fine for "call me", not for anything private.</div>
-    </div>`;
+    </div>` : ''}`;
 }
 
 function renderThread(el, c){
   const items = messages.log.filter(m => m.channelId === c.id).slice(0, 80).reverse();
   const here = presenceIn(c.id).map(p => `${esc(p.from)} is ${p.state === 'break' ? 'on a break' : 'focusing'} until ${timeText(p.until)}`).join(' · ');
+  let lastDay = '';
+  const bubbles = items.map(m => {
+    const day = new Date(m.ts).toDateString();
+    const sep = day !== lastDay ? `<div class="day2">${day === new Date().toDateString() ? 'Today' : new Date(m.ts).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}</div>` : '';
+    lastDay = day;
+    return sep + `<div class="bub ${m.mine ? 'mine' : 't'}${m.nudge ? ' nudge' : ''}">${m.mine ? '' : `<span class="who">${esc(m.from)}</span>`}${esc(m.text)}<small>${timeText(m.ts)}</small></div>`;
+  }).join('');
   el.innerHTML = `
-    <div class="thread-head"><button class="link" onclick="messages.open=null; render()">‹ Chats</button><b>${esc(c.name)}</b>
-      <button class="link" onclick="msgCopyCode('${c.id}')">Code</button></div>
-    ${here ? `<div class="presence">${here}</div>` : ''}
-    <div class="thread" id="thread">${items.length ? items.map(m => `<div class="bubble ${m.mine ? 'mine' : ''} ${m.nudge ? 'nudge' : ''}">
-      ${m.mine ? '' : `<div class="who">${esc(m.from)}</div>`}${esc(m.text)}<div class="when">${msgTime(m.ts)}</div></div>`).join('') : `<div class="empty" style="text-align:center;">${say('Say hello.', 'No messages yet. Make the first move.', 'Awkward silence. Say hello.')}</div>`}</div>
-    <div class="chips">${NUDGES.map(n => `<button onclick="msgSend('${c.id}', this.textContent, 'nudge')">${esc(n)}</button>`).join('')}</div>
-    <form class="add-row compose" onsubmit="event.preventDefault(); const i=document.getElementById('compose'); msgSend('${c.id}', i.value).then(ok => { if(ok){ openChannel('${c.id}'); const n=document.getElementById('compose'); if(n) n.focus(); } });">
+    <div class="chathead"><button class="back" onclick="messages.open=null; render()" aria-label="Back to chats"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div class="av" style="--c:${subjectColour(c.name)}">${esc(c.name.charAt(0).toUpperCase())}</div>
+      <div class="tt"><b>${esc(c.name)}</b><span>${here || say('Channel', 'Channel. Keep it classy.')}</span></div>
+      <button class="kbtn code-btn" onclick="msgCopyCode('${c.id}')">Code</button>
+      <button class="back leave-btn" onclick="msgLeave('${c.id}')" aria-label="Leave this channel"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg></button></div>
+    <div class="msgs thread" id="thread">${bubbles || `<div class="plate-empty" style="text-align:center; margin:auto;">${say('Say hello.', 'No messages yet. Make the first move.', 'Awkward silence. Say hello.')}</div>`}</div>
+    <div class="quick">${NUDGES.map(n => `<button onclick="msgSend('${c.id}', this.textContent, 'nudge')">${esc(n)}</button>`).join('')}</div>
+    <form class="addr compose" onsubmit="event.preventDefault(); const i=document.getElementById('compose'); msgSend('${c.id}', i.value).then(ok => { if(ok){ openChannel('${c.id}'); const n=document.getElementById('compose'); if(n) n.focus(); } });">
       <input id="compose" type="text" placeholder="${esc(say(`Message ${c.name}`, `Say something nice to ${c.name}`, `Message ${c.name}, keep it classy`))}" autocomplete="off" enterkeyhint="send" />
-      <button class="btn primary" type="submit">Send</button></form>
-    <button class="link leave" onclick="msgLeave('${c.id}')">Leave this channel</button>`;
+      <button class="plus" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>`;
 }
 
 function renderMessagesBadge(){
-  const n = messages.unread.length;
+  const n = unreadCount();
   const tab = document.querySelector('.tabs button[data-page="messages"]');
   if(!tab) return;
   let badge = tab.querySelector('.badge-dot');
@@ -347,7 +379,7 @@ function renderNotifyCard(){
   const p = notifyPrefs();
   const row = (title, note, on, action) => `<div class="switch-row"><div><b>${title}</b><div class="note">${note}</div></div>
     <button class="toggle ${on ? 'on' : ''}" aria-label="${title}" onclick="${action}"><i></i></button></div>`;
-  el.innerHTML = row('Chats', 'New messages from your channels.', p.chats, `setNotifyPref('chats', ${!p.chats})`)
+  el.innerHTML = (typeof listenRowsHtml === 'function' ? listenRowsHtml() : '') + row('Chats', 'New messages from your channels.', p.chats, `setNotifyPref('chats', ${!p.chats})`)
     + (p.chats ? row('Nudges', 'One-tap ones like "Thinking of you".', p.nudges, `setNotifyPref('nudges', ${!p.nudges})`)
       + data.msgChannels.map(c => row(esc(c.name), p.muted.includes(c.id) ? 'Muted: no notifications from this chat.' : 'Notifies you.', !p.muted.includes(c.id), `toggleChannelMute('${c.id}')`)).join('') : '')
     + row('Quiet hours', '11 PM to 7 AM, notifications arrive without a sound.', p.quiet, `setNotifyPref('quiet', ${!p.quiet})`)

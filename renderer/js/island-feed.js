@@ -28,6 +28,8 @@ function islandSnapshot(){
   const mailOn = shown('inbox', 'mail'), chatsOn = shown('inbox', 'chats');
   return {
     accent, accentInk: inkForAccent(accent), clock24: use24Hour(),
+    islandStyle: prefs().islandStyle === 'theme' ? 'theme' : 'classic',
+    islandTheme: prefs().islandStyle === 'theme' ? islandThemeColours(accent) : null,
     timer: !shown('planner', 'tasks') ? { running: false } : { running: pomo.running, mode: pomo.mode, endsAt: pomo.endsAt, remaining: pomo.remaining, total: pomo.total },
     classes: shown('uni', 'timetable') ? islandClasses() : [],
     mail: { count: mailOn ? important.length : 0, latest: mailOn && important[0] ? { subject: important[0].subject, from: important[0].fromName || important[0].fromAddress } : null },
@@ -45,8 +47,20 @@ function islandSnapshot(){
     nudges: nudgePhrases(),
     presence: (chatsOn ? activePresence() : []).map(p => ({ channelId: p.channelId, from: p.from, state: p.state, until: p.until })),
     countdowns: shown('life', 'countdowns') ? islandCountdowns() : [],
+    weather: shown('life', 'weather') && desktopWeather && desktopWeather.city === state.settings.weatherCity ? { city: desktopWeather.city, temp: desktopWeather.temp, text: desktopWeather.text, code: desktopWeather.code, day: desktopWeather.day } : null,
     visualizer: prefs().visualizer, visualizerLayer: prefs().visualizerLayer,
   };
+}
+
+// Island colours = My theme: the island wears the dark version of the colour theme (body, text, accent),
+// so it stays readable on any wallpaper. A colour of your own tints the classic black with it.
+function islandThemeColours(accent){
+  const c = typeof themeColours === 'function' ? themeColours(true) : null;
+  if(c) return { fill: c[1], ink: c[2], dim: c[3], accent: c[4] };
+  const hex = (h) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+  const a = hex(accent) || [255, 255, 255], base = [11, 11, 12];
+  const fill = '#' + base.map((b, i) => Math.round(b + (a[i] - b) * 0.14).toString(16).padStart(2, '0')).join('');
+  return { fill, ink: '#EFEDE8', dim: '#9A9893', accent: accent || '#FFFFFF' };
 }
 
 function pushIsland(){
@@ -58,7 +72,11 @@ function pushIsland(){
 function configureIsland(){
   if(!window.pcc || !window.pcc.islandConfigure) return;
   const p = prefs();
-  window.pcc.islandConfigure({ enabled: !!p.islandEnabled, media: !!p.islandMedia, position: p.islandPosition, hide: p.islandHide, breaks: !!p.islandBreaks, breakMinutes: p.islandBreakMinutes, visualizer: p.visualizer, visualizerPlace: p.visualizerPlace, visualizerLayer: p.visualizerLayer, desktop: !!p.desktopMode })
+  window.pcc.islandConfigure({ enabled: !!p.islandEnabled, media: !!p.islandMedia, position: p.islandPosition, hide: p.islandHide, shrinkBusy: p.islandShrinkBusy !== false, breaks: !!p.islandBreaks, breakMinutes: p.islandBreakMinutes, visualizer: p.visualizer, visualizerPlace: p.visualizerPlace, visualizerLayer: p.visualizerLayer, desktop: !!p.desktopMode,
+    edge: p.islandEdge, allScreens: !!p.islandAllScreens, blur: !!p.islandBlur, popups: p.islandPopups !== false, rest: p.islandRest === 'line' ? 'line' : 'strip', shots: p.islandShots !== false, phoneRemote: !!p.islandPhoneRemote, deck: p.deckAllowed !== false, tabs: Array.isArray(p.islandTabs) ? p.islandTabs : undefined, pet: ['cat', 'dog', 'bunny'].includes(p.islandPet) ? p.islandPet : 'off',
+    taskbar: { on: !!p.taskbarOn, style: p.taskbarStyle === 'island' ? 'island' : 'notch', dock: p.taskbarDock !== false, autoHide: p.taskbarAutoHide !== false, hideWindows: true, start: p.taskbarStart !== false, everyScreen: p.taskbarEveryScreen !== false, ownScreen: !!p.taskbarOwnScreen, altTab: !!p.altTabOn, altTabStyle: p.altTabStyle || 'ring' },
+    liveWall: { on: !!p.liveWallOn, brightness: Number(p.liveWallBrightness) || 1, battery: !!p.liveWallBattery },
+    lyrics: !!p.islandLyrics, ignoreApps: String(p.islandIgnoreApps || '').split(',').map(s => s.trim()).filter(Boolean) })
     .then(pushIsland);
 }
 
@@ -84,6 +102,7 @@ if(window.pcc && window.pcc.onIslandAction){
     if(action.type === 'pomo-toggle') pomoToggle();
     else if(action.type === 'pomo-reset') pomoReset();
     else if(action.type === 'open' && action.page) navigate(action.page);
+    else if(action.type === 'open-settings') openSettingsAt(String(action.tab || 'general'));
     else if(action.type === 'quick-note' && action.text) addQuickNote(String(action.text).slice(0, 500));
     else if(action.type === 'quick-task' && action.text) addQuickTask(String(action.text).slice(0, 200));
     else if(action.type === 'send-message') sendMessage(action.channelId, action.text, action.kind);
@@ -91,6 +110,7 @@ if(window.pcc && window.pcc.onIslandAction){
     else if(action.type === 'open-workspace') openWorkspace(action.id);
     // the layers button on the island, and the tray menu: visualiser over windows, or back on the wallpaper
     // the tray's Performance menu
+    else if(action.type === 'taskbar-off') setPref('taskbarOn', false);
     else if(action.type === 'perf-mode' && ['saver', 'balanced', 'best'].includes(action.mode)) setPref('perfMode', action.mode);
     // the wave button on the island: its music look on or off
     else if(action.type === 'egg' && typeof eggFound === 'function') eggFound(action.id);

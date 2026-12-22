@@ -21,6 +21,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- "Open in PCC" on the island's phone page (the QR code): pcc://shelf?u=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pcc" android:host="shelf" />
+            </intent-filter>
 
         </activity>
 
@@ -35,10 +42,34 @@
             </intent-filter>
         </receiver>
 
-        <!-- Sounds and actions for the charger and battery with PCC closed (PowerService.java) -->
-        <service android:name=".PowerService" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Plays the sound the user chose when the charger is plugged in or unplugged, or the battery is low or full." />
+        <!-- PCC listening in the background: messages, files from your PC, and the charger for Sounds and actions (ListenService.java) -->
+        <service android:name=".ListenService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps one connection open to the user's own message relay so their messages and files from their computer arrive at once, and plays the sound the user chose when the charger is plugged in or unplugged." />
         </service>
+
+        <!-- Home-screen widgets (WidgetData.java): Deck, Today, attendance, countdown -->
+        <receiver android:name=".DeckWidget" android:exported="false" android:label="PCC Deck">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_deck_info" />
+        </receiver>
+        <receiver android:name=".TodayWidget" android:exported="false" android:label="PCC Today">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
+        </receiver>
+        <receiver android:name=".AttendanceWidget" android:exported="false" android:label="PCC Attendance">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_att_info" />
+        </receiver>
+        <receiver android:name=".CountdownWidget" android:exported="false" android:label="PCC Countdown">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_cd_info" />
+        </receiver>
+
+        <receiver android:name=".NotesWidget" android:exported="false" android:label="PCC Notes &amp; deadlines">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_notes_info" />
+        </receiver>
+        <service android:name=".NotesWidgetService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -59,4 +90,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Classes on the island change on the minute (Island.java). The app is installed from GitHub, not Play. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- The welcome screen asks once whether PCC may skip battery optimisation, so listening survives Doze. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 </manifest>

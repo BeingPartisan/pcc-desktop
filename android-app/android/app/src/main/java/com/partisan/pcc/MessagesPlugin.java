@@ -52,6 +52,7 @@ public class MessagesPlugin extends Plugin {
                 .putLong("since", Math.max(since, prefs.getLong("since", 0)))
                 .apply();
 
+        ListenService.channelsChanged();   // listening in the background: reconnect with the new list
         WorkManager wm = WorkManager.getInstance(ctx);
         if (channels.length() == 0) { wm.cancelUniqueWork(WORK); call.resolve(); return; }
         PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(MessagesWorker.class, 15, TimeUnit.MINUTES)

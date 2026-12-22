@@ -5,9 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="color-scheme" content="dark">
 <title>PCC</title>
+<meta name="theme-color" content="#111C2E">
+<!-- Calypso's loading screen: styled here, first, so it is the very first thing on screen -->
+<style>#calypso-loading{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:#0D1015;opacity:1;transition:opacity .32s ease}#calypso-loading.gone{opacity:0;pointer-events:none}#calypso-loading calypso-mark{width:112px;height:112px;display:block}</style>
+<link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<div id="calypso-loading" aria-hidden="true"><calypso-mark identity size="112" mood="think"></calypso-mark></div>
+<script src="js/calypso.js"></script>
 
 <!-- PCC for Android. One page at a time; the bar at the bottom switches. -->
 <header class="top">
@@ -16,54 +22,69 @@
     <div class="date" id="date"></div>
     <div class="quip" id="hero-quip"></div>
   </div>
-  <button class="sync-dot" id="sync-dot" onclick="go('more')" aria-label="Sync status"></button>
+  <button class="me" id="me-tile" onclick="go('more')" aria-label="You and settings"><span id="me-letter"></span><b class="sync-dot" id="sync-dot"></b></button>
 </header>
 
 <main id="pages">
-  <!-- Today -->
+  <!-- Today (js/today.js): the day dial, peeks, on your plate, countdowns -->
   <section class="page" data-page="today">
     <div class="card update-card" id="update-card" hidden></div>
-    <div class="next card glass" id="next-card" hidden></div>
-    <div class="section-head"><h2 data-fun="Coming up (brace yourself)">Coming up</h2><span class="side" id="deadline-side"></span></div>
-    <div class="card" id="today-deadlines"><div class="row skel-row"><div class="skel skel-badge"></div><div class="txt"><div class="skel skel-line" style="width:70%"></div><div class="skel skel-line sm"></div></div></div><div class="row skel-row"><div class="skel skel-badge"></div><div class="txt"><div class="skel skel-line" style="width:55%"></div><div class="skel skel-line sm"></div></div></div></div>
-    <div class="section-head"><h2>Tasks</h2><button class="link" onclick="go('tasks')">All</button></div>
-    <div class="card" id="today-tasks"><div class="row skel-row"><div class="skel skel-badge"></div><div class="txt"><div class="skel skel-line" style="width:62%"></div><div class="skel skel-line sm"></div></div></div><div class="row skel-row"><div class="skel skel-badge"></div><div class="txt"><div class="skel skel-line" style="width:48%"></div><div class="skel skel-line sm"></div></div></div><div class="row skel-row"><div class="skel skel-badge"></div><div class="txt"><div class="skel skel-line" style="width:66%"></div><div class="skel skel-line sm"></div></div></div></div>
-    <div class="section-head" id="mail-head" hidden><h2>Mail to you</h2><button class="link" onclick="go('mail')">All mail</button></div>
-    <div class="card" id="today-mail" hidden></div>
-    <div class="section-head" id="countdowns-head" hidden><h2>Countdowns</h2></div>
-    <div class="tiles" id="today-countdowns"></div>
+    <div class="dialw">
+      <svg viewBox="-160 -160 320 320" id="dial"><g id="d-ticks"></g><g id="d-hls"></g><g id="d-arcs"></g><g id="d-dues"></g>
+        <circle id="d-tring" class="tring" r="96" transform="rotate(-90)" style="opacity:0"/>
+        <g id="d-hand"><line class="hand" x1="0" y1="0" x2="0" y2="-104"/><circle class="hglow" cx="0" cy="-118" r="11"/><circle class="hdot" cx="0" cy="-118" r="5"/></g></svg>
+      <div class="centre"><div class="cswap" id="d-csw"><div class="k" id="d-k"></div><div class="big" id="d-big"></div><div class="w" id="d-w"></div></div>
+        <button class="fbtn" id="d-focus" onclick="todayFocus()"><i></i><span>Focus 25</span></button></div>
+    </div>
+    <div class="peeks" id="today-peeks"></div>
+    <div class="card plate">
+      <div class="ch"><h3 data-fun="On your plate">On your plate</h3><span id="plate-n"></span></div>
+      <div class="pl-chips" id="plate-chips"><button class="pchip on" data-f="all">All</button><button class="pchip" data-f="due">Deadlines</button><button class="pchip" data-f="task">Tasks</button></div>
+      <div id="plate"></div>
+      <form class="addr" onsubmit="plateAdd(event)"><input id="plate-in" placeholder="Add something for today" data-fun-placeholder="What are we procrastinating on next?" autocomplete="off" enterkeyhint="done"><button type="button" class="kbtn" id="plate-k" onclick="plateKind()">Task</button><button class="plus" aria-label="Add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form>
+    </div>
+    <div class="ch cds-head" id="countdowns-head" hidden><h3 data-fun="Counting down">Counting down</h3></div>
+    <div class="cds" id="today-countdowns"></div>
+    <!-- older parts still drawn by other scripts; the peeks and dial replace them on screen -->
+    <div hidden><div id="next-card"></div><div id="mail-head"></div><div id="today-mail"></div><span id="deadline-side"></span><div id="today-deadlines"></div><div id="today-tasks"></div></div>
   </section>
 
   <!-- Classes -->
   <section class="page" data-page="classes">
+    <div class="phead" style="--h:#6CC7FF"><div class="dk-ic"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></div>
+      <div><h2>Classes</h2><p id="cl-line"></p></div></div>
     <div class="card connect-card" id="campus-connect" hidden>
       <b data-fun="Bring in your timetable, bro">Bring in your timetable</b>
       <div class="note">Sign in to Digiicampus on the university's own page. PCC never sees your password; it keeps the session the site gives it (about a week), then asks you to sign in again.</div>
       <button class="btn primary" onclick="campusConnect()">Connect Digiicampus</button>
     </div>
     <div class="campus-status" id="campus-status" hidden></div>
-    <div class="section-head"><h2>Today</h2><span class="side" id="classes-side"></span></div>
-    <div class="card" id="classes-today"></div>
-    <div class="section-head" id="attendance-head" hidden><h2>Attendance</h2><span class="side" id="attendance-side"></span></div>
-    <div class="card" id="attendance" hidden></div>
-    <div class="section-head"><h2>This week</h2></div>
-    <div id="classes-week"></div>
+    <div class="stats" id="cl-stats"></div>
+    <div class="dk-seg" id="cl-seg"><button data-t="today" aria-selected="true">Today</button><button data-t="week" aria-selected="false">Week</button><button data-t="att" aria-selected="false">Attendance</button></div>
+    <div id="cl-today" class="card cl-card"><div class="tl" id="cl-tl"></div></div>
+    <div id="cl-week" class="card cl-card" hidden><div class="hrs" id="cl-hrs"></div><div class="wk" id="cl-wk"></div><div class="sch" id="cl-sch"></div><div id="cl-bdet"></div></div>
+    <div id="cl-att" class="card cl-card" hidden>
+      <div class="wif">What if I <div class="dk-seg mini" id="cl-wi-mode"><button data-t="skip" aria-selected="true">skip</button><button data-t="go" aria-selected="false">attend</button></div>
+        <div class="step"><button id="cl-wi-m" aria-label="Fewer">−</button><b id="cl-wi-n">0</b><button id="cl-wi-p" aria-label="More">+</button></div><span>each?</span></div>
+      <div class="wsay" id="cl-wi-say"></div>
+      <div id="cl-att-list"></div>
+    </div>
   </section>
 
-  <!-- Tasks -->
+  <!-- Plan (js/plan.js): the week strip, one add box, a card per day, and tasks for anytime -->
   <section class="page" data-page="tasks">
-    <form class="add-row" onsubmit="addTask(event)">
-      <input id="task-input" type="text" placeholder="Add a task" data-fun-placeholder="What are we procrastinating on next?" autocomplete="off" enterkeyhint="done" />
-      <button class="btn primary" type="submit">Add</button>
-    </form>
-    <div class="card" id="tasks-list"></div>
-    <div class="section-head"><h2>Deadlines</h2></div>
-    <form class="add-row" onsubmit="addDeadline(event)">
-      <input id="deadline-input" type="text" placeholder="Add a deadline" data-fun-placeholder="Add a deadline (gulp)" autocomplete="off" />
-      <input id="deadline-date" type="date" />
-      <button class="btn" type="submit">Add</button>
-    </form>
-    <div class="card" id="deadlines-list"></div>
+    <div class="phead" style="--h:#A3E27C"><div class="dk-ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></div>
+      <div><h2>Plan</h2><p id="pl-line"></p></div></div>
+    <div class="dk-seg pl-seg" id="pl-seg"><button data-t="plan" aria-selected="true" onclick="planTab('plan')">Plan</button><button data-t="notes" aria-selected="false" onclick="planTab('notes')">Notes</button></div>
+    <div id="pl-notes" hidden></div>
+    <div id="pl-plan">
+    <div class="stats wstrip" id="pl-strip"></div>
+    <form class="addr pl-add" onsubmit="planAdd(event)"><input id="pl-in" placeholder="Add a task or a deadline" data-fun-placeholder="What are we procrastinating on next?" autocomplete="off" enterkeyhint="done">
+      <button type="button" class="kbtn" id="pl-k" onclick="planKind()">Task</button><button type="button" class="kbtn" id="pl-d" onclick="planDay()" hidden>Today</button>
+      <button class="plus" aria-label="Add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form>
+    <div id="pl-days"></div>
+    </div>
+    <div hidden><div id="tasks-list"></div><div id="deadlines-list"></div></div>
   </section>
 
   <!-- Messages -->
@@ -71,9 +92,51 @@
     <div id="messages-body"></div>
   </section>
 
+  <!-- Deck: this phone as a remote for the PC (js/deck.js) -->
+  <section class="page" data-page="deck" id="deck-page">
+    <div class="dk-head"><div class="dk-ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+      <div><h1>Deck</h1><p data-fun="Your PC, on a leash." data-plain="Control your PC from here.">Control your PC from here.</p></div></div>
+    <button class="dk-conn" id="deck-conn"></button>
+    <div class="card dk-media">
+      <div class="np"><div class="art"></div><div class="txt"><b id="dk-np-t"></b><span id="dk-np-s"></span></div></div>
+      <div class="mrow">
+        <button class="mb" data-media="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M18 6L9 12l9 6zM6 6v12"/></svg></button>
+        <button class="mb" data-media="down" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 12h4"/></svg></button>
+        <button class="mb play" data-media="play" aria-label="Play or pause"><svg viewBox="0 0 24 24" id="dk-play-i"></svg></button>
+        <button class="mb" data-media="up" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 12h4M19 10v4"/></svg></button>
+        <button class="mb" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 6l9 6-9 6zM18 6v12"/></svg></button>
+      </div>
+    </div>
+    <div class="dk-seg" id="dk-seg"><button data-t="pad" aria-selected="true">Trackpad</button><button data-t="keys" aria-selected="false">Keys</button><button data-t="acts" aria-selected="false">Actions</button><button data-t="shelf" aria-selected="false">Shelf</button></div>
+    <div id="dk-pad">
+      <div class="pad" id="dk-padarea"><div class="scroll" id="dk-scroll">scroll</div><div class="hint" id="dk-hint">One finger moves. Tap to click, two-finger tap to right-click. Hold, then move to drag.</div><div class="needwifi">Trackpad needs the same Wi-Fi as your PC</div></div>
+      <div class="clicks"><button data-click="l">Left click</button><button data-click="r">Right click</button></div>
+    </div>
+    <div id="dk-keys" hidden>
+      <form class="dk-type" id="dk-type"><input id="dk-type-in" placeholder="Type here, it lands on your PC" autocomplete="off" enterkeyhint="enter"><button type="submit" aria-label="Enter"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>
+      <div class="keys">
+        <button class="key" data-key="esc">Esc</button><button class="key" data-key="tab">Tab</button><button class="key" data-key="win">Win</button><button class="key" data-key="alt+tab">Alt+Tab</button>
+        <button class="key" data-key="ctrl+c">Copy</button><button class="key" data-key="ctrl+v">Paste</button><button class="key" data-key="ctrl+z">Undo</button><button class="key" data-key="ctrl+a">Select all</button>
+        <button class="key w2" data-key="back">Backspace</button><button class="key w2" data-key="enter">Enter</button>
+      </div>
+      <div class="arrows"><span></span><button class="key" data-key="up" aria-label="Up">↑</button><span></span><button class="key" data-key="left" aria-label="Left">←</button><button class="key" data-key="down" aria-label="Down">↓</button><button class="key" data-key="right" aria-label="Right">→</button></div>
+    </div>
+    <div id="dk-acts" class="acts" hidden></div>
+    <div id="dk-shelf" hidden>
+      <div class="card shelf-card"><div class="ch"><h3>On your PC's Shelf</h3><button class="link" onclick="shelfLoad(true)">Refresh</button></div><div id="shelf-list"></div></div>
+      <div class="card shelf-card"><div class="ch"><h3>Send to your PC</h3></div>
+        <button class="btn primary shelf-pick" onclick="document.getElementById('shelf-file').click()">Choose photos or files</button>
+        <input type="file" id="shelf-file" multiple hidden onchange="shelfUpload(this)" />
+        <form class="addr" onsubmit="shelfText(event)"><input id="shelf-text" placeholder="Or type text to copy on your PC" autocomplete="off"><button class="plus" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></form>
+      </div>
+      <button class="link shelf-scan" onclick="shelfScan()">Scan the island's code instead</button>
+    </div>
+  </section>
+
   <!-- Mail (not on the bar: from Today's card and More) -->
   <section class="page" data-page="mail">
-    <div class="thread-head"><button class="link" onclick="go('today')">‹ Today</button><b>Mail</b><span></span></div>
+    <div class="chathead"><button class="back" onclick="go('today')" aria-label="Back to Today"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div class="dk-ic mail-ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/></svg></div><div class="tt"><b>Mail</b><span>Gmail, read only</span></div></div>
     <div id="mail-body"></div>
   </section>
 
@@ -83,6 +146,9 @@
     <div class="card form-card">
       <label>Your name<input id="set-name" type="text" maxlength="40" onchange="setProfile('name', this.value)" /></label>
       <label>City (weather)<input id="set-city" type="text" maxlength="60" onchange="setProfile('weatherCity', this.value)" /></label>
+      <div class="field-label">Your picture</div>
+      <div class="pic-row"><div class="me big" id="set-pic-preview"></div><button class="btn" onclick="document.getElementById('pic-file').click()">Choose…</button><button class="btn danger" id="pic-remove" onclick="setProfilePhoto(null)">Remove</button></div>
+      <input type="file" id="pic-file" accept="image/*" hidden onchange="profilePhotoPicked(this)" />
     </div>
 
     <div class="section-head"><h2>Look</h2></div>
@@ -115,7 +181,7 @@
     <div class="section-head"><h2>About</h2></div>
     <div class="card about">
       <img src="img/partisan.png" alt="" />
-      <div><b>PCC for Android</b><span>From Partisan's workshop, with Champ.</span><span class="muted" id="app-version"></span><button class="link" onclick="checkForUpdate(true)">Check for updates</button></div>
+      <div><b class="about-title"><button class="about-moon" aria-label="PCC" onclick="this.firstElementChild.poke()"><calypso-mark id="about-moon" size="22"></calypso-mark></button>PCC for Android</b><span>From Partisan's workshop, with Champ.</span><span class="muted" id="app-version"></span><button class="link" onclick="checkForUpdate(true)">Check for updates</button></div>
       <button class="jersey-7" aria-label="7">7</button>
     </div>
 
@@ -124,14 +190,24 @@
   </section>
 </main>
 
-<nav class="tabs" id="tabs">
-  <button data-page="today" onclick="go('today')"><svg viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg>Today</button>
-  <button data-page="classes" onclick="go('classes')"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Classes</button>
-  <button data-page="tasks" onclick="go('tasks')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Tasks</button>
-  <button data-page="messages" onclick="go('messages')"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Messages</button>
-  <button data-page="more" onclick="go('more')"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>More</button>
+<nav class="tabs dock" id="tabs">
+  <button data-page="today" onclick="go('today')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>Today</button>
+  <button data-page="classes" onclick="go('classes')"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Classes</button>
+  <button data-page="deck" class="deckb" onclick="go('deck')" aria-label="Deck"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+  <button data-page="tasks" onclick="go('tasks')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Plan</button>
+  <button data-page="messages" onclick="go('messages')"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chats</button>
 </nav>
 
+<!-- A note, opened from Plan › Notes or the Notes & deadlines widget (plan.js) -->
+<div class="note-sheet" id="note-sheet" hidden>
+  <div class="note-card">
+    <div class="chathead"><button class="back" onclick="noteClose()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><div class="tt"><b id="note-head">Note</b><span id="note-when"></span></div>
+      <button class="kbtn danger-k" id="note-del" onclick="noteDelete()">Delete</button></div>
+    <input id="note-title" placeholder="Title" maxlength="120" autocomplete="off" />
+    <textarea id="note-body" placeholder="Write anything. It syncs to your PC." data-fun-placeholder="Brain dump goes here. It syncs to your PC."></textarea>
+    <button class="btn primary note-save" onclick="noteSave()">Save</button>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script src="js/core.js"></script>
@@ -147,6 +223,13 @@
 <script src="js/sounds.js"></script>
 <script src="js/thala.js"></script>
 <script src="js/eggs.js"></script>
+<script src="js/listen.js"></script>
+<script src="js/deck.js"></script>
+<script src="js/today.js"></script>
+<script src="js/classes.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/widgets.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

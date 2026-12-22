@@ -1204,6 +1204,7 @@ ipcMain.handle('launch-game', async (event, exePath) => {
 //   status.state: 'available' | 'downloading' | 'downloaded' | 'none' | 'error'
 
 const UPDATE_CHECK_MINUTES = 30;
+const nativeSwitch = require('./native-switch')({ logEvent, iconPath: ICON_PATH, beforeQuit: () => { isQuitting = true; } });
 
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
@@ -1270,6 +1271,16 @@ autoUpdater.on('error', (err) => {
 });
 
 function checkForUpdates(manual) {
+  // PCC 3.0 (the native app) replaces this one: if it's out, move to it instead (native-switch.js).
+  if (app.isPackaged && process.platform === 'win32') {
+    if (nativeSwitch.started) return;
+    nativeSwitch.check().then((found) => { if (!found) checkForElectronUpdates(manual); });
+    return;
+  }
+  checkForElectronUpdates(manual);
+}
+
+function checkForElectronUpdates(manual) {
   // electron-updater only works in the installed (packaged) app.
   // A development run shows a preview instead, so the dialog and the island's update row can be seen.
   if (!app.isPackaged) {

@@ -24,6 +24,8 @@ public sealed class MediaInfo
 public sealed class MediaWatcher
 {
     public event Action<MediaInfo?>? Changed;
+    /// <summary>What is playing now (null: nothing).</summary>
+    public MediaInfo? Current => _info;
     GlobalSystemMediaTransportControlsSessionManager? _mgr;
     GlobalSystemMediaTransportControlsSession? _session;
     MediaInfo? _info;
@@ -62,11 +64,16 @@ public sealed class MediaWatcher
         _ = Refresh();
     }
 
-    void OnProps(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => _ = Refresh();
+    void OnProps(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => _ = Refresh(art: true);
     void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => _ = Refresh();
     void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) => _ = Refresh();
 
-    async Task Refresh()
+    // Browsers (Spotify or YouTube in Brave/Chrome/Edge) first hand over their own icon as the picture and the
+    // album art a moment later, sometimes for the same song. So the picture is read again on every change of the
+    // song's details, kept only if it differs, and looked at twice more shortly after a new song starts.
+    byte[]? _artBytes;
+
+    async Task Refresh(bool art = false)
     {
         var s = _session;
         if (s == null) { _info = null; Raise(); return; }
@@ -87,9 +94,17 @@ public sealed class MediaWatcher
             };
             // Artwork only reloads when the song changes.
             string key = info.Title + "\u0001" + info.Artist;
-            if (key == _artKey && _info != null) { info.Art = _info.Art; info.Tint = _info.Tint; }
-            else if (props?.Thumbnail != null)
+            bool newSong = key != _artKey;
+            if (!newSong && !art && _info != null) { info.Art = _info.Art; info.Tint = _info.Tint; }
+            else if (props?.Thumbnail == null) { if (!newSong && _info != null) { info.Art = _info.Art; info.Tint = _info.Tint; } else _artBytes = null; _artKey = key; }
+            else
             {
+                if (newSong)
+                {
+                    var asked = s;
+                    foreach (var after in new[] { 1500, 4000 })
+                        _ = Task.Delay(after).ContinueWith(_ => { if (ReferenceEquals(_session, asked)) _ = Refresh(art: true); });
+                }
                 _artKey = key;
                 try
                 {
@@ -97,6 +112,10 @@ public sealed class MediaWatcher
                     using var stream = ras.AsStreamForRead();
                     var ms = new MemoryStream();
                     await stream.CopyToAsync(ms);
+                    var bytes = ms.ToArray();
+                    if (!newSong && _info?.Art != null && _artBytes != null && bytes.AsSpan().SequenceEqual(_artBytes))
+                        throw new OperationCanceledException();   // the same picture: keep the one already made
+                    _artBytes = bytes;
                     ms.Position = 0;
                     var bmp = new BitmapImage();
                     bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.DecodePixelWidth = 160; bmp.StreamSource = ms; bmp.EndInit();
@@ -104,7 +123,7 @@ public sealed class MediaWatcher
                     info.Art = bmp;
                     info.Tint = AverageColour(bmp);
                 }
-                catch { }
+                catch { if (_info != null && !newSong) { info.Art = _info.Art; info.Tint = _info.Tint; } }
             }
             if (string.IsNullOrWhiteSpace(info.Title)) { _info = null; Raise(); return; }
             _info = info;

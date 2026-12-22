@@ -23,7 +23,9 @@ function weatherWords(code){
 // Weather for the city in Settings, at most every half hour (Open-Meteo is free and needs no key).
 async function refreshDesktopWeather(){
   const city = state.settings.weatherCity;
-  if(!city || !prefs().desktopMode) return;
+  // Desktop mode shows it, and so does the native island's Today tab.
+  const islandWants = 'native' in document.documentElement.dataset && prefs().islandEnabled && shown('life', 'weather');
+  if(!city || !(prefs().desktopMode || islandWants)) return;
   if(desktopWeather && desktopWeather.city === city && Date.now() - desktopWeather.at < DESKTOP_WEATHER_EVERY_MS) return;
   try {
     const place = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`).then(r => r.json());
@@ -33,6 +35,7 @@ async function refreshDesktopWeather(){
     const cw = d.current_weather;
     desktopWeather = { city, temp: cw.temperature, text: weatherWords(cw.weathercode), code: cw.weathercode, day: cw.is_day !== 0, wind: cw.windspeed, at: Date.now() };
     pushDesktop();
+    if(typeof pushIsland === 'function') pushIsland();
   } catch(e){ /* offline; try again next time */ }
 }
 
@@ -72,6 +75,9 @@ function desktopSnapshot(){
     budget: on.money && state.settings.budget ? { left: Math.round(state.settings.budget - spent) } : null,
     habits: !on.habits ? null : { done: habits.filter(h => log[h.id]).length, total: habits.length, streak },
     weather: on.weather && desktopWeather && desktopWeather.city === state.settings.weatherCity ? desktopWeather : null,
+    // the board's own weather, air and sun widgets ask Open-Meteo themselves, for this city
+    weatherCity: on.weather ? (state.settings.weatherCity || '') : '', weatherHidden: !on.weather,
+    moon: typeof moonPair === 'function' ? (({ bg, bg2, moon, lamp }) => ({ bg, bg2, moon, lamp }))(moonPair()) : null,
   };
 }
 
@@ -98,13 +104,15 @@ function configureDesktop(){
   if(!window.pcc || !window.pcc.desktopConfigure) return;
   const p = prefs();
   lastDesktopSnapshot = '';   // a new dashboard window needs everything again
+  const editRow = document.getElementById('desk-edit-row');
+  if(editRow) editRow.hidden = !p.desktopMode || !window.pcc.desktopEdit;
   window.pcc.desktopConfigure({ enabled: !!p.desktopMode, icons: p.desktopIcons }).then(() => { pushDesktop(); refreshDesktopWeather(); });
   configureIsland();   // the media helper also runs for Desktop mode
 }
 
 // Everything the dashboard shows comes from these pages; push after any of them redraws.
 ['renderTasks', 'renderAgenda', 'renderTimetable', 'renderPomo', 'renderInbox', 'renderFinances', 'renderHabits',
- 'renderAcademics', 'renderCountdowns', 'updateAestheticWidget'].forEach(name => { if(typeof window[name] === 'function') hookRender(name, pushDesktop); });
+ 'renderAcademics', 'renderCountdowns', 'updateAestheticWidget', 'applyMoonLook'].forEach(name => { if(typeof window[name] === 'function') hookRender(name, pushDesktop); });
 // pushIsland runs whenever messages, presence and countdowns change, so follow it too.
 hookRender('pushIsland', pushDesktop);
 setInterval(() => { pushDesktop(); refreshDesktopWeather(); }, 60 * 1000);

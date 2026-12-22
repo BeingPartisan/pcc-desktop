@@ -70,6 +70,8 @@
 /* ---------- Base ---------- */
 *{box-sizing:border-box;}
 
+/* Settings only the native app (PCC 3) has: hidden in Electron PCC */
+html:not([data-native]) .native-only{display:none !important;}
 body{
   margin:0;
   /* Semi-transparent so the Windows 11 backdrop blur shows through */
@@ -995,6 +997,9 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(.7);}
 :root[data-theme="light"] .rail{background:rgba(0,0,0,.035);}
 :root[data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator{filter:none;}
 :root[data-theme="light"] .game-tile-icon{background:rgba(0,0,0,.05);}
+/* Native PCC draws minimise / maximise / close over the page's top-right 55px: pop-up boxes keep clear of them. */
+:root[data-native] #settings-overlay, :root[data-native] #slot-overlay, :root[data-native] #eval-overlay, :root[data-native] #update-overlay, :root[data-native] #welcome-overlay, :root[data-native] #feedback-overlay, :root[data-native] #import-overlay, :root[data-native] #whats-new-overlay{padding-top:55px; box-sizing:border-box;}
+:root[data-native] #settings-modal{height:min(580px, calc(100vh - 79px));}
 :root[data-theme="light"] #cmd-palette-overlay, :root[data-theme="light"] #settings-overlay, :root[data-theme="light"] #console-overlay, :root[data-theme="light"] #slot-overlay, :root[data-theme="light"] #eval-overlay, :root[data-theme="light"] #update-overlay, :root[data-theme="light"] #welcome-overlay, :root[data-theme="light"] #feedback-overlay, :root[data-theme="light"] #import-overlay, :root[data-theme="light"] #whats-new-overlay{background:rgba(0,0,0,.3);}
 /* These stay dark in both themes: a terminal-style log, and text over a photo */
 #console-modal{--tint:255,255,255; --ink:#F3F2EE; --ink-dim:#8F8E97; --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.18); --panel-alt:rgba(255,255,255,.045); --amber:#F4B860; --red:#FF7A85; --accent-text:var(--accent); color:var(--ink);}
@@ -1232,3 +1237,20 @@ input[type="date"]::-webkit-calendar-picker-indicator{filter:invert(.7);}
 #thala .thala-photo{display:none; position:absolute; left:0; top:0; width:200px; height:180px; object-fit:contain; transform-origin:50% 100%; filter:drop-shadow(0 12px 18px rgba(0,0,0,.55));}
 #thala .thala-rider.photo .thala-photo{display:block;}
 #thala .thala-rider.photo .thala-flip{display:none;}
+
+/* ---------- Settings > Accessibility (both looks) ---------- */
+html.a11y-contrast{
+  --ink-dim:color-mix(in srgb, var(--ink) 82%, transparent) !important;
+  --line:rgba(var(--tint),.16) !important; --line-strong:rgba(var(--tint),.3) !important;
+}
+html.a11y-contrast[data-ui="moon"]{
+  --muted:color-mix(in srgb, var(--ink) 86%, var(--bg)) !important; --faint:color-mix(in srgb, var(--ink) 70%, var(--bg)) !important;
+  --line:color-mix(in srgb, var(--ink) 18%, transparent) !important; --line-2:color-mix(in srgb, var(--ink) 32%, transparent) !important;
+}
+html.a11y-rings :focus{outline:2px solid var(--accent) !important; outline-offset:2px;}
+html.a11y-big .btn{min-height:40px; padding-left:16px; padding-right:16px;}
+html.a11y-big .segmented button{padding:10px 16px;}
+html.a11y-big .settings-tab{padding-top:10px; padding-bottom:10px;}
+html.a11y-big .setting-row{padding-top:24px; padding-bottom:24px;}
+html.a11y-big .cmd-item{padding-top:13px; padding-bottom:13px;}
+html.a11y-big[data-ui="moon"] .dock .db{min-height:48px; min-width:48px;}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today widget (4x2) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_today_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/widget_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical">
+        <FrameLayout android:layout_width="56dp" android:layout_height="56dp">
+            <ImageView android:id="@+id/w_today_ring" android:layout_width="match_parent" android:layout_height="match_parent" />
+            <ImageView android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center" android:src="@drawable/calypso_mark" />
+        </FrameLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="12dp">
+            <TextView android:id="@+id/w_today_k" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#8A93A0" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:text="Next class in" />
+            <Chronometer android:id="@+id/w_today_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#F2D3A2" android:textSize="22sp" android:textStyle="bold" android:includeFontPadding="false" />
+            <TextView android:id="@+id/w_today_t" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#E9EDF2" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:text="Classes" />
+            <TextView android:id="@+id/w_today_r" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#8A93A0" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="6dp" android:paddingTop="6dp" android:background="@drawable/widget_btn" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingBottom="6dp">
+        <TextView android:id="@+id/w_today_due" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#E9EDF2" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:text="No deadlines coming up" />
+        <TextView android:id="@+id/w_today_due_when" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:textColor="#8A93A0" android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

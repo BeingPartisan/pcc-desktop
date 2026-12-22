@@ -1,7 +1,12 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">PCC</string>
-    <string name="title_activity_main">PCC</string>
+    <string name="app_name">PCC Calypso</string>
+    <string name="title_activity_main">PCC Calypso</string>
     <string name="package_name">com.partisan.pcc</string>
     <string name="custom_url_scheme">com.partisan.pcc</string>
+    <string name="widget_deck_desc">Control your PC: open the Deck, play or pause, next, lock</string>
+    <string name="widget_today_desc">A live countdown to your next class, and your next deadline</string>
+    <string name="widget_att_desc">Your lowest attendance, and the overall</string>
+    <string name="widget_cd_desc">Your nearest countdown, in days</string>
+    <string name="widget_notes_desc">Your upcoming deadlines and latest notes, with + Deadline and + Note</string>
 </resources>

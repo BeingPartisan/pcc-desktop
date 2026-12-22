@@ -49,6 +49,12 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>Everything, as a copy (for backups).</summary>
+    public JsonObject Snapshot() { lock (_lock) return (JsonObject)_root.DeepClone(); }
+
+    /// <summary>Replace everything (restoring a backup).</summary>
+    public void ReplaceAll(JsonObject all) { lock (_lock) { _root = (JsonObject)all.DeepClone(); Save(); } }
+
     public void Remove(string key) { lock (_lock) { if (_root.Remove(key)) Save(); } }
 
     void Save()

@@ -34,15 +34,20 @@ const TODAY_CARDS = {
 const PREF_DEFAULTS = {
   theme: 'dark',              // 'dark' | 'light' | 'system'
   keepSimple: false,          // plain words instead of PCC's jokes (voice.js)
-  palette: 'partisan',        // colour theme (themes.js): a theme id, 'wallpaper' or 'custom' (just `accent`)
+  classicLook: false,         // PCC 3.0 shows the "Moon and lamp" look (moon.js, moon.css); this brings back the old one.
+                              // (A new name on purpose: the old preview switch, newLook, was saved off for everyone.)
+  palette: 'calypso',         // colour theme (themes.js): a theme id, 'wallpaper' or 'custom' (just `accent`)
   accent: '#C9F26C',
   accentFromWindows: false,   // use the Windows accent colour instead of `accent`
   background: 'blur',         // 'blur' | 'solid' | 'image'
   density: 'comfortable',     // 'comfortable' | 'compact'
   textSize: 100,              // percent
   reduceMotion: false,
+  a11yContrast: false,        // Settings > Accessibility: stronger dim text and lines
+  a11yRings: false,           // focus rings even on click
+  a11yBig: false,             // more room around buttons and rows
   logoText: '',               // '' shows the PCC icon; otherwise one or two characters on the accent colour
-  appName: 'Personal Command Center',
+  appName: 'PCC Calypso',
   clock24: false,
   startPage: 'today',
   rememberTab: false,         // pages open on their first tab unless this is on (nav.js)
@@ -51,6 +56,9 @@ const PREF_DEFAULTS = {
   focusMinutes: 25,
   breakMinutes: 5,
   quotesOnline: true,         // top up the quote pool from the internet (quotes.js)
+  quoteKinds: ['motivation'], // which kinds of quotes: motivation, wisdom, funny, anime, animeOwn, own (quotes.js)
+  quoteAnime: '',             // for animeOwn: the anime to quote, e.g. "Naruto, One Piece"
+  quoteOwn: '',               // for own: your own quotes, one per line
   islandEnabled: true,        // the floating island (see island-feed.js)
   perfMode: 'balanced',       // Settings > Performance: 'saver' | 'balanced' | 'best' (see performance.js)
   perfBatterySaver: true,     // use Battery saver while on battery
@@ -59,9 +67,37 @@ const PREF_DEFAULTS = {
   desktopIcons: 'left',       // which side the desktop icons are on, so the dashboard leaves them room: 'left' | 'right' | 'both'
   islandMedia: true,          // show and control what's playing
   islandPosition: 'center',   // 'left' | 'center' | 'right'
+  islandShrinkBusy: true,     // with shrink / slim: stay full while a timer, call or music is on
   islandHide: 'shrink',       // when another app's window is in front: 'never' | 'fullscreen' (hide for full screen) |
                               // 'shrink' (that, and become a small handle over maximised windows) | 'maximized' (hide for both)
-  islandCapture: true,
+                              // | 'slim' (a thin strip over maximised windows) | 'hover' (invisible until the pointer comes near; native only)
+  islandStyle: 'classic',     // 'classic' (black and white) | 'theme' (your colour theme; native only)
+  islandBlur: false,          // frosted glass behind the island (native only; the island's default look is solid)
+  islandCapture: false,       // the island's text box (note, task, sum, remind); off unless wanted
+  // The native app's island (PCC 3): where and how it shows. Electron PCC ignores these.
+  islandEdge: 'top',          // 'top' | 'left' | 'right' (a small tab in the middle of a side edge)
+  islandAllScreens: false,    // an island on every screen
+  islandTabs: ['web', 'notifications', 'shelf', 'clipboard', 'launcher', 'phone', 'call'],   // the island's extra tabs that are on (native only; Agents is opt-in)
+  islandShots: true,          // screenshots land on the island's Shelf (native only)
+  deckAllowed: true,          // the phone app's Deck may drive this PC (linked by sync; native only)
+  islandPhoneRemote: false,   // the Phone tab's page can be a trackpad/keyboard/media remote (native only, opt-in)
+  taskbarOn: false,          // PCC's own taskbar instead of Windows' (native only, opt-in)
+  taskbarStyle: 'notch',     // 'notch' hangs from the bottom edge | 'island' floats above it
+  taskbarDock: true,         // apps swell under the pointer
+  taskbarAutoHide: true,     // steps aside for maximised windows
+  taskbarStart: true,        // the Start button and Windows key open PCC's Start
+  taskbarEveryScreen: true,  // a bar on each screen
+  taskbarOwnScreen: false,   // each screen's bar shows only its own windows
+  altTabOn: false,           // PCC's Alt+Tab instead of Windows' (native only, opt-in)
+  altTabStyle: 'ring',       // 'ring' | 'polaroid' | 'spotlight'
+  liveWallOn: false,         // a video looping on the wallpaper (native only, opt-in)
+  liveWallBrightness: 1,     // 1 | 0.8 | 0.6 | 0.4
+  liveWallBattery: false,    // hold the frame while unplugged
+  islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
+  islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
+  islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups
+  islandLyrics: false,        // synced lyrics from LRCLIB (sends the song's title, artist and length)
+  islandIgnoreApps: '',       // music from these apps (comma-separated, e.g. "chrome, msedge") stays off the island
   musicBars: true,            // little bars that move to the music in the island's line
   soundsOn: true,             // Settings > Sounds: rules that play a sound or celebrate when something happens (sounds.js)
   soundsVolume: 70,
@@ -82,7 +118,7 @@ const PREF_DEFAULTS = {
 };
 
 let systemAccent = null;                             // Windows accent colour, once known
-const customImages = { logo: null, wallpaper: null }; // file URLs of user-chosen images
+const customImages = { logo: null, wallpaper: null, avatar: null }; // file URLs of user-chosen images
 
 function prefs(){ return state.settings.prefs; }
 function use24Hour(){ return !!(state.settings.prefs && state.settings.prefs.clock24); }
@@ -118,22 +154,32 @@ function initPrefs(){
   if('islandHideFullscreen' in saved){ if(!('islandHide' in saved)) p.islandHide = saved.islandHideFullscreen ? 'fullscreen' : 'never'; delete p.islandHideFullscreen; }
   // Before colour themes there was only the accent colour: keep it for anyone who already had PCC.
   if(Object.keys(saved).length && !('palette' in saved)) p.palette = 'custom';
+  // PCC 3.0 (Calypso): everyone starts on the Calypso theme once; after that their choice stays.
+  if(!localStorage.getItem('__calypsoTheme')){ p.palette = 'calypso'; if(!p.appName || p.appName === 'Personal Command Center') p.appName = 'PCC Calypso'; localStorage.setItem('__calypsoTheme', '1'); state.settings.prefs = p; Store.set('settings', state.settings); }
   state.settings.prefs = p;
   if(p.palette === 'wallpaper') loadWallpaperTheme().then(() => { applyAppearance(); renderAppearanceSettings(); pushIsland(); });
 }
 
+// Big changes redraw most of PCC: they apply under Calypso's loading screen instead of flashing (calypso.js).
+const BIG_PREFS = new Set(['palette', 'theme', 'classicLook', 'density', 'hiddenTabs']);
 function setPref(key, value){
+  if(BIG_PREFS.has(key) && window.Calypso && JSON.stringify(prefs()[key]) !== JSON.stringify(value)) return Calypso.change(() => setPrefNow(key, value));
+  setPrefNow(key, value);
+}
+function setPrefNow(key, value){
   prefs()[key] = value;
   Store.set('settings', state.settings);
   applyAppearance();
   renderAppearanceSettings();
   if(key === 'clock24'){ updateClock(); renderTimetable(); }
   if(key === 'keepSimple'){ applyVoice(); renderGreeting(); renderTodayAll(); renderInbox && renderInbox(); }
+  if(key === 'classicLook' || key === 'palette' || key === 'theme' || key === 'accent'){ renderTimetable(); renderAcademics(); renderMoonToday(); }
   if(key === 'quotesOnline') initQuotes();
+  if(key === 'quoteKinds' || key === 'quoteAnime' || key === 'quoteOwn') quotesChanged();
   if(key === 'workspacesEnabled') workspacesSwitched();
   if(key.startsWith('perf')) configurePerformance();
   else if(key.startsWith('desktop')) configureDesktop();
-  else if(key.startsWith('island') || key.startsWith('visualizer')) configureIsland();
+  else if(key.startsWith('island') || key === 'deckAllowed' || key.startsWith('visualizer') || key.startsWith('taskbar') || key.startsWith('altTab') || key.startsWith('liveWall')) configureIsland();
   else pushIsland(); // accent and clock changes show on the island too
 }
 
@@ -153,6 +199,7 @@ function inkForAccent(hex){
 
 function currentAccent(){
   const p = prefs();
+  if(typeof moonOn === 'function' && moonOn() && typeof moonPair === 'function') return moonPair().moon;   // the new look: the theme's moonlight (moon.js)
   if(p.palette && p.palette !== 'custom'){
     const dark = p.theme === 'dark' || (p.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     return themeColours(dark)[4];
@@ -171,7 +218,9 @@ function applyAppearance(){
   const accent = currentAccent();
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-ink', inkForAccent(accent));
-  applyThemeColours(root, dark, accent);   // the rest of the theme's colours (themes.js)
+  // The rest of the theme's colours (themes.js), or the new look's moon and lamp (moon.js)
+  if(typeof moonOn === 'function' && moonOn()) applyMoonLook(root, dark);
+  else { clearMoonLook(root); applyThemeColours(root, dark, accent); }
 
   // An image background needs an image; fall back to the blur until one is chosen.
   root.dataset.background = p.background === 'image' && !customImages.wallpaper ? 'blur' : p.background;
@@ -179,6 +228,9 @@ function applyAppearance(){
 
   root.dataset.density = p.density;
   root.dataset.motion = p.reduceMotion ? 'reduced' : 'full';
+  root.classList.toggle('a11y-contrast', !!p.a11yContrast);
+  root.classList.toggle('a11y-rings', !!p.a11yRings);
+  root.classList.toggle('a11y-big', !!p.a11yBig);
   root.style.setProperty('--zoom', String(p.textSize / 100));
 
   // Logo: your own image, else your characters, else the PCC icon.
@@ -231,9 +283,10 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
 
 async function loadAppearanceExtras(){
   if(!window.pcc || !window.pcc.getSystemAccent) return;
-  [systemAccent, customImages.logo, customImages.wallpaper] = await Promise.all([
-    window.pcc.getSystemAccent(), window.pcc.getCustomImage('logo'), window.pcc.getCustomImage('wallpaper'),
+  [systemAccent, customImages.logo, customImages.wallpaper, customImages.avatar] = await Promise.all([
+    window.pcc.getSystemAccent(), window.pcc.getCustomImage('logo'), window.pcc.getCustomImage('wallpaper'), window.pcc.getCustomImage('avatar'),
   ]);
+  if(typeof renderSettingsMe === 'function') renderSettingsMe();
   applyAppearance();
 }
 
@@ -245,6 +298,33 @@ async function chooseCustomImage(kind){
   customImages[kind] = result.url;
   if(kind === 'wallpaper') setPref('background', 'image');
   else { applyAppearance(); renderAppearanceSettings(); }
+}
+
+// The live wallpaper's video (native PCC): the file is picked and remembered on the PC itself.
+async function showLiveWallpaperName(){
+  const el = document.getElementById('livewall-name');
+  if(!el || !window.pcc || !window.pcc.getLiveWallpaper) return;
+  const r = await window.pcc.getLiveWallpaper();
+  const remove = document.getElementById('livewall-remove-btn');
+  if(remove) remove.hidden = !r.name;
+  if(!r.name) return;
+  el.textContent = r.missing ? `${r.name} — the file has moved or been deleted. Choose it again.` : r.name;
+  el.removeAttribute('data-fun');
+}
+
+async function chooseLiveWallpaper(){
+  const r = await window.pcc.pickLiveWallpaper();
+  if(!r.ok) return;
+  if(!prefs().liveWallOn) setPref('liveWallOn', true);
+  showLiveWallpaperName();
+}
+
+async function removeLiveWallpaper(){
+  await window.pcc.removeLiveWallpaper();
+  setPref('liveWallOn', false);
+  const el = document.getElementById('livewall-name');
+  if(el) el.textContent = 'None chosen. MP4 works best. The file stays where it is, so keep it there.';
+  showLiveWallpaperName();
 }
 
 async function removeCustomImage(kind){
@@ -282,7 +362,8 @@ function movePrefItem(key, index, delta){
 function togglePrefItem(key, index, visible){
   const list = prefs()[key];
   list[index].visible = visible;
-  setPref(key, list);
+  if(key === 'pages' && window.Calypso) Calypso.change(() => setPrefNow(key, list));   // hiding or showing a page is a big change
+  else setPref(key, list);
 }
 
 // Settings > Pages and cards > Tabs: a switch for every tab of every page on the rail.
@@ -326,8 +407,16 @@ function renderAppearanceSettings(){
     const value = String(p[group.dataset.pref]);
     group.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.value === value));
   });
+  // Pick-several controls: every button whose value is in the list is lit.
+  document.querySelectorAll('.segmented[data-multi]').forEach(group => {
+    const list = Array.isArray(p[group.dataset.multi]) ? p[group.dataset.multi] : [];
+    group.querySelectorAll('button').forEach(b => b.classList.toggle('active', list.includes(b.dataset.value)));
+  });
   // Switches
   document.querySelectorAll('input.switch[data-pref]').forEach(input => { input.checked = !!p[input.dataset.pref]; });
+  showLiveWallpaperName();
+  const ignoreApps = document.getElementById('pref-island-ignore-apps');
+  if(ignoreApps && document.activeElement !== ignoreApps) ignoreApps.value = p.islandIgnoreApps || '';
 
   const accent = currentAccent();
   const usingPreset = !p.accentFromWindows && ACCENT_PRESETS.some(a => a.value.toLowerCase() === p.accent.toLowerCase());
@@ -342,6 +431,8 @@ function renderAppearanceSettings(){
   document.getElementById('pref-app-name').value = p.appName;
   document.getElementById('pref-logo-text').value = p.logoText;
   document.getElementById('logo-remove-btn').style.display = customImages.logo ? '' : 'none';
+  const av = document.getElementById('avatar-remove-btn'); if(av) av.style.display = customImages.avatar ? '' : 'none';
+  if(typeof renderSettingsMe === 'function') renderSettingsMe();
   document.getElementById('wallpaper-remove-btn').style.display = customImages.wallpaper ? '' : 'none';
   document.getElementById('wallpaper-choose-btn').textContent = customImages.wallpaper ? 'Change image…' : 'Choose image…';
   document.getElementById('pref-focus-minutes').value = p.focusMinutes;
@@ -354,4 +445,12 @@ function renderAppearanceSettings(){
   renderOrderList('today-cards-order', 'todayCards', Object.fromEntries(Object.entries(TODAY_CARDS).map(([id, c]) => [id, c.label])), null);
   renderOrderList('pages-order', 'pages', PAGES, LOCKED_PAGES);
   renderTabsList();
+}
+
+// Turns one of the island's extra tabs on or off (Settings > Island > Tabs).
+function toggleIslandTab(id){
+  const list = Array.isArray(prefs().islandTabs) ? [...prefs().islandTabs] : [];
+  const i = list.indexOf(id);
+  if(i >= 0) list.splice(i, 1); else list.push(id);
+  setPref('islandTabs', list);
 }

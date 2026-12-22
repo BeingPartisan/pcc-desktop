@@ -19,5 +19,7 @@ checkWhatsNew();          // once per version, before the welcome marks this as 
 if(localStorage.getItem(WELCOME_PENDING_KEY)) showWelcome();
 loadInbox();  // shows saved mail, then checks for new mail now and every 15 minutes
 autoBackupIfDue();
+// Everything is drawn: Calypso's loading screen settles and lifts (once the fonts are in, too).
+document.fonts.ready.then(() => window.Calypso && Calypso.ready());
 // Also check hourly, for when PCC is left running for days.
 setInterval(autoBackupIfDue, 60 * 60 * 1000);

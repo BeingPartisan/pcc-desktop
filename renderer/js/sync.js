@@ -18,6 +18,13 @@
 const SYNC_META_KEY = '__syncMeta';        // { [collection]: { [id]: { h: fingerprint, t: changed at, del?: true } } }
 const SYNC_PENDING_KEY = '__syncPending';  // changes that couldn't be sent yet (offline), sent on the next start
 const SYNC_DEBOUNCE_MS = 2500;
+// The relay (ntfy.sh) takes 250 messages a day per internet connection, shared by every device on
+// it, and a full snapshot is dozens of pieces (chat history is most of it). So a hello says when we
+// last heard from the group, and replies carry only what changed after that (an hour's margin for
+// clocks that disagree). Never heard anything: since = 0, everything.
+const SYNC_SEEN_KEY = '__syncSeen';
+const SYNC_SEEN_MARGIN_MS = 3600000;
+const syncSince = () => { const t = Store.get(SYNC_SEEN_KEY, 0); return t > 0 ? Math.max(0, t - SYNC_SEEN_MARGIN_MS) : 0; };
 const SYNC_TOMBSTONE_DAYS = 60;
 
 // Each synced collection: where it lives in the app, how to save it, what to redraw.
@@ -110,14 +117,15 @@ function syncDetect(stamp = Date.now()){
   return changes;
 }
 
-// Everything we have, deletes included: the reply to a hello.
-function syncSnapshot(){
+// Everything we have that changed after `since` (0 = all), deletes included: the reply to a hello.
+function syncSnapshot(since = 0){
   syncDetect();
   const meta = syncMeta();
   const items = [];
   for(const name of Object.keys(SYNC_COLLECTIONS)){
     const current = syncItems(name);
     for(const [id, entry] of Object.entries(meta[name] || {})){
+      if(entry.t <= since) continue;
       if(entry.del) items.push({ c: name, id, t: entry.t, del: true });
       else if(current.has(id)) items.push({ c: name, id, t: entry.t, v: current.get(id) });
     }
@@ -150,7 +158,7 @@ async function syncFlush(){
 /* ----- Receiving ----- */
 
 // Merge items from another device. Returns those it has older versions of (or lacks), to send back.
-function syncApply(items){
+function syncApply(items, since = 0){
   syncDetect();   // our own unsent edits get their stamp first, so they're weighed fairly
   const meta = syncMeta();
   const touched = new Set();
@@ -188,6 +196,7 @@ function syncApply(items){
     for(const [id, entry] of Object.entries(meta[name] || {})){
       const theirs = incoming.get(name + ':' + id);
       if(theirs && theirs.t >= entry.t) continue;
+      if(entry.t <= since) continue;   // a partial snapshot: older things they already have
       back.push(entry.del ? { c: name, id, t: entry.t, del: true } : { c: name, id, t: entry.t, v: current.get(id) });
     }
   }
@@ -209,12 +218,18 @@ function syncWrite(name, items){
 async function syncReceived(message){
   if(!message || !syncState.paired) return;
   if(message.type === 'hello'){
-    // Another device has just started: send it everything, after a moment so several replies don't collide.
-    setTimeout(() => window.pcc.syncSend({ type: 'snapshot', items: syncSnapshot() }), 800 + Math.random() * 2000);
+    // Another device has just started: send it what changed since it last heard from us (all, for an
+    // older PCC that doesn't say), after a moment so several replies don't collide. Nothing new: no reply.
+    const since = Number(message.since) > 0 ? Number(message.since) : 0;
+    setTimeout(() => {
+      const items = syncSnapshot(since);
+      if(items.length || !since) window.pcc.syncSend({ type: 'snapshot', since, items });
+    }, 800 + Math.random() * 2000);
     return;
   }
+  Store.set(SYNC_SEEN_KEY, Date.now());
   if(message.type === 'changes' || message.type === 'snapshot'){
-    const back = syncApply(message.items);
+    const back = syncApply(message.items, message.type === 'snapshot' && Number(message.since) > 0 ? Number(message.since) : 0);
     // After a full snapshot, they may lack things we have: send just those.
     if(message.type === 'snapshot' && back.length) window.pcc.syncSend({ type: 'changes', items: back });
   }
@@ -239,7 +254,7 @@ async function initSync(){
   window.pcc.onSyncDevices((devices) => { syncState.devices = devices; renderSyncSettings(); });
   Object.assign(syncState, await window.pcc.syncStatus());
   if(syncState.paired){
-    Object.assign(syncState, await window.pcc.syncStart());
+    Object.assign(syncState, await window.pcc.syncStart({ since: syncSince() }));
     syncFlush();   // anything changed while we were offline
   }
   renderSyncSettings();
@@ -247,7 +262,7 @@ async function initSync(){
 
 // Start a new sync group here. Everything on this device counts as current.
 async function syncCreate(){
-  Store.set(SYNC_META_KEY, {});
+  Store.set(SYNC_META_KEY, {}); Store.set(SYNC_SEEN_KEY, 0);
   syncDetect(Date.now());
   const result = await window.pcc.syncCreate();
   Object.assign(syncState, result);
@@ -260,9 +275,9 @@ async function syncCreate(){
 async function syncJoin(){
   const input = document.getElementById('sync-join-code');
   const status = document.getElementById('sync-join-status');
-  Store.set(SYNC_META_KEY, {});
+  Store.set(SYNC_META_KEY, {}); Store.set(SYNC_SEEN_KEY, 0);
   syncDetect(1);
-  const result = await window.pcc.syncJoin(input.value);
+  const result = await (window.Calypso ? Calypso.change(() => window.pcc.syncJoin(input.value)) : window.pcc.syncJoin(input.value));   // a big change
   if(!result.ok){ status.textContent = result.error; status.className = 'mail-test bad'; return; }
   input.value = '';
   Object.assign(syncState, result);
@@ -274,7 +289,7 @@ async function syncJoin(){
 async function syncLeave(){
   if(!confirm(say('Stop syncing on this device?\n\nEverything stays here as it is; it just stops being shared. Your other devices keep syncing with each other.', 'Leaving the group chat, huh? Stop syncing on this device?\n\nEverything stays here as it is; it just stops being shared. Your other devices keep syncing with each other.'))) return;
   Object.assign(syncState, await window.pcc.syncLeave());
-  Store.set(SYNC_META_KEY, {}); Store.set(SYNC_PENDING_KEY, []);
+  Store.set(SYNC_META_KEY, {}); Store.set(SYNC_SEEN_KEY, 0); Store.set(SYNC_PENDING_KEY, []);
   renderSyncSettings();
   configureMessages();
 }

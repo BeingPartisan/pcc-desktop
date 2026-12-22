@@ -1,134 +1,125 @@
-# Personal Command Center (PCC)
+# PCC Calypso (Personal Command Center)
 
-A desktop dashboard for running student life from one window. It covers your classes, mail, deadlines, grades, money, habits, focus time, apps and games. It also puts a small **floating island** at the top of your screen with your timer, next class, music and messages. It's built with Electron and is developed and tested on Windows. Your data stays on your own computer; the only things that leave it are the ones you switch on (see [What uses the internet](#what-uses-the-internet)).
+A desktop dashboard for running student life from one window. It covers your classes, mail, deadlines, grades, money, habits, focus time, apps and games. It also puts a **floating island** at the top of your screen with your music, next class, timer, files and messages, and it can turn your desktop into a dashboard you design yourself.
 
-**Current version:** 2.10.1 · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) · **PCC for Android** 0.3.1 is on the same release page (see [PCC for Android](#pcc-for-android)).
+Since 3.0 ("Calypso") PCC is a native Windows app (C# and .NET 10, with the dashboard drawn by WebView2), developed and tested on Windows 11. It starts faster and uses a fraction of the memory of the old Electron app. Your data stays on your own computer; the only things that leave it are the ones you switch on (see [What uses the internet](#what-uses-the-internet)).
+
+**Current version:** 3.0.0 "Calypso" · [Download the latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) (`PCC-win-Setup.exe`) · **PCC for Android** 1.0.0 is on the same release page (see [PCC for Android](#pcc-for-android)).
 
 ---
 
 ## Features
 
-The app is organised into six pages on an icon rail, each with tabs along the top. Jump to a page with **Ctrl+1 … Ctrl+6**, or to a tab with **Ctrl+K**. Pages and tabs you don't use can be hidden (Settings > Pages and cards).
+The app has six pages, each with tabs along the top. Switch pages from the dock at the bottom (or the icon rail in the Classic look), with **Ctrl+1 … Ctrl+6**, or jump straight to a tab with **Ctrl+K**. Pages and tabs you don't use can be hidden (Settings › Pages and cards).
 
 | Page | Tabs | What it does |
 | --- | --- | --- |
-| **Today** | | Live view of today's classes, tasks, deadlines, focus timer, budget, habits, attendance and important mail. The cards can be reordered or hidden. |
-| **Inbox** | Mail, Chats | **Mail:** IMAP mail sorted by *who sent it*. Label a sender once (Important, Opportunity, For information, Ignore) and their mail is sorted that way from then on. Mail that mentions one of your courses is promoted to Important. Dates found in an email can be added to Deadlines in one click. Checks for new mail every 15 minutes. **Chats:** chats with friends who use PCC: the whole conversation, unread counts, one-tap phrases, and starting or joining a chat with a code. New messages also show on the floating island. |
-| **Planner** | Tasks, Notes, Flashcards | Tasks and agenda with a Pomodoro focus timer (adjustable lengths, a notification when a session ends), notes and links, and flashcards with decks. |
-| **Uni** | Timetable, Attendance, Results, Evaluation | Weekly timetable; attendance per course against a target you set; CGPA and SGPA per term with grades coloured on the 7-point scale (O to C, F, AB); and an **evaluation tracker** showing marks scored and lost per course, and what you still need for each grade. |
-| **Life** | Money, Habits, Countdowns, Weather | Expenses and budget by category and month; a habit tracker with current and best streaks; countdowns to dates you care about; the weather. |
-| **Launch** | Apps, Games, This PC | Quick launcher for websites and local apps, optional **workspaces** (sets of sites and apps that open together in one click), a Steam-style **Games Library** with icons, folder sizes and tracked playtime, and live CPU, RAM, disk, battery and OS info with the app's own log. |
+| **Today** | | A day dial with your classes and deadlines round the clock, what's on now and next, what's on your plate, the focus timer, budget, habits, attendance and important mail. The cards can be reordered or hidden. |
+| **Inbox** | Mail, Chats | **Mail:** IMAP mail sorted by *who sent it*. Label a sender once (Important, Opportunity, For information, Ignore) and their mail is sorted that way from then on. Mail that mentions one of your courses is promoted to Important, and dates in an email can become deadlines in one click. **Chats:** chats with friends who use PCC: whole conversations, unread counts, one-tap phrases, and starting or joining a chat with a code. |
+| **Planner** | Tasks, Notes, Flashcards | Tasks and deadlines with a focus timer, notes with bold text, bullets and tick-box checklists, and flashcards with decks. |
+| **Uni** | Timetable, Attendance, Results, Evaluation | Weekly timetable; attendance per course against your target; CGPA and SGPA per term on the 7-point scale (O to C, F, AB); and an **evaluation tracker** showing marks scored and lost per course, and what you still need for each grade. |
+| **Life** | Money, Habits, Countdowns, Weather | Expenses and budget by category and month; a habit tracker with streaks; countdowns to the dates you care about; the weather and air quality. |
+| **Launch** | Apps, Games, This PC | A launcher for websites and apps, optional **workspaces** (sets of sites and apps that open together), a **Games Library** with icons, sizes and tracked playtime, and live CPU, memory, disk and battery. |
 
 **Across the app:**
 
-- **Command palette.** Press **Ctrl+K** to jump anywhere or run actions. For example, type `/note` to capture a note.
-- **Global hotkey.** **Ctrl+Alt+Space** shows or hides PCC from any app. You can change it in Settings.
-- **Tray icon.** Closing the window keeps PCC running in the tray.
-- **Start at login.** This is optional. When enabled, PCC starts quietly in the tray.
-- **Native notifications** for timers, important mail and updates.
-- **Appearance.** Settings include system, light or dark theme; an accent colour (including your Windows accent); a blur, solid or image background; density; text size; reduced motion; a custom logo; and a custom app name.
-- **Backups.** PCC makes an automatic daily backup and keeps the last 10. It also backs up before any import or reset. You can export and import all your data as one JSON file.
-- **Updates.** PCC checks GitHub Releases at startup and every 30 minutes. A new version is offered in a dialog with its release notes, and on the island. Nothing downloads or restarts until you press the button.
-- **Send feedback.** Settings → About, or "feedback" in the command palette, sends a bug report or an idea to the developer. It is encrypted on your computer so only the developer can read it, and PCC keeps trying for up to two weeks until it is confirmed as received. Attaching the app's activity log is optional.
-- **First-run welcome.** A new install asks for your name and city, offers to connect Digiicampus, and introduces the island. Every step can be skipped.
+- **Calypso, the living moon.** PCC's logo is alive. It tumbles while PCC opens and while big changes (a new theme, hiding pages) apply behind it, so you never see a half-drawn screen. It also shows on the island while PCC is busy.
+- **Colour themes.** Calypso (near-black and moonlight, the default), Partisan, Midnight, Sakura, Ocean, Forest, Sunset, Classic, Match my wallpaper, or one colour of your own; light, dark or follow Windows. Also: background (blur, solid or your own picture), density, text size, reduced motion, your own logo and app name, and **your picture** next to your name.
+- **PCC's voice.** Greetings, empty screens and pop-ups talk like a cheeky friend. Prefer plain words? Settings › Appearance › Keep it simple.
+- **Quotes you choose.** Pick any mix of kinds for the island and the Life page (Settings › General): Bhagavad Gita, Bible, faith, tech, games, anime (or one anime by name), funny, wisdom, sports, love and more, or your own.
+- **Command palette.** **Ctrl+K** jumps anywhere or runs actions, such as `/note` to capture a note.
+- **Global hotkey** to show or hide PCC from any app (set it in Settings), a **tray icon**, and optional **start with Windows**.
+- **Backups.** An automatic daily backup (the last 10 are kept), plus one before any import or reset. Export and import all your data as one file.
+- **Updates.** PCC checks GitHub Releases at startup and every 30 minutes, and offers a new version with its release notes in a dialog and on the island. Nothing downloads or restarts until you say so.
+- **Send feedback** (Settings › About, or "feedback" in the command palette): a bug report or an idea, encrypted on your computer so only the developer can read it.
 - **Works offline.** Fonts are bundled. Everything except the items under [What uses the internet](#what-uses-the-internet) works without a network.
 
 ### The floating island
 
-A small bar that sits at the top of the screen above other windows, even while PCC itself is hidden in the tray. Its one line shows whatever matters most right now; pointing at it opens a panel with controls.
+A small pill (or a notch) at the top of the screen, above other windows, even while PCC is hidden in the tray. When nothing's going on it stays out of the way; point at it and it opens into tabs:
 
-- **Focus timer** with start, pause and reset.
-- **Current or next class**, with a countdown.
-- **What's playing** in any app, with play, pause and skip (Windows only).
-- **New important mail.**
-- **Quick capture:** type a note or a task without opening PCC. Notes collect in one "Quick notes" note.
-- **Messages:** incoming messages appear here, and you can reply from it.
-- **Workspaces:** one button per workspace, if you use them.
-- **Countdowns:** days until the dates you're waiting for, and who in your channels is in a focus session right now.
-- **Updates:** Download and Restart buttons when a new version is out.
-- **Break reminder:** after a long stretch at the computer (90 minutes by default) the island glows softly for a few minutes. No sound and no pop-up.
+- **Music:** what's playing in any app, with its cover, controls, a progress bar and synced lyrics.
+- **Today:** the date, the focus timer, the weather and your computer's stats.
+- **Web, Notifications, Shelf, Clipboard, Launcher, Phone, Call, Agents, Messages and Mail**, each switchable in Settings › Island. The **Shelf** holds files you drop on it (and your screenshots); the **Phone** tab shares files with your phone over Wi-Fi.
+- **Pop-ups** for volume, brightness, Caps Lock, battery, Bluetooth and new notifications, a **busy pill** with Calypso while PCC syncs or downloads, and a little **pet** (cat, dog or bunny) that lives on it.
 
-It never takes keyboard focus unless you click its text box, and it can hide itself while another app is full screen or maximised. Everything above can be switched off individually in **Settings → Island**.
+It never takes keyboard focus unless you click into it, and it can hide itself for full-screen or maximised apps.
 
 ### Music visualiser
 
-Settings → Island → Music. Shapes that move to whatever your computer is playing, drawn on the wallpaper itself: behind the desktop icons (which stay clickable) and under all your windows. Seven styles: Bars, Wave, Ring, Nebula (a turning galaxy of gas and stars), Orbit (a small solar system where each planet is a part of the music), and Album art (the cover of what's playing in a corner card, with a record spinning behind it).
-
-It can also float over every open window instead (Settings → Island → Visualiser shows, the layers button on the island, or the tray menu): see-through, with clicks going straight through it, and hidden for full-screen apps.
-
-It reads the feel of each song as it plays (loudness, how bass-heavy it is, and the beat and tempo) and moves to match: heavy, fast tracks make it punch on every kick and throw sparks; soft, slow songs make it drift and glow. It listens only to measure loudness; nothing is recorded or sent. The island also gets little bars beside the track name, and shows the cover.
+Settings › Island › Music. Shapes that move to whatever your computer is playing, drawn on the wallpaper itself (behind the desktop icons, which stay clickable) or floating over your windows with clicks going straight through. Styles include Bars, Wave, Ring, Nebula, Orbit and Album art. It reads the feel of each song (loudness, bass, beat and tempo) and moves to match. It listens only to measure loudness; nothing is recorded or sent.
 
 ### Desktop mode
 
-Settings → Desktop. Turns the desktop into a PCC dashboard, drawn on the wallpaper under the desktop icons (which stay on top and clickable) and under all windows: a large clock with the weather, a "now / next" line, upcoming and overdue deadlines, tasks, a small list of today's classes, this week, important mail and messages, countdowns, CPU / memory / battery gauges and network speed, attendance, budget and habits, what's playing, and a notice when an update is out. The cards are frosted glass: each shows a blurred copy of the wallpaper behind it (PCC reads the wallpaper picture from Windows' settings to do this). You tell it which side your icons are on (left, right or both) so it leaves them room. It stops updating while a maximised or full-screen window covers the desktop, and it works alongside the music visualiser, which plays behind it. For now it's for looking at; clicking things on it is planned. It comes back by itself after sleep, hibernate or unlocking, and keeps trying for a while at sign-in until the desktop is ready.
+Settings › Desktop mode. Turns your desktop into a dashboard you design: drag and resize cards anywhere on a grid that covers the whole screen, with one layout per screen. There are 27 widgets, among them the clock and weather, now and next, deadlines, tasks, classes, mail and messages, countdowns, gauges, music, pets, the sun and moon, your own words in quiet type, and photos. Your desktop icons stay on top and clickable, and it pauses while a full-screen window covers the desktop.
 
 ### Performance
 
-Settings → Performance (also in the tray menu). **Battery saver**, **Balanced** (the default) or **Best quality** sets the visualiser's frame rate and sparks, how often the dashboard's stats update, and how rich its glass is. **Lighter on battery** switches to Battery saver while the laptop is unplugged. **Pause for full-screen apps** stops the visualiser listening while a game or video is full screen. The pane also shows what each part of PCC is using right now. None of the live stats start extra processes: CPU and memory come from Node's own counters, network from the media helper that's already running, battery from the browser engine.
+Settings › Performance (also in the tray menu). **Battery saver**, **Balanced** (the default) or **Best quality** sets the visualiser's frame rate and effects and how often live stats update. **Lighter on battery** switches to Battery saver while unplugged, and **Pause for full-screen apps** stops the visualiser during games and videos. The pane shows what each part of PCC is using right now.
 
 ### Sync
 
-Settings → Sync. Start syncing on one device and enter its sync code on your others. Tasks, deadlines (and their ticks), evaluation patterns and marks, countdowns, message channels, notes, and your name, city and colour stay in step. Changes are encrypted on the device with a key made from the code (which never leaves your devices) and pass through the ntfy.sh relay as scrambled data. Each device keeps a full copy and works offline; the newest edit of each item wins, deletes included, and a device that was off catches up from the others when it starts. Passwords, sign-ins and each computer's own settings are never synced. The Android app will use the same sync.
+Settings › Sync devices. Start syncing on one device, then link the others by scanning a QR code with PCC for Android or by typing the sync code. Tasks, deadlines, evaluations, countdowns, chats and their history, notes, and your name, city and colour stay in step; reading a chat on one device clears it on the others. Changes are encrypted on the device with a key made from the code (which never leaves your devices) and pass through the ntfy.sh relay as scrambled data. Each device keeps a full copy and works offline. Passwords, sign-ins and each computer's own settings are never synced.
+
+### The Deck
+
+PCC for Android can drive your PC, linked by sync (no QR code): a **trackpad**, live typing and keys when the phone and PC share a Wi-Fi network, and **media keys and actions** (lock, show desktop, focus timer, screenshot to the phone, mute, sleep, shut down) from anywhere. Your PC can switch it off in Settings › Sync devices.
 
 ### Evaluation in Word
 
-On the Evaluation card, **Export to Word** saves every course's pattern (components in date order, marks, dates, time and place, and a page of all dates). **Import from Word** reads such a file back, in another PCC too, course by course, with a preview first; marks someone scored are never imported. Any other Word table (a calendar) goes through the schedule importer.
+On the Evaluation card, **Export to Word** saves every course's pattern (components in date order, marks, dates, time and place). **Import from Word** reads such a file back, course by course, with a preview first.
 
 ### Messages
 
-Short messages between copies of PCC on different computers, set up in **Settings → Messages**.
+Short messages between copies of PCC, in **Inbox › Chats**.
 
-- **Channels.** One person creates a channel and gets a code like `PCC-XXXX-XXXX-XXXX-XXXX`; the other pastes it under "Join a channel". Everyone with the code can read and send on that channel.
-- **One-tap messages.** Pick a channel on the island and a row of short phrases appears ("Thinking of you", "Call me when you're free"). One click sends it. The phrases are yours to edit.
-- **Focus status.** Optional, per channel: the people in it see when your focus timer is running and when it ends.
-- **Shared countdowns.** A countdown added on the Life page can be private or shared with a channel, so it counts down on everyone's island. Copies that were closed at the time catch up when they next start.
-- **Announcements.** The developer can send an announcement to every running copy. Each one is signed, and PCC ignores any announcement whose signature doesn't check out.
+- **Channels.** One person creates a channel and gets a code like `PCC-XXXX-XXXX-XXXX-XXXX`; others join with it.
+- **One-tap messages** ("Thinking of you", "Call me when you're free"), editable.
+- **Focus status** (optional, per channel) and **shared countdowns** that count down on everyone's island.
+- **Announcements** from the developer, signed so PCC ignores fakes.
 
 Messages travel through [ntfy.sh](https://ntfy.sh), a public relay, and are not encrypted beyond the connection itself. Treat a channel like a postcard: fine for "call me" or "class moved", not for anything private.
 
 ### PCC for Android
 
-The academic side of PCC on your phone (Android 8 and later; built and tested on Android 16). Its source is in `android-app/`.
+PCC on your phone (Android 8 and later; built and tested on Android 16). Its source is in `android-app/`.
 
-- **Today:** the class on now or next, deadlines (overdue ones in red, with a tick to mark done), tasks, mail to you and countdowns.
-- **Classes:** today and the week from Digiicampus, with rooms, holidays and attendance per course (what you can still miss, or need to attend). Sign-in happens on the university's own page inside the app, Google sign-in included; PCC never sees the password.
-- **Tasks and deadlines:** add, tick and set priorities.
-- **The island:** your next class as an Android 16 Live Update, from 30, 60 or 90 minutes before it until it ends: "in 18m" or "50m left" in the status bar capsule (realme's Live Alerts and similar), room, end time and a progress bar in the notification. It keeps working with the app closed. On realme phones, turn on **Show Live Updates on Live Alerts** in PCC's notification settings.
-- **Messages:** the same channels as PCC on the computer: chats, one-tap nudges, focus status, shared countdowns; join with a `PCC-…` code or create a channel. With the app closed, Android checks for new messages about every 15 minutes and shows them as notifications.
-- **Mail:** read-only Gmail with an app password (encrypted with Android's keystore): To you, Courses and All. Mail read in Gmail, opened from PCC or ticked is cleared from PCC's lists; Gmail itself is never changed.
-- **Sync:** enter the sync code from PCC on your computer (Settings › Sync) under More; tasks, deadlines, evaluations, countdowns, channels, notes, your name and colour stay in step.
+- **Today:** a day dial with your classes and deadlines, peeks at chats, mail and attendance, what's on your plate, and your countdowns.
+- **Classes:** today as a timeline, the week at a glance, and attendance per course with "what if I skip or attend N more". From Digiicampus; sign-in happens on the university's own page, and PCC never sees the password.
+- **Plan:** a week strip, deadlines by day, tasks, and your **notes** with an editor (they stay in step with your PC).
+- **Chats, Mail** (read-only Gmail with an app password, encrypted with Android's keystore) and **Settings** as tiles.
+- **The Deck:** see [The Deck](#the-deck), plus your PC's **Shelf**: download its files to your phone and send photos, files and text back.
+- **Home-screen widgets:** Deck, Today (a live countdown to your next class), Notes & deadlines, Attendance and Countdown.
+- **The island:** your next class as an Android 16 Live Update in the status bar capsule (realme's Live Alerts and similar).
+- **Listening in the background:** messages and files from your PC arrive the moment they're sent, with the app closed.
 - **Updates:** the app checks PCC's GitHub releases and offers a newer `PCC-Android-x.y.z.apk` on Today.
 
-**Installing:** download `PCC-Android-x.y.z.apk` from the [latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) on your phone, open it, and allow your browser or files app to install apps when Android asks. Updates install over it the same way, keeping everything.
+**Installing:** download `PCC-Android-x.y.z.apk` from the [latest release](https://github.com/BeingPartisan/pcc-desktop/releases/latest) on your phone, open it, and allow your browser or files app to install apps when Android asks. Updates install over it, keeping everything.
 
 ### Digiicampus sync (NLSIU only)
 
-PCC can sign in to `nls.digiicampus.com` using the university's own login page. It then pulls dated class sessions, rooms, cancellations, holidays, attendance and declared results. PCC never sees your password: it only reads the session token the site sets after you sign in, and that token lasts about a week. When synced, the real timetable replaces the manual weekly grid. If you disconnect, the manual grid comes back.
+PCC can sign in to `nls.digiicampus.com` using the university's own login page, then pull dated class sessions, rooms, cancellations, holidays, attendance and declared results. PCC never sees your password: it keeps only the session the site gives it after you sign in, which lasts about a week. When synced, the real timetable replaces the manual weekly grid.
 
-This depends on a website PCC doesn't control. If Digiicampus changes, sync may break until PCC is updated. It will not work for other universities without code changes (see `CAMPUS_ORIGIN` in `campus.js`).
+This depends on a website PCC doesn't control. If Digiicampus changes, sync may break until PCC is updated. It won't work for other universities without code changes.
 
 ---
 
 ## Installing (for users)
 
-1. Go to [Releases](https://github.com/BeingPartisan/pcc-desktop/releases/latest) and download `Personal Command Center Setup x.y.z.exe`.
-2. Run it. You don't need Node.js or anything else installed.
+1. Go to [Releases](https://github.com/BeingPartisan/pcc-desktop/releases/latest) and download **`PCC-win-Setup.exe`**.
+2. Run it. It installs for your account only (no admin rights) and fetches Microsoft's .NET 10 Desktop Runtime if your PC doesn't have it yet.
 3. Windows will probably show **"Windows protected your PC"** because the app isn't code-signed. Click **More info → Run anyway**. This is normal for a self-published personal app.
-4. Open **Settings** (the sliders icon at the bottom of the rail) to set up the parts you want:
-   - **Mail:** enter your email address, an **app password** (not your normal password) and an IMAP host, which defaults to `imap.gmail.com`. For Gmail, you need 2-Step Verification turned on before you can create an app password at Google Account → Security → App passwords.
-   - **Timetable:** connect Digiicampus, or edit the manual timetable.
-   - **General:** choose start at login and the global hotkey.
-   - **Island** and **Messages:** switch island features on or off, and create or join a message channel.
-5. On the **Launch** page, click **Choose folder** in the Games card and choose your games directory (for example `D:\Games`). The first scan can take a while on a large library.
+4. Open **Settings** to set up the parts you want: Mail (your address and an **app password**, not your normal password; for Gmail, turn on 2-Step Verification first), Digiicampus, the island, Desktop mode, sync and your phone.
+
+**Coming from PCC 2.x?** Nothing to do: 2.x updates itself to 2.11, which installs PCC Calypso, opens it and steps aside. Your data, settings, sync, messages and "Start with Windows" all come across, and the old app removes itself.
 
 ### Where your data lives
 
-Nothing personal is stored in this repository or inside the installer. Every install starts empty, with generic sample data.
+Nothing personal is stored in this repository or inside the installer. Every install starts empty.
 
-- App data, settings and playtime are kept in Electron's per-user `userData` folder. On Windows this is `%APPDATA%\personal-command-center`. Backups are in its `backups` subfolder, which you can open from Settings → Data.
-- The mail app password is encrypted with your operating system's credential store through Electron's `safeStorage`. It is never written in plain text.
-- Message channels and their codes are saved with the rest of your data, so they are included in backups and exports.
-- Uninstalling the app does not delete this folder. Use **Settings → Data** to export your data before moving to a new PC.
+- The app is installed in `%LOCALAPPDATA%\PCC`; your data, settings and backups are in `%APPDATA%\PCC` (backups in its `backups` folder, which Settings › Data opens).
+- Passwords and sign-ins (the mail app password, the Digiicampus session, the sync code) are encrypted with Windows' own data protection for your user account. They are never written in plain text.
+- Uninstalling (Settings › Apps) doesn't delete your data folder. Use **Settings › Data** to export your data before moving to a new PC.
 
 ### What uses the internet
 
@@ -138,11 +129,13 @@ PCC has no account and no server of its own. These features contact other servic
 | --- | --- | --- |
 | Mail | Your mail provider (IMAP) | Your sign-in; mail is read, never changed, and stays on your computer |
 | Digiicampus sync | `nls.digiicampus.com` | Your session, to read timetable, attendance and results |
-| Sync | `ntfy.sh` | Your synced items, end-to-end encrypted with your sync code: the relay only sees scrambled data |
+| Sync and the Deck | `ntfy.sh` | Your synced items and Deck commands, end-to-end encrypted with your sync code; the relay only sees scrambled data. The Deck's trackpad and the Shelf use your own Wi-Fi |
 | Messages | `ntfy.sh` | The messages you send, shared countdowns, your focus status if you share it, and the channel names you listen on |
 | Feedback | `ntfy.sh` | The report you write, encrypted; your PCC and Windows versions; the activity log only if you tick it |
-| Fresh quotes | `dummyjson.com` | Nothing about you; can be switched off in Settings |
+| Fresh quotes | `dummyjson.com`, `zenquotes.io`, `api.quotable.kurokeita.dev`, `vedicscriptures.github.io`, `bible-api.com`, `api.animechan.io` (only the kinds you pick) | Nothing about you (for one anime, its name); can be switched off |
 | Weather | `open-meteo.com` | The city you entered |
+| Lyrics | `lrclib.net` | The song title and artist, when Lyrics is on |
+| Currency in the island's Sum box | `api.frankfurter.app` | Nothing about you |
 | Updates | GitHub Releases | Nothing about you |
 
 The music visualiser listens to your computer's own sound output to measure loudness. That stays on your computer.
@@ -151,71 +144,27 @@ The music visualiser listens to your computer's own sound output to measure loud
 
 ## Development
 
-### Requirements
+### PCC Calypso (Windows), in `windows-app/`
 
-- [Node.js](https://nodejs.org) 18 or newer (LTS)
-- npm
-- A GitHub account, if you want to publish releases
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com) and, for installers, the [Velopack](https://velopack.io) packer (`vpk`, the same version as the Velopack library in `Pcc.App.csproj`).
 
-### Run from source
-
-```bash
-git clone https://github.com/BeingPartisan/pcc-desktop.git
-cd pcc-desktop
-npm install
-npm start
+```powershell
+cd windows-app
+dotnet build Pcc.App
+dotnet test Pcc.Tests
 ```
 
-A few things behave differently when running from source:
+Run a test copy next to an installed PCC (its own data folder, so nothing of yours is touched):
 
-- Start at login can't be turned on. It only works in the installed app.
-- **Check for updates** plays a pretend update (version 9.9.9) so you can see the dialog and the island's update row. Nothing is downloaded.
-- The installed app and a source run share one data folder and can't run at the same time. Quit the installed app from the tray first.
-
-### Build an installer locally
-
-```bash
-npm run dist
+```powershell
+.\Pcc.App\bin\Debug\net10.0-windows10.0.19041.0\PCC.exe --dev --data .dev-data
 ```
 
-This puts the installer in `dist/` without touching GitHub:
-
-- Windows: `.exe` (NSIS installer with Start Menu and Desktop shortcuts)
-- macOS: `.dmg` (must be built on a Mac)
-- Linux: `.AppImage`
-
-### Publishing a release
-
-Releases go to this repo's GitHub Releases. Installed copies of PCC check there for updates.
-
-**One-time setup:**
-
-1. Create a GitHub Personal Access Token (classic) with the `repo` scope. Go to GitHub → Settings → Developer settings → Personal access tokens. The token is used only on your machine and is never shipped inside the app.
-2. Before publishing, set the token as an environment variable. In PowerShell:
-
-   ```powershell
-   $env:GH_TOKEN="paste_your_token_here"
-   ```
-
-**Every release:**
-
-1. Make your changes.
-2. Bump `version` in `package.json` (for example `2.2.0` → `2.3.0`).
-3. Commit and push.
-4. Run `npm run release`. This creates one **draft** release, builds the installer and uploads three files to it: the `.exe`, the `.exe.blockmap` and `latest.yml`. It then builds PCC for Android (when its tools and signing key are on this computer, see below) and attaches `PCC-Android-x.y.z.apk`. The release notes are taken from this version's section of the changelog below.
-5. On GitHub, open the draft under Releases, check the files are there, and click **Publish release**. Drafts never reach users, so a bad build can't go live by accident.
-
-The `.blockmap` file is what keeps updates small. With it on both the old and the new release, an installed copy downloads only the parts of the installer that changed (usually 1–3 MB) instead of all ~117 MB. `scripts/release.js` exists to make sure it lands on the same release as the installer.
-
-Whatever you write in the release description is shown to users as the release notes in the update dialog.
-
-Running copies of PCC will offer the update within 30 minutes, or straight away when the user picks tray → **Check for Updates**.
-
-> **Note:** anyone who installed PCC from this repo receives every release you publish. Test a build before you publish its draft.
+`build.ps1` runs the tests, publishes and packs an installer: `.\build.ps1` makes a **test** channel build (`releases\test\`, never offered to users); `.\build.ps1 -Channel win` makes the real one. The dashboard's pages are in `renderer/` and are copied in at build time.
 
 ### Building PCC for Android
 
-Needs Java 21 (Eclipse Temurin) and the Android SDK (command-line tools, `platforms;android-36`, `build-tools;36.0.0`, `platform-tools`); Android Studio isn't required. On the developer's computer they're in `D:\Dev`, and `android-app/android/local.properties` points at the SDK (`sdk.dir=D:/Dev/android-sdk`).
+Needs Java 21 (Eclipse Temurin) and the Android SDK (command-line tools, `platforms;android-36`, `build-tools;36.0.0`, `platform-tools`); Android Studio isn't required. `android-app/android/local.properties` points at the SDK.
 
 ```bash
 cd android-app
@@ -223,7 +172,30 @@ npm install
 npm run install-phone     # build a test version and install it on a phone connected by USB (USB debugging on)
 ```
 
-The version is `version` in `android-app/package.json`; bump it for a new Android release. Release builds are signed with a key kept outside the repository: `android-app/android/keystore.properties` (not committed) names the keystore and its password. **Back up the keystore and its password.** Android installs an update only if it's signed with the same key, so without them phones would have to uninstall PCC (losing what's on them) to get a new version.
+The version is `version` in `android-app/package.json`. Release builds are signed with a key kept outside the repository: `android-app/android/keystore.properties` (not committed) names the keystore and its password. **Back up the keystore and its password.** Android installs an update only if it's signed with the same key.
+
+### Publishing a release
+
+Releases go to this repo's GitHub Releases; installed copies of PCC check there for updates.
+
+**One-time setup:** create a GitHub Personal Access Token (classic) with the `repo` scope (GitHub → Settings → Developer settings → Personal access tokens). It's used only on your machine and never shipped inside the app.
+
+**Every release:**
+
+1. Bump `<Version>` in `windows-app/Directory.Build.props` (and `version` in `android-app/package.json` for a new Android release).
+2. Add a `### x.y.z` section at the top of the [changelog](#changelog); it becomes the release notes.
+3. Commit and push.
+4. In PowerShell, set the token and run the release script:
+
+   ```powershell
+   $env:GH_TOKEN="paste_your_token_here"
+   npm run release:3
+   ```
+
+   It builds PCC Calypso (real channel), the 2.11 bridge (from the `bridge-2.11` branch, so old 2.x copies can move over) and the signed Android app, and uploads them all to one **draft** release. It stops before uploading anything if the code isn't committed and pushed. `--dry` builds and lists the files without uploading.
+5. On GitHub, open the draft, check its files and notes, and click **Publish release**. Drafts never reach users.
+
+> **Note:** anyone who installed PCC from this repo receives every release you publish. Test a build before you publish its draft.
 
 ---
 
@@ -231,48 +203,55 @@ The version is `version` in `android-app/package.json`; bump it for a new Androi
 
 ```
 pcc-desktop/
-├── package.json        # dependencies, electron-builder and publish config
+├── windows-app/        # PCC Calypso, the Windows app (C#/.NET 10)
+│   ├── Pcc.App/        #   the app: tray, dashboard window (WebView2), the island (Island2/),
+│   │                   #   Desktop mode and visualiser (Wallpaper/), taskbar, updates
+│   ├── Pcc.Core/       #   data, sync, messages, mail, Digiicampus, Word documents
+│   ├── Pcc.Tests/      #   tests
+│   └── build.ps1       #   build, test and pack an installer
+├── renderer/           # the dashboard's pages (HTML, CSS, JS), shared by the app:
+│   ├── index.html      #   app shell and pages
+│   ├── js/             #   one module per feature (calypso.js is the living logo)
+│   ├── css/, fonts/    #   styles and bundled fonts (Geist, Geist Mono, Instrument Serif; OFL)
+│   ├── island/         #   PCC 2.x's island page (3.0 draws its island natively)
+│   ├── visualizer/     #   the music visualiser
+│   └── desktop/        #   the Desktop mode board
 ├── android-app/        # PCC for Android (Capacitor): www/ is the app's pages,
 │                       #   android/ the Android project with PCC's native parts
-│                       #   (Digiicampus sign-in, island, messages check, mail)
-├── main.js             # main process: window, tray, hotkey, IPC, mail, games,
-│                       #   system info, backups, autostart, auto-updater
-├── campus.js           # Digiicampus sign-in and sync (timetable, attendance, results)
-├── island.js           # the floating island's window, break reminder, media helper, visualiser window
-├── desktop.js          # Desktop mode: the dashboard window on the wallpaper, system stats, wallpaper picture
-├── performance.js      # Settings > Performance: profiles, battery switching, usage readout
-├── sync.js             # sync between your own devices: pairing code, encryption, the relay
-├── evaluation-docx.js  # the evaluation pattern as a Word document
-├── word-tables.js      # reads the tables out of a Word file (for importing)
-├── desktop-preload.js  # bridge for the Desktop mode window
-├── wallpaper.js        # joins a window to the wallpaper layer (visualiser and Desktop mode)
-├── island-preload.js   # bridge for the island window
-├── media-helper.ps1    # Windows: what's playing (and its cover), and which kind of window is in front
-├── wallpaper-helper.ps1 # Windows: the wallpaper-layer placement itself, behind the icons
-├── visualizer-preload.js # bridge for the visualiser window
-├── messaging.js        # messages over the ntfy.sh relay, signed announcements
-├── feedback.js         # encrypted bug reports and ideas to the developer
-├── preload.js          # secure bridge exposing the window.pcc API to the UI
-├── renderer/
-│   ├── index.html      # app shell and pages
-│   ├── css/            # styles.css (theme tokens), fonts.css
-│   ├── fonts/          # Geist, Geist Mono, Instrument Serif (OFL), bundled for offline use
-│   ├── island/         # the island's own page, styles and script
-│   ├── visualizer/     # the music visualiser: audio analysis, mood, the styles
-│   ├── desktop/        # the Desktop mode dashboard page
-│   └── js/             # one module per feature:
-│                       #   today, inbox, academics, evaluation, campus, timetable-mail,
-│                       #   workspace (tasks/agenda), notes-links, flashcards, finance,
-│                       #   life (habits), games, vitals, console, palette, nav,
-│                       #   appearance, settings, core, app, island-feed, desktop-feed, messages,
-│                       #   workspaces, moments, feedback, quotes, updates, welcome
-└── assets/
-    └── icon.png        # app and tray icon
+│                       #   (Digiicampus sign-in, island, listening, Deck, widgets, Shelf)
+├── scripts/            # release-3.js (npm run release:3)
+├── assets/             # the app icon
+└── main.js, *.js       # PCC 2.x (Electron), kept for the 2.11 bridge that moves 2.x users over
 ```
 
 ---
 
 ## Changelog
+
+### 3.0.0
+**PCC Calypso.** PCC is rebuilt as a native Windows app, with a new name, a new face and a new look. It starts faster and uses a fraction of the memory, and everything you had comes with you.
+- **Moving is automatic**: PCC 2.x updates itself to 2.11, which installs PCC Calypso, opens it and steps aside. Your data, settings, sync, messages and "Start with Windows" all come across, and the old app removes itself. Nothing to click.
+- **Calypso, the living moon**: PCC's new logo is alive. It tumbles while PCC opens and while big changes (a new theme, hiding pages) apply behind it, so you never see screens half drawn. It thinks on the island while your timetable syncs, fills like a moon during a download or a focus session, and sleeps late at night.
+- **The Calypso theme**: near-black and moonlight, now the default for everyone (once; your own choice sticks after that). Every theme gets a calmer night look.
+- **A new look**: the "Moon and lamp" design. Today has a day dial with your classes and deadlines, the pages slide in from a dock at the bottom, and Settings opens over PCC with search.
+- **The island, redrawn**: smoother and sharper, with tabs for music, notifications, the shelf, your phone, calls and agents, a pet, lyrics, and pop-ups that don't get in the way.
+- **Desktop mode you design**: drag and resize cards anywhere on your wallpaper, one layout per screen, with 27 widgets (clocks, weather, sky, ping, your words in quiet type, pets and more).
+- **The Deck**: your phone controls your PC, linked by sync with no QR code. Trackpad, typing and keys on the same Wi-Fi; media keys, lock, sleep, screenshot and more from anywhere.
+- **Your picture** instead of a letter, and a new name everywhere: PCC Calypso.
+- **Quotes you choose**: pick any mix of kinds (Settings › General): Bhagavad Gita, Bible, faith, tech, games, anime (or just Naruto), funny, wisdom, sports, love and more, or your own.
+- **Tidier note checklists**: Backspace on an empty to-do removes it, and Enter makes a fresh one in the right place.
+- **Send to phone, and the Shelf on your phone**: drop files on the island and they reach your phone; your phone can open the PC's Shelf, download files and send files back.
+
+**PCC for Android 1.0.0** (`PCC-Android-1.0.0.apk`, same release):
+- **The new look**: Moon and lamp on the phone too, with a floating dock, the day dial on Today, Classes with a week view and attendance "what if", Plan with a week strip, Chats, and Settings as tiles. Calypso plays when PCC opens.
+- **The Deck**: a trackpad, keys and actions for your PC, right in the middle of the dock.
+- **Home-screen widgets**: Deck, Today (a live countdown to your next class), Notes & deadlines, Attendance and Countdown.
+- **Notes**: your PC's notes on your phone, with an editor; they stay in step both ways.
+- **Listening in the background**: messages and files from your PC arrive with the app closed.
+
+### 2.11.0
+- **Ready for PCC 3.0**: when PCC 3.0 comes out, this version moves you to it by itself. It downloads 3.0, closes, installs it and opens it, and 3.0 brings across all your data, settings, sync and "Start with Windows", then quietly removes this version. Nothing to click.
+- **Aesthetic widget pictures take less room**: new pictures are shrunk to screen size, so the widget can't fill up PCC's storage.
 
 ### 2.10.1
 - **Mark all as done** in the mail inbox: one click clears everything the current tab shows (with its filters). Each one can still be brought back with Show done.

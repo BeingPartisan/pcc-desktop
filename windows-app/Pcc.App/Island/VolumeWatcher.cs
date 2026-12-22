@@ -16,8 +16,11 @@ public sealed class VolumeWatcher : IDisposable
     readonly DeviceCallback _deviceCallback;
     IAudioEndpointVolume? _endpoint;
 
-    public VolumeWatcher()
+    readonly int _flow;   // 0 = speakers (render), 1 = microphone (capture)
+
+    public VolumeWatcher(int flow = 0)
     {
+        _flow = flow;
         _enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
         _callback = new Callback(this);
         _deviceCallback = new DeviceCallback(this);
@@ -30,7 +33,7 @@ public sealed class VolumeWatcher : IDisposable
         try
         {
             if (_endpoint != null) { try { _endpoint.UnregisterControlChangeNotify(_callback); } catch { } Marshal.ReleaseComObject(_endpoint); _endpoint = null; }
-            _enumerator.GetDefaultAudioEndpoint(0 /* render */, 1 /* multimedia */, out var device);
+            _enumerator.GetDefaultAudioEndpoint(_flow, _flow == 0 ? 1 /* multimedia */ : 0 /* console */, out var device);
             var iid = typeof(IAudioEndpointVolume).GUID;
             device.Activate(ref iid, 23 /* CLSCTX_ALL */, IntPtr.Zero, out var o);
             _endpoint = (IAudioEndpointVolume)o;
@@ -76,7 +79,7 @@ public sealed class VolumeWatcher : IDisposable
         public int OnDeviceRemoved(string id) => 0;
         public int OnDefaultDeviceChanged(int flow, int role, string? id)
         {
-            if (flow == 0 && role == 1) System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(_w.Attach));
+            if (flow == _w._flow && role == (_w._flow == 0 ? 1 : 0)) System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(_w.Attach));
             return 0;
         }
         public int OnPropertyValueChanged(string id, PROPERTYKEY key) => 0;

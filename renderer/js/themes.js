@@ -11,6 +11,9 @@
 //   each mode: [page, card surface, text, dim text, accent, second colour, red, amber, blue]
 
 const THEMES = {
+  calypso: { name: 'Calypso', desc: 'Near-black and moonlight',
+    dark:  ['#0D1015', '#151920', '#E9EDF2', '#8A93A0', '#E9EDF2', '#9AA6B6', '#FF7A85', '#F2D3A2', '#86C6FF'],
+    light: ['#F3F5F8', '#FFFFFF', '#0D1015', '#5F6875', '#0D1015', '#4A5563', '#CF3A49', '#A9650A', '#1F6FCC'] },
   partisan: { name: 'Partisan', desc: 'Red and gold',
     dark:  ['#140D0E', '#1F1415', '#F4E9E9', '#A69293', '#E5484D', '#E9B949', '#FF7A85', '#F4B860', '#86C6FF'],
     light: ['#FBF3F2', '#FFFFFF', '#2A1516', '#7C6263', '#C62F35', '#B7871C', '#CF3A49', '#A9650A', '#1F6FCC'] },
@@ -33,7 +36,7 @@ const THEMES = {
     dark:  ['#101112', '#18191B', '#EDEEEA', '#8F9199', '#B9E36A', '#86C6FF', '#FF7A85', '#F4B860', '#86C6FF'],
     light: ['#F6F7F2', '#FFFFFF', '#1A1C14', '#6C6F63', '#5E8A12', '#2F7FD1', '#CF3A49', '#A9650A', '#1F6FCC'] },
 };
-const THEME_ORDER = ['partisan', 'midnight', 'sakura', 'ocean', 'forest', 'sunset', 'classic', 'wallpaper', 'custom'];
+const THEME_ORDER = ['calypso', 'partisan', 'midnight', 'sakura', 'ocean', 'forest', 'sunset', 'classic', 'wallpaper', 'custom'];
 
 /* ----- Colour helpers ----- */
 
@@ -73,6 +76,9 @@ async function loadWallpaperTheme(){
   if(!url){ wallpaperTheme = null; return; }
   await new Promise((resolve) => {
     const img = new Image();
+    // PCC 3.0 serves pictures from files.pcc, another address than the page (app.pcc): without this the
+    // browser shows the picture but won't let us read its colours (the canvas counts as "tainted").
+    if(/^https?:/i.test(url)) img.crossOrigin = 'anonymous';
     img.onload = () => {
       try { wallpaperTheme = themeFromImage(img); } catch(e){ wallpaperTheme = null; }
       resolve();

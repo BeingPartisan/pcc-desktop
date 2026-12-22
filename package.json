@@ -1,6 +1,6 @@
 {
   "name": "personal-command-center",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "description": "Partisan's Personal Command Center — desktop shell",
   "main": "main.js",
   "author": "Ansh (Partisan)",
@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder",
-    "release": "node scripts/release.js"
+    "release": "node scripts/release.js",
+    "release:3": "node scripts/release-3.js"
   },
   "devDependencies": {
     "electron": "^45.3.0",
@@ -28,6 +29,7 @@
     "productName": "Personal Command Center",
     "files": [
       "main.js",
+      "native-switch.js",
       "campus.js",
       "island.js",
       "desktop.js",

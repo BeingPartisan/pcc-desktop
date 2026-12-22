@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The countdown widget (2x2) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_cd_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/widget_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Countdown" android:textColor="#8A93A0" android:textSize="12sp" android:maxLines="1" />
+        <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/calypso_mark" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="0dp" android:layout_weight="1" android:minHeight="40dp" android:orientation="horizontal" android:gravity="bottom">
+        <TextView android:id="@+id/w_cd_n" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#F2D3A2" android:textSize="32sp" android:maxLines="1" android:textStyle="bold" android:text="–" android:includeFontPadding="false" />
+        <TextView android:id="@+id/w_cd_unit" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_marginBottom="4dp" android:textColor="#8A93A0" android:textSize="13sp" />
+    </LinearLayout>
+    <TextView android:id="@+id/w_cd_t" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="#E9EDF2" android:textSize="13sp" android:maxLines="2" android:ellipsize="end" />
+    <TextView android:id="@+id/w_cd_when" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#8A93A0" android:textSize="11sp" android:maxLines="1" />
+</LinearLayout>

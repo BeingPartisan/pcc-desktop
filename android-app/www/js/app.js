@@ -4,10 +4,14 @@ let page = 'today';
 
 function go(next){
   page = next;
+  document.body.dataset.page = next;   // the greeting header shows on Today only
+  if(next !== 'messages') document.body.classList.remove('in-thread');
+  if(next !== 'more' && typeof settingsMoons === 'function') settingsMoons();   // marks hold still off screen
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.dataset.page === page));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
   window.scrollTo({ top: 0 });
   if(next === 'mail') mailMaybeRefresh();
+  if(next === 'deck') deckOpen(); else if(typeof deckLeave === 'function') deckLeave();
   render(true);   // a new page: always draw it
 }
 
@@ -38,9 +42,11 @@ function render(force){
   else if(page === 'tasks') renderTasks();
   else if(page === 'messages') renderMessages();
   else if(page === 'mail') renderMail();
+  else if(page === 'deck') renderDeck();
   else if(page === 'more') renderMore();
   renderSyncDot();
   renderMessagesBadge();
+  if(typeof widgetsUpdate === 'function') widgetsUpdate();   // the home-screen widgets (widgets.js)
   // Channels can arrive by sync: listen on the new list.
   const topics = data.msgChannels.map(c => c.topic).join(',');
   if(topics !== lastTopics){ lastTopics = topics; msgRestart(); }
@@ -52,6 +58,7 @@ function renderHeader(){
   const g = greetingLead(h);
   const name = data.settings.name;
   document.getElementById('greeting').innerHTML = esc(g) + (name ? `, <em>${esc(name)}</em>${champToday() ? ' 👑' : ''}` : '');
+  meTile(document.getElementById('me-letter'), 22);
   document.getElementById('date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   try { document.getElementById('hero-quip').textContent = heroQuip(); } catch(e){}
 }
@@ -104,10 +111,7 @@ function renderToday(){
   const rank = { high: 0, med: 1, low: 2 };
   const open = data.tasks.filter(t => !t.done).sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1));
   document.getElementById('today-tasks').innerHTML = open.length ? open.slice(0, 5).map(taskRow).join('') : `<div class="empty">${data.tasks.length ? say('All clear.', 'Zero tasks open. Damn bro, look at you.', 'Nothing left to do. Suspicious, but okay.', 'All done. Go touch some grass.') : say('No tasks yet.', 'No tasks. Either you’re a legend or you forgot to add them.', 'Task list empty. Either a genius or in denial.')}</div>`;
-  const cds = visibleCountdowns().slice(0, 4);
-  document.getElementById('countdowns-head').hidden = !cds.length;
-  document.getElementById('today-countdowns').innerHTML = cds.map(c => `<div class="tile ${c.days <= 7 ? 'soon' : ''}">
-    <div class="num">${c.days === 0 ? 'Today' : `${c.days}<small>${c.days === 1 ? 'day' : 'days'}</small>`}</div><div class="what">${esc(c.title)}</div></div>`).join('');
+  todayDraw();   // the new look: dial, peeks, plate, countdowns (today.js)
 }
 
 /* ----- Classes ----- */
@@ -153,26 +157,7 @@ function eventsOn(dateStr){ return ((Store.get('campus', null) || {}).events || 
 
 function renderClasses(){
   renderCampusStatus();
-  renderAttendance();
-  const now = Date.now();
-  const today = classesOn(todayStr());
-  const left = today.filter(c => now < c.end).length;
-  document.getElementById('classes-side').textContent = today.length ? `${left} of ${today.length} left` : '';
-  const connected = !!Store.get('campus', null);
-  const row = (c) => `<div class="cls ${now >= c.end ? 'past' : now >= c.start ? 'now' : ''}"><div class="time">${timeText(c.start).replace(' ', ' ')}</div>
-    <div class="txt"><div class="title">${esc(c.subject)}</div><div class="sub">${esc(c.room)}${now >= c.start && now < c.end ? ' · now' : ''}</div></div></div>`;
-  const todayEvents = eventsOn(todayStr()).map(e => `<div class="day-event">${esc(e.name)}</div>`).join('');
-  if(!today.length && campus.busy && !Store.get('campus', null)){ document.getElementById('classes-today').innerHTML = skeletonRows(3); document.getElementById('classes-week').innerHTML = ''; return; }
-  document.getElementById('classes-today').innerHTML = todayEvents + (today.length ? today.map(row).join('')
-    : `<div class="empty">${connected ? say('No classes today.', 'No classes today. Holiday energy.', 'Zero classes. Don’t waste it all on reels.', 'No classes. The bed is calling, but so are your deadlines.') : say('Connect Digiicampus above to see your classes.', 'Connect Digiicampus above to see your classes. Can’t show what I can’t see, bro.')}</div>`);
-  const week = [];
-  for(let i = 1; i <= 6; i++){
-    const d = new Date(); d.setDate(d.getDate() + i);
-    const list = classesOn(todayStr(d));
-    const ev = eventsOn(todayStr(d)).map(e => `<div class="day-event">${esc(e.name)}</div>`).join('');
-    if(list.length || ev) week.push(`<div class="day-block"><div class="day-name">${d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}</div>${ev}${list.length ? `<div class="card">${list.map(row).join('')}</div>` : ''}</div>`);
-  }
-  document.getElementById('classes-week').innerHTML = week.join('') || '';
+  classesDraw();   // the new look (classes.js)
 }
 
 /* ----- Tasks ----- */
@@ -205,6 +190,8 @@ function addDeadline(e){
   save('agenda'); document.getElementById('deadline-input').value = ''; document.getElementById('deadline-date').value = ''; render();
 }
 function renderTasks(){
+  planDraw();   // the new look (plan.js)
+  return;
   const rank = { high: 0, med: 1, low: 2 };
   const open = data.tasks.filter(t => !t.done).sort((a, b) => (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1));
   const done = data.tasks.filter(t => t.done).slice(0, 8);
@@ -240,6 +227,7 @@ function renderMore(){
   renderSyncCard();
   document.getElementById('app-version').textContent = appVersion ? 'Version ' + appVersion : '';
   renderEggsMore();
+  settingsDraw();   // the new look: tiles and sliding pages (settings.js)
 }
 
 function renderCampusCard(){
@@ -273,7 +261,8 @@ function renderSyncCard(){
 }
 
 async function joinSync(){
-  const err = await syncJoin(document.getElementById('sync-code-input').value);
+  let err = ''; const code = document.getElementById('sync-code-input').value;
+  await Calypso.change(async () => { err = await syncJoin(code); render(true); });   // a big change
   if(err){ document.getElementById('sync-error').textContent = err; return; }
   toast('Syncing. Your computer will send what it has in a moment.');
   render();
@@ -289,13 +278,14 @@ async function scanToJoin(){
   const code = String(r.text || '').toUpperCase().replace(/\s+/g, '');
   if(!CODE_PATTERN.test(code)){ toast('That QR code isn\'t a PCC sync code. Scan the one under Settings › Sync devices › Link a phone.'); return; }
   if(!confirm('Join this sync group?\n\nThis phone will share your tasks, deadlines, evaluations, countdowns, channels, notes and your name, city and colour with every device using this code. Only do this with your own computer.')) return;
-  const err = await syncJoin(code);
+  let err = '';
+  await Calypso.change(async () => { err = await syncJoin(code); render(true); });   // a big change
   if(err){ toast(err); return; }
   toast(sayAny('Linked. Your computer will send what it has in a moment.', 'Linked. Your phone and PC are officially a thing now.'));
   render();
 }
 async function syncNowTap(){ await syncFlush(); await syncSend({ type: 'hello' }); toast('Asked your computer for its latest'); setTimeout(render, 4000); }
-async function leaveSync(){ if(!confirm('Stop syncing on this phone? Everything stays here; it just stops being shared.')) return; await syncLeave(); render(); }
+async function leaveSync(){ if(!confirm('Stop syncing on this phone? Everything stays here; it just stops being shared.')) return; await Calypso.change(async () => { await syncLeave(); render(true); }); }
 function renamePhone(name){ sync.deviceName = name.trim().slice(0, 40) || 'Android phone'; Store.set('__syncDeviceName', sync.deviceName); }
 
 function renderSyncDot(){
@@ -306,7 +296,11 @@ function renderSyncDot(){
 
 /* ----- Start ----- */
 go('today');
-initSync().then(render);
+// The loading screen (calypso.js) lifts once the first page is drawn with its fonts, and sync has had a
+// moment to bring the latest (at most ~2.5 s of waiting for it).
+Promise.all([document.fonts.ready, Promise.race([initSync().then(render), new Promise(r => setTimeout(r, 2500))])])
+  .then(() => { render(true); Calypso.ready(); widgetsOpenPage(); });
+if(typeof initListen === 'function') initListen();
 campusMaybeSync();
 mailStatus().then(() => { render(); mailMaybeRefresh(); });
 checkForUpdate(false);
@@ -324,8 +318,18 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
   const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
   if(!app || !app.addListener) return;
   app.addListener('backButton', () => {
+    if(!document.getElementById('note-sheet').hidden){ noteClose(); return; }   // a note open: back closes it
     if(page === 'messages' && messages.open){ messages.open = null; render(true); return; }
+    if(page === 'more' && settingsUi.open){ settingsClose(); return; }
     if(page !== 'today'){ go('today'); return; }
     app.minimizeApp();
   });
 })();
+
+// A switch row flips when you tap its words too, not just the little switch ("Keep it simple" and friends).
+document.addEventListener('click', (e) => {
+  const row = e.target.closest && e.target.closest('.switch-row');
+  if(!row || e.target.closest('button, a, input, select, textarea, label')) return;
+  const t = row.querySelector(':scope > .toggle');
+  if(t) t.click();
+});

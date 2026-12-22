@@ -202,4 +202,5 @@ function renderPomo(){
   document.getElementById('pomo-display').textContent = `${m<10?'0':''}${m}:${s<10?'0':''}${s}`;
   document.getElementById('pomo-mode').textContent = pomo.mode;
   document.getElementById('pomo-bar').style.width = Math.round(((pomo.total-pomo.remaining)/pomo.total)*100)+'%';
+  if(typeof dockMoon === 'function') dockMoon();
 }

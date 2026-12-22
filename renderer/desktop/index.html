@@ -8,78 +8,48 @@
 </head>
 <body>
 
-<!-- Desktop mode: drawn on the wallpaper, under the desktop icons. Read-only.
-     Every card stays hidden until it has something to show. Cards marked
-     data-drop give way, lowest number first, when a column runs out of room. -->
+<!-- Desktop mode: cards on a 24 x 16 grid, drawn on one monitor's wallpaper, under the desktop
+     icons. Read-only, except in edit mode, when PCC lifts the window above the icons so the
+     cards can be dragged, resized, added and removed (desktop.js). Widgets: widgets.js.
+     Open on its own for design work: sample data; #edit starts in edit mode, #light in light mode. -->
 
 <div class="update glass" id="p-update" hidden>
   <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span id="update-text"></span>
 </div>
 
-<main class="desk" id="desk" hidden>
+<div class="dim" id="dim"></div>
 
-  <div class="col col-left">
-    <section class="card glass" id="p-deadlines" hidden data-drop="4">
-      <div class="label"><span>Coming up</span><span class="label-side" id="deadline-count"></span></div>
-      <div id="deadlines"></div>
-    </section>
-
-    <section class="card glass" id="p-tasks" hidden data-drop="3">
-      <div class="label"><span>Tasks</span><span class="label-side" id="task-count"></span></div>
-      <div id="tasks"></div>
-    </section>
-
-    <!-- classes: small, since the line under the clock already says what's on now / next -->
-    <section class="card glass compact" id="p-today" hidden data-drop="1">
-      <div class="label"><span>Classes today</span><span class="label-side" id="today-side"></span></div>
-      <div id="classes"></div>
-    </section>
-  </div>
-
-  <div class="col col-mid">
-    <div class="hero">
-      <div class="clock" id="clock"></div>
-      <div class="date"><span id="date"></span><span class="weather" id="weather" hidden></span></div>
-      <div class="greeting" id="greeting"></div>
-      <div class="next glass" id="next" hidden></div>
-    </div>
-
-    <section class="week glass" id="p-week" data-drop="2"></section>
-
-    <section class="card glass" id="p-inbox" hidden data-drop="5">
-      <div class="label"><span>Mail and messages</span></div>
-      <div id="inbox"></div>
-    </section>
-
-    <section class="tiles" id="p-countdowns" hidden data-drop="3"></section>
-
-    <section class="quote" id="p-quote" hidden data-drop="1">
-      <div class="quote-text" id="quote"></div>
-      <div class="quote-by" id="quote-by"></div>
-    </section>
-  </div>
-
-  <div class="col col-right">
-    <section class="card glass" id="p-system">
-      <div class="label"><span>System</span><span class="label-side" id="network"></span></div>
-      <div class="gauges" id="gauges"></div>
-    </section>
-
-    <section class="card glass" id="p-glance" hidden data-drop="3">
-      <div class="glance" id="glance"></div>
-    </section>
-
-    <section class="card glass music" id="p-music" hidden>
-      <div class="label"><span id="music-label">Now playing</span><span class="label-side" id="music-app"></span></div>
-      <div class="track">
-        <div class="cover" id="cover"></div>
-        <div class="track-text"><div class="track-title" id="track-title"></div><div class="track-artist" id="track-artist"></div></div>
-      </div>
-      <div class="eq" id="eq"></div>
-    </section>
-  </div>
+<main class="board" id="board">
+  <div class="gridlines" id="gridlines"></div>
 </main>
 
+<!-- edit bar: takes the island's place while you edit -->
+<div class="editbar chrome" role="toolbar" aria-label="Edit your desktop">
+  <div class="t"><b id="eb-title">Editing your desktop.</b> <span id="eb-hint">Drag to move, pull a corner to resize.</span></div>
+  <button class="pill m" onclick="openSheet(true)"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add widget</button>
+  <div class="screenpick">
+    <button class="pill" onclick="toggleMenu(event)"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span id="scr-name">This screen</span><svg class="i" viewBox="0 0 24 24" style="width:12px"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="menu" id="menu"></div>
+  </div>
+  <span class="sep"></span>
+  <button class="pill" onclick="resetLayout()">Reset</button>
+  <button class="pill p" onclick="finishEdit()">Done</button>
+</div>
+
+<aside class="sheet chrome" id="sheet" aria-label="Add a widget">
+  <div class="sh-head">
+    <h2>Add a widget <button class="sh-close" onclick="openSheet(false)" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+    <p id="sh-intro">Pick a size and it lands in the first free spot. Then drag it wherever.</p>
+    <label class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Search widgets (try 'moon')" oninput="renderGallery()"></label>
+    <div class="cats" id="cats"></div>
+  </div>
+  <div class="sh-list" id="list"></div>
+</aside>
+
+<div class="pop chrome" id="pop" hidden></div>
+<div class="toast" id="toast"></div>
+
+<script src="widgets.js"></script>
 <script src="desktop.js"></script>
 </body>
 </html>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_nh_root" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="8dp" android:paddingBottom="2dp">
+    <TextView android:id="@+id/w_nh_t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#8A93A0" android:textSize="11sp" android:textAllCaps="true" android:letterSpacing="0.08" />
+</LinearLayout>

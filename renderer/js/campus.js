@@ -50,6 +50,7 @@ async function syncCampus(manual){
   if(campusBusy) return;
   campusBusy = true;
   refreshCampusViews();
+  if(window.pcc.islandBusy) window.pcc.islandBusy(say('Syncing your timetable', 'Syncing your timetable')).catch(() => {});   // the island's thinking Calypso
   try{
     const result = await window.pcc.campusSync();
     if(result.ok){
@@ -65,6 +66,7 @@ async function syncCampus(manual){
   } finally {
     campusBusy = false;
     refreshCampusViews();
+    if(window.pcc.islandBusy) window.pcc.islandBusy('').catch(() => {});
   }
 }
 

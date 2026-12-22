@@ -11,6 +11,8 @@
 //   [page, card, text, dim text, accent, second colour, red, amber, blue]
 
 const THEMES = {
+  calypso:  { name: 'Calypso',  desc: 'Near-black and moonlight',  c: ['#0D1015', '#151920', '#E9EDF2', '#8A93A0', '#E9EDF2', '#9AA6B6', '#FF7A85', '#F2D3A2', '#86C6FF'] },
+  moonlamp: { name: 'Moon and lamp', desc: 'Moonlight and a warm lamp', c: ['#0B1220', '#111C2E', '#E7EDF3', '#8B98A7', '#74D3F4', '#FFB86B', '#FF8C8C', '#FFB86B', '#74D3F4'] },
   partisan: { name: 'Partisan', desc: 'Red and gold',              c: ['#140D0E', '#1F1415', '#F4E9E9', '#A69293', '#E5484D', '#E9B949', '#FF7A85', '#F4B860', '#86C6FF'] },
   midnight: { name: 'Midnight', desc: 'Indigo and violet',         c: ['#0F1020', '#171932', '#E8E8F5', '#9796B0', '#8B8CF6', '#C4A7FF', '#FF6B7A', '#F5B95F', '#5FD0E8'] },
   sakura:   { name: 'Sakura',   desc: 'Soft pink and plum',        c: ['#17111A', '#22182A', '#F3E8F0', '#A897A6', '#F4A6C6', '#B98BD9', '#FF6A3D', '#F2C14E', '#7CC4F5'] },
@@ -19,10 +21,12 @@ const THEMES = {
   sunset:   { name: 'Sunset',   desc: 'Peach and dusk lavender',   c: ['#18110F', '#241915', '#F6EBE6', '#A9958D', '#FFAE87', '#B7A3F5', '#FF4D5E', '#F5D04C', '#7CC4F5'] },
   classic:  { name: 'Classic',  desc: 'The original lime, softened', c: ['#101112', '#18191B', '#EDEEEA', '#8F9199', '#B9E36A', '#86C6FF', '#FF7A85', '#F4B860', '#86C6FF'] },
 };
-const THEME_ORDER = ['partisan', 'midnight', 'sakura', 'ocean', 'forest', 'sunset', 'classic', 'custom'];
+const THEME_ORDER = ['calypso', 'moonlamp', 'partisan', 'midnight', 'sakura', 'ocean', 'forest', 'sunset', 'classic', 'custom'];
 
-if(Store.get('__palette', null) == null) Store.set('__palette', FIRST_RUN ? 'partisan' : 'custom');
-const currentPalette = () => { const id = Store.get('__palette', 'partisan'); return id === 'custom' || THEMES[id] ? id : 'partisan'; };
+if(Store.get('__palette', null) == null) Store.set('__palette', FIRST_RUN ? 'calypso' : 'custom');
+// Android 1.0.0 (Calypso): everyone starts on the Calypso theme once; after that their choice stays.
+if(!Store.get('__calypsoTheme', false)){ Store.set('__palette', 'calypso'); Store.set('__calypsoTheme', true); }
+const currentPalette = () => { const id = Store.get('__palette', 'calypso'); return id === 'custom' || THEMES[id] ? id : 'calypso'; };
 
 function hexToHsl(hex){
   const n = parseInt(hex.slice(1), 16);
@@ -75,12 +79,49 @@ function applyLook(){
   root.setProperty('--hot', red);
   root.setProperty('--warn', amber);
   root.setProperty('--info', blue);
-  document.body.style.background = bg;
+  applyMoonLook(root, id, accent, ink, dim, red);
+}
+
+// The "Moon and lamp" look (same as PCC 3.0 on the computer, renderer/js/moon.js): each theme's
+// night background and two lights, cool moonlight for what's fine and a warm lamp for "now".
+const MOON_THEMES = {
+  calypso:  { bg: '#0D1015', bg2: '#151A22', moon: '#E9EDF2', lamp: '#F2D3A2' },   // PCC Calypso's own: near-black and moonlight
+  moonlamp: { bg: '#0B1220', bg2: '#111C2E', moon: '#74D3F4', lamp: '#FFB86B' },
+  partisan: { bg: '#150D10', bg2: '#22141A', moon: '#F2C66D', lamp: '#FF6464' },
+  midnight: { bg: '#0A0F22', bg2: '#121A3A', moon: '#8FB0FF', lamp: '#FFD27A' },
+  sakura:   { bg: '#170F14', bg2: '#25161E', moon: '#FF9EC7', lamp: '#FFCB8E' },
+  ocean:    { bg: '#061619', bg2: '#0C2429', moon: '#5EE0D6', lamp: '#FFBE7A' },
+  forest:   { bg: '#0C1510', bg2: '#14231A', moon: '#8FE08A', lamp: '#FFCF7A' },
+  sunset:   { bg: '#1A100E', bg2: '#2A1915', moon: '#FF9F73', lamp: '#FFD86E' },
+  classic:  { bg: '#111214', bg2: '#1B1D21', moon: '#E1E6EC', lamp: '#FFC874' },
+};
+function applyMoonLook(root, id, accent, ink, dim, red){
+  const t = id === 'custom' ? { bg: '#0B1220', bg2: '#111C2E', moon: accent, lamp: '#FFB86B' } : (MOON_THEMES[id] || MOON_THEMES.moonlamp);
+  root.setProperty('--bg', t.bg);
+  root.setProperty('--bg-2', t.bg2);
+  root.setProperty('--moon', t.moon);
+  root.setProperty('--lamp', t.lamp);
+  root.setProperty('--alarm', red);
+  root.setProperty('--ok', '#7FE0AE');
+  root.setProperty('--glass', 'rgba(255,255,255,.045)');
+  root.setProperty('--glass-2', 'rgba(255,255,255,.08)');
+  root.setProperty('--line', 'rgba(255,255,255,.07)');
+  root.setProperty('--line-2', 'rgba(255,255,255,.13)');
+  root.setProperty('--card', `color-mix(in srgb, ${t.bg2}, #fff 3%)`);
+  root.setProperty('--card-2', `color-mix(in srgb, ${t.bg2}, #fff 8%)`);
+  root.setProperty('--muted', dim);
+  root.setProperty('--faint', `color-mix(in srgb, ${dim} 62%, ${t.bg})`);
+  root.setProperty('--dock', `color-mix(in srgb, ${t.bg2} 88%, transparent)`);
+  // older parts of the pages use --accent for highlights: in this look that's the moonlight
+  root.setProperty('--accent', t.moon);
+  root.setProperty('--accent-ink', '#0B1220');
+  document.body.style.background = `linear-gradient(180deg, ${t.bg2}, ${t.bg} 55%) fixed`;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.bg2);
 }
 
 function setPalette(id){
-  Store.set('__palette', id);
-  render(true);
+  if(id === currentPalette()) return;
+  Calypso.change(() => { Store.set('__palette', id); render(true); });   // a big change: under the loading screen
 }
 
 function renderThemePicker(){
@@ -89,8 +130,8 @@ function renderThemePicker(){
   const current = currentPalette();
   el.innerHTML = THEME_ORDER.map(id => {
     let sw, name, desc;
-    if(id === 'custom'){ const a = data.settings.prefs.accent || '#C9F26C'; name = 'Custom'; desc = 'One colour of your own'; sw = ['#0D0D0F', '#16161A', a, a]; }
-    else { const t = THEMES[id]; name = t.name; desc = t.desc; sw = [t.c[0], t.c[1], t.c[4], t.c[5]]; }
+    if(id === 'custom'){ const a = data.settings.prefs.accent || '#C9F26C'; name = 'Custom'; desc = 'One colour of your own'; sw = ['#0B1220', '#111C2E', a, '#FFB86B']; }
+    else { const t = THEMES[id], m = MOON_THEMES[id]; name = t.name; desc = t.desc; sw = m ? [m.bg, m.bg2, m.moon, m.lamp] : [t.c[0], t.c[1], t.c[4], t.c[5]]; }
     return `<button class="theme-card ${current === id ? 'on' : ''}" onclick="setPalette('${id}')"><span class="theme-swatch">${sw.map(col => `<i style="background:${col}"></i>`).join('')}</span><b>${name}</b><small>${desc}</small></button>`;
   }).join('');
   // The colour dots belong to Custom.

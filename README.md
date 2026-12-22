@@ -90,7 +90,7 @@ PCC on your phone (Android 8 and later; built and tested on Android 16). Its sou
 - **Chats, Mail** (read-only Gmail with an app password, encrypted with Android's keystore) and **Settings** as tiles.
 - **The Deck:** see [The Deck](#the-deck), plus your PC's **Shelf**: download its files to your phone and send photos, files and text back.
 - **Home-screen widgets:** Deck, Today (a live countdown to your next class), Notes & deadlines, Attendance and Countdown.
-- **The island:** your next class as an Android 16 Live Update in the status bar capsule (realme's Live Alerts and similar).
+- **The island:** your next class as an Android 16 Live Update in the status bar capsule (on phones that show Live Updates there).
 - **Listening in the background:** messages and files from your PC arrive the moment they're sent, with the app closed.
 - **Updates:** the app checks PCC's GitHub releases and offers a newer `PCC-Android-x.y.z.apk` on Today.
 
@@ -172,30 +172,11 @@ npm install
 npm run install-phone     # build a test version and install it on a phone connected by USB (USB debugging on)
 ```
 
-The version is `version` in `android-app/package.json`. Release builds are signed with a key kept outside the repository: `android-app/android/keystore.properties` (not committed) names the keystore and its password. **Back up the keystore and its password.** Android installs an update only if it's signed with the same key.
+`npm run install-phone` makes a debug build signed with Android's own debug key. Official releases are signed with the maintainer's key, so a phone with the official app installed needs it uninstalled before a debug build can go on (Android only updates an app signed with the same key).
 
-### Publishing a release
+### Releases
 
-Releases go to this repo's GitHub Releases; installed copies of PCC check there for updates.
-
-**One-time setup:** create a GitHub Personal Access Token (classic) with the `repo` scope (GitHub → Settings → Developer settings → Personal access tokens). It's used only on your machine and never shipped inside the app.
-
-**Every release:**
-
-1. Bump `<Version>` in `windows-app/Directory.Build.props` (and `version` in `android-app/package.json` for a new Android release).
-2. Add a `### x.y.z` section at the top of the [changelog](#changelog); it becomes the release notes.
-3. Commit and push.
-4. In PowerShell, set the token and run the release script:
-
-   ```powershell
-   $env:GH_TOKEN="paste_your_token_here"
-   npm run release:3
-   ```
-
-   It builds PCC Calypso (real channel), the 2.11 bridge (from the `bridge-2.11` branch, so old 2.x copies can move over) and the signed Android app, and uploads them all to one **draft** release. It stops before uploading anything if the code isn't committed and pushed. `--dry` builds and lists the files without uploading.
-5. On GitHub, open the draft, check its files and notes, and click **Publish release**. Drafts never reach users.
-
-> **Note:** anyone who installed PCC from this repo receives every release you publish. Test a build before you publish its draft.
+New versions are published by the maintainer on [GitHub Releases](https://github.com/BeingPartisan/pcc-desktop/releases). Installed copies of PCC (and PCC for Android) check there and offer updates. If you build PCC yourself, your copy is yours to run; it won't be offered official updates unless you install an official release.
 
 ---
 
@@ -219,7 +200,7 @@ pcc-desktop/
 ├── android-app/        # PCC for Android (Capacitor): www/ is the app's pages,
 │                       #   android/ the Android project with PCC's native parts
 │                       #   (Digiicampus sign-in, island, listening, Deck, widgets, Shelf)
-├── scripts/            # release-3.js (npm run release:3)
+├── scripts/            # the maintainer's release scripts
 ├── assets/             # the app icon
 └── main.js, *.js       # PCC 2.x (Electron), kept for the 2.11 bridge that moves 2.x users over
 ```

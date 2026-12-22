@@ -16,3 +16,5 @@ windows-app/**/obj/
 windows-app/.dev-data*/
 windows-app/releases/
 windows-app/publish/
+# private notes for the maintainer (never pushed)
+*.local.md

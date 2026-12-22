@@ -23,7 +23,9 @@ function weatherWords(code){
 // Weather for the city in Settings, at most every half hour (Open-Meteo is free and needs no key).
 async function refreshDesktopWeather(){
   const city = state.settings.weatherCity;
-  if(!city || !prefs().desktopMode) return;
+  // Desktop mode shows it, and so does the native island's Today tab.
+  const islandWants = 'native' in document.documentElement.dataset && prefs().islandEnabled && shown('life', 'weather');
+  if(!city || !(prefs().desktopMode || islandWants)) return;
   if(desktopWeather && desktopWeather.city === city && Date.now() - desktopWeather.at < DESKTOP_WEATHER_EVERY_MS) return;
   try {
     const place = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`).then(r => r.json());
@@ -33,6 +35,7 @@ async function refreshDesktopWeather(){
     const cw = d.current_weather;
     desktopWeather = { city, temp: cw.temperature, text: weatherWords(cw.weathercode), code: cw.weathercode, day: cw.is_day !== 0, wind: cw.windspeed, at: Date.now() };
     pushDesktop();
+    if(typeof pushIsland === 'function') pushIsland();
   } catch(e){ /* offline; try again next time */ }
 }
 

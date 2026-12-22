@@ -61,7 +61,34 @@ const PREF_DEFAULTS = {
   islandPosition: 'center',   // 'left' | 'center' | 'right'
   islandHide: 'shrink',       // when another app's window is in front: 'never' | 'fullscreen' (hide for full screen) |
                               // 'shrink' (that, and become a small handle over maximised windows) | 'maximized' (hide for both)
-  islandCapture: true,
+  islandCapture: false,       // the island's text box (note, task, sum, remind); off unless wanted
+  // The native app's island (PCC 3): where and how it shows. Electron PCC ignores these.
+  islandEdge: 'top',          // 'top' | 'left' | 'right' (a small tab in the middle of a side edge)
+  islandAllScreens: false,    // an island on every screen
+  islandHoverOnly: false,     // hidden until the pointer comes near
+  islandBlur: false,          // real Windows blur behind it (the island's default look is solid)
+  islandStyle: 'classic',     // 'classic' (black and white) | 'theme' (your colour theme)
+  islandTabs: ['web', 'notifications', 'shelf', 'clipboard', 'launcher', 'phone', 'call'],   // the island's extra tabs that are on (native only; Agents is opt-in)
+  islandShots: true,          // screenshots land on the island's Shelf (native only)
+  islandPhoneRemote: false,   // the Phone tab's page can be a trackpad/keyboard/media remote (native only, opt-in)
+  taskbarOn: false,          // PCC's own taskbar instead of Windows' (native only, opt-in)
+  taskbarStyle: 'notch',     // 'notch' hangs from the bottom edge | 'island' floats above it
+  taskbarDock: true,         // apps swell under the pointer
+  taskbarAutoHide: true,     // steps aside for maximised windows
+  taskbarStart: true,        // the Start button and Windows key open PCC's Start
+  taskbarEveryScreen: true,  // a bar on each screen
+  taskbarOwnScreen: false,   // each screen's bar shows only its own windows
+  altTabOn: false,           // PCC's Alt+Tab instead of Windows' (native only, opt-in)
+  altTabStyle: 'ring',       // 'ring' | 'polaroid' | 'spotlight'
+  liveWallOn: false,         // a video looping on the wallpaper (native only, opt-in)
+  liveWallBrightness: 1,     // 1 | 0.8 | 0.6 | 0.4
+  liveWallBattery: false,    // hold the frame while unplugged
+  islandPet: 'off',           // a pixel pet on the resting island: 'off' | 'cat' | 'dog' | 'bunny' (native only)
+  islandRest: 'strip',        // when nothing's up: 'strip' (a thin bar at the top) | 'line' (a quote and the clock)
+  islandPopups: true,         // Caps Lock, Copied, mic, brightness, battery and Bluetooth pop-ups
+  islandProgress: 'line',     // the song's progress bar: 'line' | 'wave' | 'dots' | 'glow'
+  islandLyrics: false,        // synced lyrics from LRCLIB (sends the song's title, artist and length)
+  islandIgnoreApps: '',       // music from these apps (comma-separated, e.g. "chrome, msedge") stays off the island
   musicBars: true,            // little bars that move to the music in the island's line
   soundsOn: true,             // Settings > Sounds: rules that play a sound or celebrate when something happens (sounds.js)
   soundsVolume: 70,
@@ -133,7 +160,7 @@ function setPref(key, value){
   if(key === 'workspacesEnabled') workspacesSwitched();
   if(key.startsWith('perf')) configurePerformance();
   else if(key.startsWith('desktop')) configureDesktop();
-  else if(key.startsWith('island') || key.startsWith('visualizer')) configureIsland();
+  else if(key.startsWith('island') || key.startsWith('visualizer') || key.startsWith('taskbar') || key.startsWith('altTab') || key.startsWith('liveWall')) configureIsland();
   else pushIsland(); // accent and clock changes show on the island too
 }
 
@@ -247,6 +274,33 @@ async function chooseCustomImage(kind){
   else { applyAppearance(); renderAppearanceSettings(); }
 }
 
+// The live wallpaper's video (native PCC): the file is picked and remembered on the PC itself.
+async function showLiveWallpaperName(){
+  const el = document.getElementById('livewall-name');
+  if(!el || !window.pcc || !window.pcc.getLiveWallpaper) return;
+  const r = await window.pcc.getLiveWallpaper();
+  const remove = document.getElementById('livewall-remove-btn');
+  if(remove) remove.hidden = !r.name;
+  if(!r.name) return;
+  el.textContent = r.missing ? `${r.name} — the file has moved or been deleted. Choose it again.` : r.name;
+  el.removeAttribute('data-fun');
+}
+
+async function chooseLiveWallpaper(){
+  const r = await window.pcc.pickLiveWallpaper();
+  if(!r.ok) return;
+  if(!prefs().liveWallOn) setPref('liveWallOn', true);
+  showLiveWallpaperName();
+}
+
+async function removeLiveWallpaper(){
+  await window.pcc.removeLiveWallpaper();
+  setPref('liveWallOn', false);
+  const el = document.getElementById('livewall-name');
+  if(el) el.textContent = 'None chosen. MP4 works best. The file stays where it is, so keep it there.';
+  showLiveWallpaperName();
+}
+
 async function removeCustomImage(kind){
   await window.pcc.removeCustomImage(kind);
   customImages[kind] = null;
@@ -326,8 +380,16 @@ function renderAppearanceSettings(){
     const value = String(p[group.dataset.pref]);
     group.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.value === value));
   });
+  // Pick-several controls: every button whose value is in the list is lit.
+  document.querySelectorAll('.segmented[data-multi]').forEach(group => {
+    const list = Array.isArray(p[group.dataset.multi]) ? p[group.dataset.multi] : [];
+    group.querySelectorAll('button').forEach(b => b.classList.toggle('active', list.includes(b.dataset.value)));
+  });
   // Switches
   document.querySelectorAll('input.switch[data-pref]').forEach(input => { input.checked = !!p[input.dataset.pref]; });
+  showLiveWallpaperName();
+  const ignoreApps = document.getElementById('pref-island-ignore-apps');
+  if(ignoreApps && document.activeElement !== ignoreApps) ignoreApps.value = p.islandIgnoreApps || '';
 
   const accent = currentAccent();
   const usingPreset = !p.accentFromWindows && ACCENT_PRESETS.some(a => a.value.toLowerCase() === p.accent.toLowerCase());
@@ -354,4 +416,12 @@ function renderAppearanceSettings(){
   renderOrderList('today-cards-order', 'todayCards', Object.fromEntries(Object.entries(TODAY_CARDS).map(([id, c]) => [id, c.label])), null);
   renderOrderList('pages-order', 'pages', PAGES, LOCKED_PAGES);
   renderTabsList();
+}
+
+// Turns one of the island's extra tabs on or off (Settings > Island > Tabs).
+function toggleIslandTab(id){
+  const list = Array.isArray(prefs().islandTabs) ? [...prefs().islandTabs] : [];
+  const i = list.indexOf(id);
+  if(i >= 0) list.splice(i, 1); else list.push(id);
+  setPref('islandTabs', list);
 }

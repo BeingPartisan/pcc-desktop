@@ -25,6 +25,19 @@ public sealed class AppPaths
     public string Backups => Path.Combine(Data, "backups");
     public string File(string name) => Path.Combine(Data, name);
 
+    /// <summary>
+    /// Where one of the developer's key files is (pcc-broadcast-key.pem, pcc-feedback-key.pem), or null.
+    /// Looks in this data folder, then (real copy only, never a test copy) in Electron PCC's folder.
+    /// Only the path is worked out here; the key itself is read only at the moment it's used.
+    /// </summary>
+    public string? KeyFile(string name)
+    {
+        var mine = File(name);
+        if (System.IO.File.Exists(mine)) return mine;
+        if (IsDefault && ElectronData is { } e && System.IO.File.Exists(Path.Combine(e, name))) return Path.Combine(e, name);
+        return null;
+    }
+
     /// <summary>Electron PCC's data folder, if it exists on this PC.</summary>
     public static string? ElectronData
     {

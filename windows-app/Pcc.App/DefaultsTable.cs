@@ -101,6 +101,7 @@ public static class DefaultsTable
         b.Default("islandState", () => null);
         b.Default("islandCelebrate", () => null);
         b.Default("desktopConfigure", new { ok = true });
+        b.Default("desktopEdit", new { ok = false });
         b.Default("desktopState", () => null);
 
         // Digiicampus

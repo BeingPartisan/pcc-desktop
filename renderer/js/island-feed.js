@@ -45,8 +45,17 @@ function islandSnapshot(){
     nudges: nudgePhrases(),
     presence: (chatsOn ? activePresence() : []).map(p => ({ channelId: p.channelId, from: p.from, state: p.state, until: p.until })),
     countdowns: shown('life', 'countdowns') ? islandCountdowns() : [],
+    weather: shown('life', 'weather') && desktopWeather && desktopWeather.city === state.settings.weatherCity ? { city: desktopWeather.city, temp: desktopWeather.temp, text: desktopWeather.text, code: desktopWeather.code, day: desktopWeather.day } : null,
     visualizer: prefs().visualizer, visualizerLayer: prefs().visualizerLayer,
+    islandTheme: islandThemeColours(),
+    islandStyle: prefs().islandStyle === 'theme' ? 'theme' : 'classic',
   };
+}
+
+// The island always uses the dark version of the colour theme: its body, text and dim text.
+function islandThemeColours(){
+  const c = typeof themeColours === 'function' ? themeColours(true) : null;
+  return c ? { fill: c[0], ink: c[2], dim: c[3] } : null;
 }
 
 function pushIsland(){
@@ -58,7 +67,11 @@ function pushIsland(){
 function configureIsland(){
   if(!window.pcc || !window.pcc.islandConfigure) return;
   const p = prefs();
-  window.pcc.islandConfigure({ enabled: !!p.islandEnabled, media: !!p.islandMedia, position: p.islandPosition, hide: p.islandHide, breaks: !!p.islandBreaks, breakMinutes: p.islandBreakMinutes, visualizer: p.visualizer, visualizerPlace: p.visualizerPlace, visualizerLayer: p.visualizerLayer, desktop: !!p.desktopMode })
+  window.pcc.islandConfigure({ enabled: !!p.islandEnabled, media: !!p.islandMedia, position: p.islandPosition, hide: p.islandHide, breaks: !!p.islandBreaks, breakMinutes: p.islandBreakMinutes, visualizer: p.visualizer, visualizerPlace: p.visualizerPlace, visualizerLayer: p.visualizerLayer, desktop: !!p.desktopMode,
+    edge: p.islandEdge, allScreens: !!p.islandAllScreens, hoverOnly: !!p.islandHoverOnly, blur: !!p.islandBlur, popups: p.islandPopups !== false, rest: p.islandRest === 'line' ? 'line' : 'strip', shots: p.islandShots !== false, phoneRemote: !!p.islandPhoneRemote, tabs: Array.isArray(p.islandTabs) ? p.islandTabs : undefined, pet: ['cat', 'dog', 'bunny'].includes(p.islandPet) ? p.islandPet : 'off',
+    taskbar: { on: !!p.taskbarOn, style: p.taskbarStyle === 'island' ? 'island' : 'notch', dock: p.taskbarDock !== false, autoHide: p.taskbarAutoHide !== false, hideWindows: true, start: p.taskbarStart !== false, everyScreen: p.taskbarEveryScreen !== false, ownScreen: !!p.taskbarOwnScreen, altTab: !!p.altTabOn, altTabStyle: p.altTabStyle || 'ring' },
+    liveWall: { on: !!p.liveWallOn, brightness: Number(p.liveWallBrightness) || 1, battery: !!p.liveWallBattery },
+    progress: p.islandProgress, lyrics: !!p.islandLyrics, ignoreApps: String(p.islandIgnoreApps || '').split(',').map(s => s.trim()).filter(Boolean) })
     .then(pushIsland);
 }
 
@@ -91,6 +104,7 @@ if(window.pcc && window.pcc.onIslandAction){
     else if(action.type === 'open-workspace') openWorkspace(action.id);
     // the layers button on the island, and the tray menu: visualiser over windows, or back on the wallpaper
     // the tray's Performance menu
+    else if(action.type === 'taskbar-off') setPref('taskbarOn', false);
     else if(action.type === 'perf-mode' && ['saver', 'balanced', 'best'].includes(action.mode)) setPref('perfMode', action.mode);
     // the wave button on the island: its music look on or off
     else if(action.type === 'egg' && typeof eggFound === 'function') eggFound(action.id);

@@ -13,6 +13,6 @@ CLAUDE.local.md
 # Native Windows app (windows-app/): build output, local test data, packaged releases
 windows-app/**/bin/
 windows-app/**/obj/
-windows-app/.dev-data/
+windows-app/.dev-data*/
 windows-app/releases/
 windows-app/publish/

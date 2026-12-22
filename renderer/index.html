@@ -785,13 +785,124 @@
             <div class="setting-name">Hide when another app is in front</div>
             <div class="setting-desc" data-fun="Full screen hides it for games, videos and presentations, so no photobombing. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case.">Full screen hides it for games, videos and presentations. Shrink does that too, and turns it into a small handle while another app's maximised window (a browser, say) is in front, so it doesn't cover tabs; point at the handle to open it. Maximised hides it completely in that case.</div>
           </div>
-          <div class="setting-control"><div class="segmented" data-pref="islandHide"><button data-value="never" onclick="setPref('islandHide', 'never')">Never</button><button data-value="fullscreen" onclick="setPref('islandHide', 'fullscreen')">Full screen</button><button data-value="shrink" onclick="setPref('islandHide', 'shrink')">Shrink</button><button data-value="maximized" onclick="setPref('islandHide', 'maximized')">Maximised</button></div></div>
+          <div class="setting-control"><div class="segmented" data-pref="islandHide"><button data-value="never" onclick="setPref('islandHide', 'never')">Never</button><button data-value="fullscreen" onclick="setPref('islandHide', 'fullscreen')">Full screen</button><button data-value="shrink" onclick="setPref('islandHide', 'shrink')">Shrink</button><button data-value="maximized" onclick="setPref('islandHide', 'maximized')">Maximised</button><button data-value="slim" class="native-only" onclick="setPref('islandHide', 'slim')">Slim strip</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Edge</div>
+            <div class="setting-desc" data-fun="Top is the classic. On a side it hides as a tiny tab and slides out when you point at it. Very secret agent.">Top is the classic. On a side it rests as a small tab in the middle of that edge and opens when you point at it.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandEdge"><button data-value="top" onclick="setPref('islandEdge', 'top')">Top</button><button data-value="left" onclick="setPref('islandEdge', 'left')">Left</button><button data-value="right" onclick="setPref('islandEdge', 'right')">Right</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-all-screens">On every screen</label>
+            <div class="setting-desc" data-fun="One island per monitor. For the multi-monitor flex.">An island at the top of each screen, not just the main one.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-all-screens" type="checkbox" class="switch" data-pref="islandAllScreens" onchange="setPref('islandAllScreens', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-hover-only">Hidden until you point at it</label>
+            <div class="setting-desc" data-fun="Invisible until your pointer wanders up there. Still shows pop-ups, messages and break reminders, because it’s not a ghost, just shy.">It stays invisible until the pointer comes near. Pop-ups, new messages and break reminders still show.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-hover-only" type="checkbox" class="switch" data-pref="islandHoverOnly" onchange="setPref('islandHoverOnly', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Island colours</div>
+            <div class="setting-desc" data-fun="Classic black is the clean look. My theme paints it in your PCC colours, because you have taste.">Classic is black and white. My theme uses your PCC colour theme.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandStyle"><button data-value="classic" onclick="setPref('islandStyle', 'classic')">Classic</button><button data-value="theme" onclick="setPref('islandStyle', 'theme')">My theme</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">When nothing’s up</div>
+            <div class="setting-desc" data-fun="Thin bar keeps it lowkey until something happens. Quote and clock keeps it chatty.">A thin bar at the top until something happens, or a quote and the clock.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandRest"><button data-value="strip" onclick="setPref('islandRest', 'strip')">Thin bar</button><button data-value="line" onclick="setPref('islandRest', 'line')">Quote and clock</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Tabs</div>
+            <div class="setting-desc" data-fun="Pick the island tabs you actually use. Fewer tabs, less clutter, more vibes. Agents is for Claude Code and Codex nerds.">Which extra tabs the island shows. Music, Messages, Mail, Today and Controls are always there (they follow your pages). Agents shows Claude Code and Codex at work.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" style="flex-wrap:wrap; max-width:360px; justify-content:flex-end" data-multi="islandTabs"><button data-value="web" onclick="toggleIslandTab('web')">Web</button><button data-value="notifications" onclick="toggleIslandTab('notifications')">Notifications</button><button data-value="agents" onclick="toggleIslandTab('agents')">Agents</button><button data-value="shelf" onclick="toggleIslandTab('shelf')">Shelf</button><button data-value="clipboard" onclick="toggleIslandTab('clipboard')">Clipboard</button><button data-value="launcher" onclick="toggleIslandTab('launcher')">Launcher</button><button data-value="phone" onclick="toggleIslandTab('phone')">Phone</button><button data-value="call" onclick="toggleIslandTab('call')">Call</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Pet</div>
+            <div class="setting-desc" data-fun="A tiny pixel buddy that hangs out on the island when nothing's going on. It naps. A lot.">A small pixel pet that walks, sits and naps on the island when nothing's going on.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandPet"><button data-value="off" onclick="setPref('islandPet', 'off')">Off</button><button data-value="cat" onclick="setPref('islandPet', 'cat')">Cat</button><button data-value="dog" onclick="setPref('islandPet', 'dog')">Dog</button><button data-value="bunny" onclick="setPref('islandPet', 'bunny')">Bunny</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-blur">Blur behind it</label>
+            <div class="setting-desc" data-fun="Real Windows frosted glass behind the island. Fancy.">Windows' frosted-glass blur behind the island.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-blur" type="checkbox" class="switch" data-pref="islandBlur" onchange="setPref('islandBlur', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-popups">Pop-ups</label>
+            <div class="setting-desc" data-fun="Tiny pop-ups for Caps Lock, Num Lock, copying, the mic, brightness, the charger and Bluetooth. PCC never looks at what you copied, pinky promise.">Small pop-ups for Caps Lock and Num Lock, copying something, the mic going mute or live, brightness, the charger and battery, and Bluetooth devices. PCC never reads what you copied. Volume always pops up.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-popups" type="checkbox" class="switch" data-pref="islandPopups" onchange="setPref('islandPopups', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-shots">Screenshots on the Shelf</label>
+            <div class="setting-desc" data-fun="Snap a screenshot and it's waiting on the island's Shelf, ready to drag wherever. No hunting through folders.">Screenshots you take (Win+PrtScn, Snipping Tool) appear on the island's Shelf, ready to drag into a chat or a document.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-shots" type="checkbox" class="switch" data-pref="islandShots" onchange="setPref('islandShots', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-phoneremote">Phone as remote</label>
+            <div class="setting-desc" data-fun="Your phone becomes a trackpad, keyboard and media remote. Start sharing on the island's Phone tab, scan the code, tap Use as remote. Home Wi-Fi only, and the island tells you when a phone takes over. Couch mode: unlocked.">Adds a trackpad, keyboard and media keys to the island's Phone tab page: start sharing there, scan the code on your phone and tap Use as remote. Home (Private) Wi-Fi only, with a new secret address each time, and the island tells you when a phone connects. Off, the phone can only pass files and text.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-phoneremote" type="checkbox" class="switch" data-pref="islandPhoneRemote" onchange="setPref('islandPhoneRemote', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Song progress</div>
+            <div class="setting-desc" data-fun="How the progress bar on the Music tab vibes.">How the song's progress looks on the island's Music tab.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="islandProgress"><button data-value="line" onclick="setPref('islandProgress', 'line')">Line</button><button data-value="wave" onclick="setPref('islandProgress', 'wave')">Wave</button><button data-value="dots" onclick="setPref('islandProgress', 'dots')">Dots</button><button data-value="glow" onclick="setPref('islandProgress', 'glow')">Glow</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-lyrics">Lyrics</label>
+            <div class="setting-desc" data-fun="Synced lyrics on the island, karaoke style. To find them, PCC sends the song's title, artist and length to LRCLIB (a free lyrics site). Nothing about you.">Synced lyrics on the island while a song plays. To find them, PCC sends the song's title, artist and length to LRCLIB (lrclib.net, a free lyrics site). Nothing else is sent.</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-lyrics" type="checkbox" class="switch" data-pref="islandLyrics" onchange="setPref('islandLyrics', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-island-ignore-apps">Leave out music from</label>
+            <div class="setting-desc" data-fun="Apps whose sound shouldn’t hog the island, like a browser’s random autoplay. Separate them with commas.">Apps whose music or video shouldn't show on the island (a browser, say), separated by commas, for example: chrome, msedge</div>
+          </div>
+          <div class="setting-control"><input id="pref-island-ignore-apps" type="text" placeholder="chrome, msedge" onchange="setPref('islandIgnoreApps', this.value)" /></div>
         </div>
 
         <div class="setting-row">
           <div class="setting-text">
             <label class="setting-name" for="pref-island-capture">Quick capture</label>
-            <div class="setting-desc" data-fun="A box on the island for jotting a note or adding a task without opening PCC. Notes go to a &quot;Quick notes&quot; note in Planner › Notes. Perfect for 3 AM thoughts.">A box on the island for jotting a note or adding a task without opening PCC. Notes go to a "Quick notes" note in Planner › Notes.</div>
+            <div class="setting-desc" data-fun="A box on the island for jotting a note, adding a task, doing a quick sum or setting a reminder without opening PCC. Notes go to a &quot;Quick notes&quot; note in Planner › Notes. Perfect for 3 AM thoughts.">A box on the island for jotting a note, adding a task, doing a quick sum or setting a reminder without opening PCC. Notes go to a "Quick notes" note in Planner › Notes.</div>
           </div>
           <div class="setting-control"><input id="pref-island-capture" type="checkbox" class="switch" data-pref="islandCapture" onchange="setPref('islandCapture', this.checked)" /></div>
         </div>
@@ -818,6 +929,77 @@
             <div class="setting-desc" data-fun="Sets of sites and apps that open together, set up on Launch › Apps. When on, each one gets a button on the island. One click, whole setup. Big brain.">Sets of sites and apps that open together, set up on Launch › Apps. When on, each one gets a button on the island.</div>
           </div>
           <div class="setting-control"><input id="pref-workspaces" type="checkbox" class="switch" data-pref="workspacesEnabled" onchange="setPref('workspacesEnabled', this.checked)" /></div>
+        </div>
+
+        <h3 class="pane-subtitle native-only">Taskbar</h3>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-on">PCC's taskbar</label>
+            <div class="setting-desc" data-fun="Swap Windows' taskbar for PCC's: your apps, the clock and quick settings in a slick bar that hangs from the bottom of the screen. Windows' own taskbar takes a nap meanwhile, and it's right back if you switch this off, quit PCC, or pick 'Bring back the Windows taskbar' in PCC's tray menu.">Use PCC's taskbar instead of Windows': your apps, the clock and quick settings in a bar at the bottom of the screen. Windows' taskbar is put away while it's on, and comes back when you switch this off, quit PCC, or choose "Bring back the Windows taskbar" in PCC's tray menu.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-on" type="checkbox" class="switch" data-pref="taskbarOn" onchange="setPref('taskbarOn', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Taskbar style</div>
+            <div class="setting-desc" data-fun="Notch hangs from the bottom edge like the island's upside-down twin. Island floats a little above it, all rounded.">Notch hangs from the bottom edge, like the island upside down. Island floats just above it as a rounded bar.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="taskbarStyle"><button data-value="notch" onclick="setPref('taskbarStyle', 'notch')">Notch</button><button data-value="island" onclick="setPref('taskbarStyle', 'island')">Island</button></div></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-dock">Swell under the pointer</label>
+            <div class="setting-desc" data-fun="App icons puff up as your pointer glides over them. Very dock. Much smooth.">App icons grow as the pointer passes over them, like a dock.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-dock" type="checkbox" class="switch" data-pref="taskbarDock" onchange="setPref('taskbarDock', this.checked)" /></div>
+        </div>
+
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-autohide">Step aside for big windows</label>
+            <div class="setting-desc" data-fun="When a window is maximised, the taskbar ducks out of the way. Push your pointer to the bottom edge and it pops right back.">When a window is maximised or full screen, the taskbar slides away. Push the pointer to the bottom edge to bring it back.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-autohide" type="checkbox" class="switch" data-pref="taskbarAutoHide" onchange="setPref('taskbarAutoHide', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-start">PCC's Start</label>
+            <div class="setting-desc" data-fun="The Start button and the Windows key open PCC's own Start: your pins, every app, search and power, minus the ads Windows slips in. Right-click an app to pin it. Switch off and Windows' Start is back.">The Start button and the Windows key open PCC's own Start: pinned apps, every app, search and power. Right-click an app to pin it. Off, Windows' Start opens as before.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-start" type="checkbox" class="switch" data-pref="taskbarStart" onchange="setPref('taskbarStart', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-everyscreen">On every screen</label>
+            <div class="setting-desc" data-fun="Got more than one screen? Each one gets its own bar. The tray and quick settings stay on the main one, no clones.">With more than one screen, each gets its own bar. The tray and quick settings stay on the main screen.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-everyscreen" type="checkbox" class="switch" data-pref="taskbarEveryScreen" onchange="setPref('taskbarEveryScreen', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-taskbar-ownscreen">Each screen shows its own windows</label>
+            <div class="setting-desc" data-fun="Each bar only shows the windows living on its screen. Pins show up everywhere, because they're loyal like that.">A screen's bar shows only the windows on that screen. Pinned apps show on every bar.</div>
+          </div>
+          <div class="setting-control"><input id="pref-taskbar-ownscreen" type="checkbox" class="switch" data-pref="taskbarOwnScreen" onchange="setPref('taskbarOwnScreen', this.checked)" /></div>
+        </div>
+
+        <h3 class="pane-subtitle native-only">Alt+Tab</h3>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-alttab-on">PCC's Alt+Tab</label>
+            <div class="setting-desc" data-fun="Alt+Tab gets a glow-up: your windows in 3D, the one you pick up front. Tab to move, let go of Alt to switch, Esc to bail, Delete to close one. Games keep Windows' own, we're not monsters.">Alt+Tab shows your open windows in the style below, the chosen one in front. Tab moves on, let go of Alt to switch, Esc stays, Delete closes the chosen window, or click one. Off, Windows' own Alt+Tab. It never takes over in a full-screen game.</div>
+          </div>
+          <div class="setting-control"><input id="pref-alttab-on" type="checkbox" class="switch" data-pref="altTabOn" onchange="setPref('altTabOn', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Style</div>
+            <div class="setting-desc" data-fun="Ring spins your windows on a 3D carousel. Polaroids tosses them on a table like holiday snaps and picks one up. Spotlight puts the chosen one on stage and leaves the rest in the dark, sorry guys.">Ring: your windows on a 3D ring that turns. Polaroids: instant photos on a table, the chosen one picked up. Spotlight: the chosen one on a dark stage under a light.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="altTabStyle"><button data-value="ring" onclick="setPref('altTabStyle', 'ring')">Ring</button><button data-value="polaroid" onclick="setPref('altTabStyle', 'polaroid')">Polaroids</button><button data-value="spotlight" onclick="setPref('altTabStyle', 'spotlight')">Spotlight</button></div></div>
         </div>
 
         <h3 class="pane-subtitle">Music</h3>
@@ -971,6 +1153,36 @@
           <div class="setting-control"><div class="segmented" data-pref="desktopIcons"><button data-value="left" onclick="setPref('desktopIcons', 'left')">Left</button><button data-value="right" onclick="setPref('desktopIcons', 'right')">Right</button><button data-value="both" onclick="setPref('desktopIcons', 'both')">Both sides</button></div></div>
         </div>
         <div class="field-note" data-fun="For the weather, set your city in Settings &amp;gt; General. For now the dashboard is look-don't-touch; clicking things on it is coming later.">For the weather, set your city in Settings &gt; General. Looking at the dashboard is all it does for now; clicking things on it is coming later.</div>
+
+        <h3 class="pane-subtitle native-only">Live wallpaper</h3>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-livewall-on">Video wallpaper</label>
+            <div class="setting-desc" data-fun="Any video of yours loops on your wallpaper, silently, behind your icons and under Desktop mode. It only plays while you can actually see the desktop: a maximised window or a game pauses it, and after a minute out of sight it lets go of its memory. Your desktop, but make it cinema.">A video of your own loops silently on your wallpaper, behind your desktop icons and under Desktop mode, on your main screen. It plays only while you can see the desktop: a maximised or full-screen window pauses it, and after a minute out of sight it frees its memory.</div>
+          </div>
+          <div class="setting-control"><input id="pref-livewall-on" type="checkbox" class="switch" data-pref="liveWallOn" onchange="setPref('liveWallOn', this.checked)" /></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Video</div>
+            <div class="setting-desc" id="livewall-name" data-fun="None yet. MP4 works best; the file stays where it is, so don't delete it.">None chosen. MP4 works best. The file stays where it is, so keep it there.</div>
+          </div>
+          <div class="setting-control" style="display:flex;gap:8px;"><button class="btn" onclick="chooseLiveWallpaper()">Choose video&hellip;</button><button class="btn btn-danger" id="livewall-remove-btn" onclick="removeLiveWallpaper()" hidden>Remove</button></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <div class="setting-name">Brightness</div>
+            <div class="setting-desc" data-fun="Dim a loud video so your icons don't get lost in it.">Dims the video so your icons stay easy to read.</div>
+          </div>
+          <div class="setting-control"><div class="segmented" data-pref="liveWallBrightness"><button data-value="1" onclick="setPref('liveWallBrightness', 1)">Full</button><button data-value="0.8" onclick="setPref('liveWallBrightness', 0.8)">80%</button><button data-value="0.6" onclick="setPref('liveWallBrightness', 0.6)">60%</button><button data-value="0.4" onclick="setPref('liveWallBrightness', 0.4)">40%</button></div></div>
+        </div>
+        <div class="setting-row native-only">
+          <div class="setting-text">
+            <label class="setting-name" for="pref-livewall-battery">Pause on battery</label>
+            <div class="setting-desc" data-fun="Freezes on the current frame while unplugged. Your battery says thanks.">Holds the current frame while the laptop is unplugged, to save battery.</div>
+          </div>
+          <div class="setting-control"><input id="pref-livewall-battery" type="checkbox" class="switch" data-pref="liveWallBattery" onchange="setPref('liveWallBattery', this.checked)" /></div>
+        </div>
       </section>
 
       <!-- Sync -->
